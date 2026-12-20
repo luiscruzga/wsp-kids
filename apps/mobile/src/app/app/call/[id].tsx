@@ -1,31 +1,59 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { EyeOff, Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { EyeOff, Gamepad2, ImageUp, MicOff, Mic, MonitorUp, PhoneOff, Sparkles, Video, VideoOff, X } from 'lucide-react-native';
+import { useEffect, useState, type ComponentType } from 'react';
+import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Avatar, Button, EmptyState, PandiLoader, Text } from '@/components/ui';
-import { cameraPublication, useLiveKitCall } from '@/features/call/useLiveKitCall';
+import { Avatar, Button, EmptyState, PandiLoader, Text, useToast } from '@/components/ui';
+import { FiltersPanel } from '@/features/call/filters/FiltersPanel';
+import { useVideoFilters } from '@/features/call/filters/useVideoFilters';
+import { GameHud } from '@/features/call/games/ui/GameHud';
+import { GamePicker } from '@/features/call/games/ui/GamePicker';
+import { isStageGame, StageGame } from '@/features/call/games/ui/StageGame';
+import { TileGameLayer } from '@/features/call/games/ui/TileGameLayer';
+import type { PeopleMap } from '@/features/call/games/ui/common';
+import { presentIds, useCallGame } from '@/features/call/games/useCallGame';
+import { isObserverId } from '@/features/call/games/util';
+import { fitGrid, participantMeta } from '@/features/call/layout';
+import { TileOverlay } from '@/features/call/overlays/TileOverlay';
+import { useOverlays } from '@/features/call/overlays/useOverlays';
+import { ScreenStage, type ScreenShareItem } from '@/features/call/ScreenStage';
+import { cameraPublication, localCameraTrack, SCREEN_SHARE_SUPPORTED, screenPublication, useLiveKitCall } from '@/features/call/useLiveKitCall';
 import { VideoTile } from '@/features/call/VideoTile';
+import { useQuickShare } from '@/features/quick-share/QuickShareProvider';
 import { post, useMe, useRoom } from '@/hooks/queries';
 import { ApiError, errorMessage } from '@/lib/api';
 import type { CallToken } from '@/lib/api-types';
 import { palette, radius } from '@/theme/tokens';
 
+const MUTED = '#A49DBB';
+
 /**
  * Voice/video call. Kids: /app/call/<roomId>?kind=video[&callId=]
  * Parents (incognito listen): /app/call/<roomId>?listen=<callId> → hidden participant, no mic/cam.
+ * Extras: filters (web face/color/background + animated frames everywhere), mini-games synced over
+ * LiveKit data, screen sharing (web) and a "share a capture" shortcut.
  */
 export default function CallScreen() {
   const { id, kind = 'voice', callId, listen } = useLocalSearchParams<{ id: string; kind?: 'voice' | 'video'; callId?: string; listen?: string }>();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const me = useMe();
   const room = useRoom(listen ? undefined : id);
+  const toast = useToast();
+  const quickShare = useQuickShare();
   const [token, setToken] = useState<CallToken | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hidden = !!listen;
+
+  const [panel, setPanel] = useState<'filters' | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [area, setArea] = useState({ w: 0, h: 0 });
+  const [width, setWidth] = useState(0);
+  const [stageId, setStageId] = useState<string | null>(null);
+  const [stageExpanded, setStageExpanded] = useState(false);
+  /** When a board game/trivia and a screen share are both on: which one is on the stage. */
+  const [stageView, setStageView] = useState<'game' | 'screen'>('game');
 
   useEffect(() => {
     let alive = true;
@@ -48,11 +76,27 @@ export default function CallScreen() {
 
   const video = (token?.call.kind ?? kind) === 'video';
   const call = useLiveKitCall({ url: token?.url, token: token?.token, video, hidden });
+  const game = useCallGame(call.room, hidden);
+  const overlays = useOverlays(call.room, hidden);
+  const filters = useVideoFilters(video && !hidden ? localCameraTrack(call.room) : undefined);
+  const settings = me.data?.settings;
+  const canVideo = settings?.canVideo !== false;
 
   const leave = async () => {
     await call.hangup();
     if (token && !hidden) post(`/v1/calls/${token.call.id}/leave`).catch(() => {});
     router.canGoBack() ? router.back() : router.replace(hidden ? '/app/parent' : `/app/chats/${id}`);
+  };
+
+  const toggleScreen = async () => {
+    if (!SCREEN_SHARE_SUPPORTED) {
+      toast.show({ title: Platform.OS === 'web' ? 'Tu navegador no permite compartir pantalla 😕' : 'Compartir pantalla: disponible en la versión web por ahora 💻', message: Platform.OS === 'web' ? 'Prueba desde un computador con Chrome, Edge o Firefox.' : undefined, tone: 'info' });
+      return;
+    }
+    const r = await call.toggleScreen();
+    if (r === 'started') toast.show({ title: '¡Estás compartiendo tu pantalla! 📺', message: 'Tus amigos ven lo que juegas.', tone: 'success' });
+    else if (r === 'unsupported') toast.show({ title: 'Tu navegador no permite compartir pantalla 😕', tone: 'info' });
+    else if (r === 'error') toast.error('No se pudo compartir la pantalla', 'Inténtalo otra vez.');
   };
 
   if (error)
@@ -71,106 +115,265 @@ export default function CallScreen() {
       </View>
     );
 
-  const people = call.participants;
-  const cols = people.length <= 1 ? 1 : width > 900 ? Math.min(3, people.length) : 2;
-  const tileW = (Math.min(width, 1100) - 32 - (cols - 1) * 12) / cols;
+  const people = call.participants.filter((p) => !isObserverId(p.identity));
+  const peopleMap: PeopleMap = {};
+  for (const p of people) {
+    const meta = participantMeta(p);
+    const local = p === call.room?.localParticipant;
+    peopleMap[p.identity] = { name: meta.displayName ?? p.name ?? p.identity, avatarUrl: meta.avatarUrl ?? (local ? me.data?.avatarUrl : null), local };
+  }
+  const present = presentIds(call.room, hidden);
+  const presentCount = present.length;
+  const myId = !hidden ? call.room?.localParticipant.identity : undefined;
+  const seatOrder = [...present.filter((p) => p === myId), ...present.filter((p) => p !== myId).sort()];
+  const names = Object.fromEntries(Object.entries(peopleMap).map(([k, v]) => [k, v.name]));
+  const stageGame = isStageGame(game.session) ? game.session : null;
 
-  return (
-    <View style={{ flex: 1, backgroundColor: palette.night, paddingTop: insets.top, paddingBottom: insets.bottom }}>
-      <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Text variant="h2" color={palette.moon} numberOfLines={1}>
-            {room.data?.name ?? 'Llamada'}
-          </Text>
-          <Text variant="small" color="#A49DBB">
-            {call.status === 'reconnecting' ? 'Reconectando…' : `${people.length} en la llamada · ${video ? 'video' : 'voz'}`}
+  // Remote screen shares go on the stage (your own share isn't mirrored back to you).
+  const shares: ScreenShareItem[] = people
+    .filter((p) => p !== call.room?.localParticipant)
+    .flatMap((p) => {
+      const pub = screenPublication(p);
+      return pub ? [{ participant: p, publication: pub, name: peopleMap[p.identity]?.name ?? p.identity }] : [];
+    });
+  const stageActive = shares.length > 0 ? (shares.find((s) => s.participant.identity === stageId)?.participant.identity ?? shares[0].participant.identity) : null;
+  const showGame = !!stageGame && (!stageActive || stageView === 'game');
+  const expanded = stageExpanded && !!stageActive && !showGame;
+
+  const narrow = width < 640;
+  const strip = !!stageActive || !!stageGame;
+  const aspect = !video ? 1.4 : area.w > area.h ? 4 / 3 : 3 / 4;
+  // while someone shares: small strip (a bit bigger during a game so forehead cards still fit)
+  const stripW = game.session && !stageGame ? (narrow ? 128 : 176) : stageGame ? (narrow ? 76 : 112) : narrow ? 92 : 132;
+  const grid = strip
+    ? { cols: people.length, w: stripW, h: stripW / (video ? 3 / 4 : 1.4) }
+    : fitGrid(Math.max(1, people.length), area.w, area.h, aspect, 10);
+  const compact = grid.w < 230;
+
+  const onArea = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    if (Math.abs(w - area.w) > 2 || Math.abs(h - area.h) > 2) setArea({ w, h });
+  };
+
+  const tiles = people.map((p, i) => {
+    const pub = cameraPublication(p);
+    const local = p === call.room?.localParticipant;
+    const speaking = call.speaking.has(p.identity);
+    const info = peopleMap[p.identity];
+    return (
+      <Animated.View
+        key={p.identity}
+        entering={ZoomIn.delay(i * 60).springify()}
+        style={{
+          width: grid.w,
+          height: grid.h,
+          borderRadius: strip ? radius.lg : radius.xl,
+          overflow: 'hidden',
+          borderWidth: 3,
+          borderColor: speaking ? palette.mint : '#3B3752',
+          backgroundColor: palette.night3,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {video && pub ? (
+          <VideoTile participant={p} publication={pub} mirror={local} style={{ width: '100%', height: '100%' }} />
+        ) : (
+          <Animated.View entering={FadeIn} style={{ alignItems: 'center', gap: 10, transform: [{ scale: speaking ? 1.08 : 1 }] }}>
+            <Avatar uri={info?.avatarUrl} name={info?.name} size={strip ? 44 : Math.min(96, Math.max(48, grid.w * 0.32))} ring={speaking ? palette.mint : undefined} />
+          </Animated.View>
+        )}
+        <TileOverlay id={overlays.overlays[p.identity] ?? 'none'} />
+        {game.session && !stageGame && <TileGameLayer api={game} session={game.session} pid={p.identity} presentPlayers={presentCount} compact={compact} />}
+        <View style={{ position: 'absolute', left: 8, bottom: 8, maxWidth: grid.w - 16, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.55)' }}>
+          <Text variant={strip ? 'tiny' : 'small'} color="#fff" numberOfLines={1}>
+            {local ? 'Tú' : info?.name} {!p.isMicrophoneEnabled ? '🔇' : ''}
+            {screenPublication(p) ? ' 📺' : ''}
           </Text>
         </View>
-        {hidden && (
-          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: palette.grape, borderWidth: 2, borderColor: palette.ink }}>
-            <EyeOff size={14} color="#fff" />
-            <Text variant="tiny" color="#fff">
-              INCÓGNITO · SOLO ESCUCHAS
+      </Animated.View>
+    );
+  });
+
+  const btnSize = narrow ? 52 : 62;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: palette.night, paddingTop: insets.top, paddingBottom: insets.bottom }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {!expanded && (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <View style={{ flex: 1, minWidth: 140 }}>
+            <Text variant="h2" color={palette.moon} numberOfLines={1}>
+              {room.data?.name ?? 'Llamada'}
+            </Text>
+            <Text variant="small" color={MUTED}>
+              {call.status === 'reconnecting' ? 'Reconectando…' : `${people.length} en la llamada · ${video ? 'video' : 'voz'}`}
             </Text>
           </View>
-        )}
-      </View>
-      <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16, justifyContent: 'center', alignContent: 'center' }}>
-        {people.length === 0 && (
-          <Text color="#A49DBB" center>
-            Esperando a que alguien se una…
-          </Text>
-        )}
-        {people.map((p, i) => {
-          const pub = cameraPublication(p);
-          const local = p === call.room?.localParticipant;
-          const speaking = call.speaking.has(p.identity);
-          let meta: { displayName?: string; avatarUrl?: string } = {};
-          try {
-            meta = p.metadata ? JSON.parse(p.metadata) : {};
-          } catch {}
-          const name = meta.displayName ?? p.name ?? p.identity;
-          return (
-            <Animated.View
-              key={p.identity}
-              entering={ZoomIn.delay(i * 60).springify()}
-              style={{
-                width: tileW,
-                aspectRatio: video ? 3 / 4 : 1.4,
-                maxHeight: 520,
-                borderRadius: radius.xl,
-                overflow: 'hidden',
-                borderWidth: 3,
-                borderColor: speaking ? palette.mint : '#3B3752',
-                backgroundColor: palette.night3,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+          {call.screenOn && (
+            <Pressable
+              onPress={toggleScreen}
+              accessibilityRole="button"
+              accessibilityLabel="Dejar de compartir pantalla"
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, backgroundColor: palette.danger, borderWidth: 2, borderColor: palette.ink, boxShadow: pressed ? undefined : '2px 2px 0px #000' })}
             >
-              {video && pub ? (
-                <VideoTile participant={p} publication={pub} mirror={local} style={{ width: '100%', height: '100%' }} />
-              ) : (
-                <Animated.View entering={FadeIn} style={{ alignItems: 'center', gap: 10, transform: [{ scale: speaking ? 1.08 : 1 }] }}>
-                  <Avatar uri={meta.avatarUrl ?? (local ? me.data?.avatarUrl : null)} name={name} size={86} ring={speaking ? palette.mint : undefined} />
-                </Animated.View>
-              )}
-              <View style={{ position: 'absolute', left: 10, bottom: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.55)' }}>
-                <Text variant="small" color="#fff">
-                  {local ? 'Tú' : name} {!p.isMicrophoneEnabled ? '🔇' : ''}
+              <X size={14} color="#fff" strokeWidth={3} />
+              <Text variant="tiny" color="#fff">
+                DEJAR DE COMPARTIR
+              </Text>
+            </Pressable>
+          )}
+          {hidden && (
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: palette.grape, borderWidth: 2, borderColor: palette.ink }}>
+              <EyeOff size={14} color="#fff" />
+              <Text variant="tiny" color="#fff">
+                INCÓGNITO · SOLO ESCUCHAS
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
+
+      {game.session && !stageGame && !expanded && <GameHud api={game} session={game.session} people={peopleMap} width={width} />}
+
+      <View style={{ flex: 1, padding: expanded ? 0 : 12, gap: 10 }}>
+        {stageGame && stageActive && (
+          <View style={{ flexDirection: 'row', gap: 6, alignSelf: 'center' }}>
+            {(['game', 'screen'] as const).map((v) => (
+              <Pressable
+                key={v}
+                onPress={() => setStageView(v)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: stageView === v }}
+                style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: stageView === v ? palette.sunshine : palette.night3, borderWidth: 2, borderColor: palette.ink }}
+              >
+                <Text variant="tiny" color={stageView === v ? palette.ink : palette.moon}>
+                  {v === 'game' ? '🎲 Ver el juego' : '📺 Ver la pantalla'}
                 </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {showGame && stageGame && (
+          <View style={{ flex: 1 }}>
+            <StageGame api={game} session={stageGame} people={peopleMap} width={width} />
+          </View>
+        )}
+        {stageActive && !showGame && (
+          <View style={{ flex: 1 }}>
+            <ScreenStage items={shares} activeId={stageActive} onSelect={setStageId} expanded={expanded} onToggleExpand={() => setStageExpanded((v) => !v)} />
+          </View>
+        )}
+        {!expanded &&
+          (strip ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, flexGrow: 1, justifyContent: 'center' }}>
+              {tiles}
+            </ScrollView>
+          ) : (
+            <View style={{ flex: 1 }} onLayout={onArea}>
+              <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', alignContent: 'center' }}>
+                {people.length === 0 ? (
+                  <Text color={MUTED} center>
+                    Esperando a que alguien se una…
+                  </Text>
+                ) : (
+                  tiles
+                )}
               </View>
-            </Animated.View>
-          );
-        })}
+            </View>
+          ))}
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18, padding: 20 }}>
-        {!hidden && (
-          <CallBtn onPress={call.toggleMic} label={call.micOn ? 'Silenciar' : 'Activar micrófono'} bg={call.micOn ? '#3B3752' : palette.sunshine}>
-            {call.micOn ? <Mic size={26} color="#fff" /> : <MicOff size={26} color={palette.ink} />}
-          </CallBtn>
-        )}
-        {!hidden && video && (
-          <CallBtn onPress={call.toggleCam} label={call.camOn ? 'Apagar cámara' : 'Encender cámara'} bg={call.camOn ? '#3B3752' : palette.sunshine}>
-            {call.camOn ? <Video size={26} color="#fff" /> : <VideoOff size={26} color={palette.ink} />}
-          </CallBtn>
-        )}
-        <CallBtn onPress={leave} label="Colgar" bg={palette.danger}>
-          <PhoneOff size={26} color="#fff" />
-        </CallBtn>
-      </View>
+
+      {panel === 'filters' && !hidden && !expanded && (
+        <FiltersPanel
+          onClose={() => setPanel(null)}
+          supported={filters.supported}
+          sel={filters.sel}
+          loading={filters.loading}
+          onChoose={filters.choose}
+          overlay={(call.room && overlays.overlays[call.room.localParticipant.identity]) || 'none'}
+          onOverlay={overlays.setMine}
+          camOn={call.camOn}
+        />
+      )}
+
+      {!expanded && (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: narrow ? 10 : 16, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14 }}>
+          {!hidden && (
+            <CallBtn onPress={call.toggleMic} label={call.micOn ? 'Micrófono' : 'Silenciado'} bg={call.micOn ? '#3B3752' : palette.sunshine} size={btnSize} icon={call.micOn ? Mic : MicOff} dark={!call.micOn} />
+          )}
+          {!hidden && video && (
+            <CallBtn onPress={call.toggleCam} label={call.camOn ? 'Cámara' : 'Sin cámara'} bg={call.camOn ? '#3B3752' : palette.sunshine} size={btnSize} icon={call.camOn ? Video : VideoOff} dark={!call.camOn} />
+          )}
+          {!hidden && video && (
+            <CallBtn onPress={() => setPanel(panel === 'filters' ? null : 'filters')} label="Filtros" bg={panel === 'filters' ? palette.bubblegum : '#3B3752'} size={btnSize} icon={Sparkles} dark={panel === 'filters'} />
+          )}
+          {!hidden && (
+            <CallBtn
+              onPress={() => (game.session ? toast.show({ title: 'Ya hay un juego en curso 🎲', message: game.isHost ? 'Termínalo para elegir otro.' : 'Espera a que termine o únete.', tone: 'info' }) : setPickerOpen(true))}
+              label="Juegos"
+              bg={game.session ? palette.grape : '#3B3752'}
+              size={btnSize}
+              icon={Gamepad2}
+            />
+          )}
+          {!hidden && canVideo && (
+            <CallBtn onPress={toggleScreen} label={call.screenOn ? 'Dejar' : 'Pantalla'} bg={call.screenOn ? palette.danger : '#3B3752'} size={btnSize} icon={MonitorUp} faded={!SCREEN_SHARE_SUPPORTED} />
+          )}
+          {!hidden && settings?.canImages !== false && <CallBtn onPress={() => quickShare.open({ roomId: id })} label="Captura" bg="#3B3752" size={btnSize} icon={ImageUp} />}
+          <CallBtn onPress={leave} label="Colgar" bg={palette.danger} size={btnSize} icon={PhoneOff} />
+        </View>
+      )}
+
+      {!hidden && (
+        <GamePicker
+          visible={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          players={presentCount}
+          video={video}
+          seatOrder={seatOrder}
+          names={names}
+          onPick={(g, opts) => {
+            const ok = game.start(g, opts);
+            if (ok) setPickerOpen(false);
+            else toast.error('No se pudo empezar el juego', 'Inténtalo otra vez.');
+            return ok;
+          }}
+        />
+      )}
     </View>
   );
 }
 
-function CallBtn({ children, onPress, label, bg }: { children: React.ReactNode; onPress: () => void; label: string; bg: string }) {
+function CallBtn({
+  icon: Icon,
+  onPress,
+  label,
+  bg,
+  size,
+  dark,
+  faded,
+}: {
+  icon: ComponentType<{ size?: number; color?: string }>;
+  onPress: () => void;
+  label: string;
+  bg: string;
+  size: number;
+  dark?: boolean;
+  faded?: boolean;
+}) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => ({ width: 66, height: 66, borderRadius: 33, backgroundColor: bg, borderWidth: 2, borderColor: palette.ink, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.9 : 1 }], boxShadow: `3px 3px 0px #000` })}
-    >
-      {children}
-    </Pressable>
+    <View style={{ alignItems: 'center', gap: 4, width: size + 10, opacity: faded ? 0.55 : 1 }}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, borderWidth: 2, borderColor: palette.ink, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.9 : 1 }], boxShadow: '3px 3px 0px #000' })}
+      >
+        <Icon size={Math.round(size * 0.4)} color={dark ? palette.ink : '#fff'} />
+      </Pressable>
+      <Text variant="tiny" color={MUTED} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
   );
 }

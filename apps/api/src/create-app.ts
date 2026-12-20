@@ -11,11 +11,14 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { gameRoutes } from './routes/games.js';
+import { gifRoutes } from './routes/gifs.js';
 import { kidRoutes } from './routes/kids.js';
 import { mediaServeRoutes, mediaUploadRoutes } from './routes/media.js';
 import { meRoutes } from './routes/me.js';
 import { parentRoutes } from './routes/parent.js';
 import { roomRoutes } from './routes/rooms.js';
+import { parentScreenTimeRoutes, screenTimeRoutes } from './routes/screen-time.js';
+import { parentStudyRoutes, studyRoutes } from './routes/study.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { AppEnv } from './types.js';
 
@@ -82,7 +85,12 @@ export function createApp() {
   authed.route('/', callRoutes);
   authed.route('/', kidRoutes);
   authed.route('/', gameRoutes);
+  authed.route('/', gifRoutes);
+  authed.route('/', screenTimeRoutes);
+  authed.route('/', studyRoutes);
   authed.route('/parent', parentRoutes);
+  authed.route('/parent', parentScreenTimeRoutes);
+  authed.route('/parent', parentStudyRoutes);
   authed.route('/admin', adminRoutes);
   v1.route('/', authed);
   app.route('/v1', v1);

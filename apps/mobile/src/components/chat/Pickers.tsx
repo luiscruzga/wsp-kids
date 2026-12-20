@@ -1,14 +1,16 @@
-import { Gamepad2, Link2, Plus, Search } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { Plus, Search, Send } from 'lucide-react-native';
+import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
-import { AppModal, Button, Chip, Segmented, Skeleton, Text, TextField, useToast } from '@/components/ui';
-import { get, post } from '@/hooks/queries';
+import { AppModal, Button, Chip, Skeleton, Text, TextField, useToast } from '@/components/ui';
+import { AddGameModal } from '@/features/games/AddGameModal';
+import { SOURCE_META, useEnsureGame, useGameSearch, useTrending, type SearchSource } from '@/features/games/api';
+import { GameTile } from '@/features/games/GameTile';
 import { errorMessage } from '@/lib/api';
-import type { Game, Paginated } from '@/lib/api-types';
+import type { Game, GameResult } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
-import { GameCard, STICKER_EMOJI } from './MessageBubble';
+import { STICKER_EMOJI } from './MessageBubble';
 
 export const STICKERS = Object.keys(STICKER_EMOJI);
 
@@ -43,119 +45,62 @@ export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; 
   );
 }
 
-/** Search the catalog, search Roblox, or type a game manually, then recommend it. */
-export function GamePicker({ visible, onClose, onPick: onPickRaw }: { visible: boolean; onClose: () => void; onPick: (g: Game) => void }) {
+/** Search the catalog and the stores (Roblox, Steam, celular) or add a game, then recommend it. */
+export function GamePicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (g: Game) => void }) {
   const toast = useToast();
-  // Roblox search results that aren't in the catalog yet come as "roblox-<placeId>": persist first.
-  const onPick = async (g: Game) => {
-    if (!g.id.startsWith('roblox-')) return onPickRaw(g);
-    try {
-      const saved = await post<Game>('/v1/games', { name: g.name, platform: 'roblox', robloxPlaceId: g.robloxPlaceId ?? g.id.slice(7), url: g.url ?? undefined, description: g.description ?? undefined });
-      onPickRaw(saved);
-    } catch (e) {
-      toast.error('No se pudo agregar', errorMessage(e));
-    }
-  };
-  const [tab, setTab] = useState<'catalog' | 'roblox' | 'manual'>('catalog');
+  const ensure = useEnsureGame();
   const [q, setQ] = useState('');
-  const [items, setItems] = useState<Game[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [manual, setManual] = useState({ name: '', url: '' });
-  const [saving, setSaving] = useState(false);
+  const [source, setSource] = useState<SearchSource>('all');
+  const [adding, setAdding] = useState(false);
+  const searching = q.trim().length >= 2;
+  const search = useGameSearch(q, source, visible && searching);
+  const popular = useTrending('pandi', 18);
+  const items: GameResult[] = searching ? (search.data?.items ?? []) : (popular.data ?? []);
+  const loading = searching ? search.isLoading : popular.isLoading;
 
-  useEffect(() => {
-    if (!visible || tab === 'manual') return;
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      setLoading(true);
-      try {
-        if (tab === 'catalog') {
-          const res = await get<Paginated<Game>>('/v1/games', { q, pageSize: 20, sort: 'recommendCount', order: 'desc' }, ctrl.signal);
-          setItems(res.items);
-        } else if (q.trim().length >= 2) {
-          const res = await get<{ items: Game[] }>('/v1/games/roblox-search', { q }, ctrl.signal);
-          setItems(res.items);
-        } else setItems([]);
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setItems([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 280);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [q, tab, visible]);
-
-  const saveManual = async () => {
-    if (manual.name.trim().length < 2) return;
-    setSaving(true);
+  const pick = async (r: GameResult) => {
     try {
-      const url = manual.url.trim();
-      const placeId = url.match(/roblox\.com\/games\/(\d+)/)?.[1];
-      const g = await post<Game>('/v1/games', { name: manual.name.trim(), platform: placeId || /roblox/i.test(url) ? 'roblox' : 'other', url: url || undefined, robloxPlaceId: placeId });
+      const g = await ensure(r);
       onPick(g);
       onClose();
-      setManual({ name: '', url: '' });
     } catch (e) {
-      toast.error('No se pudo agregar', errorMessage(e));
-    } finally {
-      setSaving(false);
+      toast.error('No se pudo recomendar', errorMessage(e));
     }
   };
 
   return (
-    <AppModal visible={visible} onClose={onClose} title="Recomendar un juego" subtitle="Tus amigos verán una tarjeta con el botón Jugar" maxWidth={640}>
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'catalog', label: 'Populares', icon: Gamepad2 },
-          { value: 'roblox', label: 'Roblox', icon: Search },
-          { value: 'manual', label: 'Escribir', icon: Link2 },
-        ]}
-      />
-      {tab !== 'manual' ? (
-        <>
-          <TextField type="search" icon={Search} placeholder={tab === 'roblox' ? 'Busca en Roblox: Adopt Me, Doors…' : 'Buscar juego'} value={q} onChangeText={setQ} autoFocus />
-          <ScrollView horizontal={false} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
-            {loading && !items.length
-              ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} width={220} height={190} radius={radius.md} />)
-              : items.map((g) => (
-                  <Pressable
-                    key={g.id}
-                    onPress={() => {
-                      onPick(g);
-                      onClose();
-                    }}
-                    accessibilityLabel={`Recomendar ${g.name}`}
-                    style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.96 : 1 }] })}
-                  >
-                    <View pointerEvents="none">
-                      <GameCard game={g} compact />
-                    </View>
-                  </Pressable>
-                ))}
-            {!loading && !items.length && (
-              <Text muted center style={{ padding: 20 }}>
-                {tab === 'roblox' && q.length < 2 ? 'Escribe al menos 2 letras' : 'No encontramos ese juego. Prueba en "Escribir".'}
-              </Text>
-            )}
-          </ScrollView>
-        </>
-      ) : (
-        <View style={{ gap: 12 }}>
-          <TextField label="Nombre del juego" type="text" icon={Gamepad2} placeholder="Ej: Bloxburg" value={manual.name} onChangeText={(name) => setManual((m) => ({ ...m, name }))} />
-          <TextField label="Link (opcional)" type="url" icon={Link2} placeholder="https://www.roblox.com/games/…" value={manual.url} onChangeText={(url) => setManual((m) => ({ ...m, url }))} />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {['Roblox', 'Minecraft', 'Fortnite', 'Among Us'].map((n) => (
-              <Chip key={n} label={n} onPress={() => setManual((m) => ({ ...m, name: m.name || n }))} small />
-            ))}
-          </View>
-          <Button label="Recomendar" icon={Plus} onPress={saveManual} loading={saving} disabled={manual.name.trim().length < 2} />
-        </View>
+    <AppModal visible={visible} onClose={onClose} title="Recomendar un juego" subtitle="Tus amigos verán una tarjeta con el botón Jugar" maxWidth={720}>
+      <TextField type="search" icon={Search} placeholder="Busca en Roblox, Steam, celular…" value={q} onChangeText={setQ} autoFocus />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {(['all', 'roblox', 'steam', 'appstore', 'pandi'] as SearchSource[]).map((s) => (
+          <Chip key={s} label={s === 'all' ? 'Todo' : `${SOURCE_META[s].emoji} ${SOURCE_META[s].label}`} selected={source === s} onPress={() => setSource(s)} small />
+        ))}
+      </ScrollView>
+      {!searching && (
+        <Text variant="small" muted>
+          🔥 Los favoritos de la pandilla
+        </Text>
       )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', opacity: search.isFetching && searching ? 0.6 : 1 }}>
+        {loading
+          ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} width={190} height={190} radius={radius.lg} />)
+          : items.map((g) => <GameTile key={g.id} game={g} width={190} onPress={() => pick(g)} action={<Button label="Recomendar" icon={Send} size="sm" onPress={() => pick(g)} />} />)}
+        {!loading && !items.length && (
+          <Text muted center style={{ padding: 16 }}>
+            {searching ? 'No lo encontramos (o no es apto para peques).' : 'Escribe para buscar.'}
+          </Text>
+        )}
+      </View>
+      <Button label={searching ? `Agregar “${q.trim()}”` : 'Agregar un juego que no está'} icon={Plus} variant="secondary" onPress={() => setAdding(true)} />
+      <AddGameModal
+        visible={adding}
+        onClose={() => setAdding(false)}
+        initialName={searching ? q.trim() : ''}
+        onAdded={(g) => {
+          onPick(g);
+          onClose();
+        }}
+      />
     </AppModal>
   );
 }

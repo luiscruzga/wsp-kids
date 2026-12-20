@@ -10,6 +10,7 @@ import { SosButton } from '@/features/SosButton';
 import { useMe, useRooms } from '@/hooks/queries';
 import type { Room } from '@/lib/api-types';
 import { formatChatStamp } from '@/lib/format';
+import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
@@ -51,8 +52,8 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
         {room.kind === 'direct' ? (
           <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={54} online={!!others[0]?.lastSeenAt && Date.now() - new Date(others[0].lastSeenAt).getTime() < 5 * 60_000} />
         ) : (
-          <View style={{ width: 54, height: 54, borderRadius: 18, backgroundColor: room.color, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-4deg' }] }}>
-            <Text style={{ fontSize: 28 }}>{room.emoji}</Text>
+          <View style={{ transform: [{ rotate: '-4deg' }] }}>
+            <RoomIcon room={room} size={54} />
           </View>
         )}
         <View style={{ flex: 1, gap: 2 }}>

@@ -1,7 +1,10 @@
 import {
   Bell,
   Gamepad2,
+  GraduationCap,
   HandCoins,
+  Hourglass,
+  Joystick,
   LayoutDashboard,
   ListChecks,
   MessageCircleHeart,
@@ -29,9 +32,12 @@ export function navFor(role: Role | undefined): NavItem[] {
   if (role === 'child')
     return [
       { href: '/app/chats', label: 'Chats', icon: MessageCircleHeart, primary: true, match: /^\/app\/chats/ },
-      { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },
+      { href: '/app/learn', label: 'Aprender', icon: GraduationCap, primary: true },
+      { href: '/app/arcade', label: 'Arcade', icon: Joystick, primary: true },
       { href: '/app/games', label: 'Juegos', icon: Gamepad2, primary: true },
+      { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },
       { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
+      { href: '/app/time', label: 'Mi tiempo', icon: Hourglass },
       { href: '/app/profile', label: 'Yo', icon: UserRound, primary: true },
     ];
   if (role === 'admin')
@@ -49,6 +55,8 @@ export function navFor(role: Role | undefined): NavItem[] {
     { href: '/app/parent/alerts', label: 'Alertas', icon: ShieldAlert, primary: true },
     { href: '/app/parent/activity', label: 'Actividad', icon: ScrollText },
     { href: '/app/parent/friends', label: 'Amistades', icon: UsersRound, primary: true },
+    { href: '/app/parent/time', label: 'Tiempo', icon: Hourglass, primary: true },
+    { href: '/app/parent/learn', label: 'Aprendizaje', icon: GraduationCap },
     { href: '/app/parent/purchases', label: 'Compras', icon: HandCoins },
     { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
     { href: '/app/profile', label: 'Perfil', icon: UserRound, primary: true },

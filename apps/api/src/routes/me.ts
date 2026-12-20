@@ -3,14 +3,15 @@ import { and, count, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod';
 import { clerk } from '../auth/clerk.js';
 import type { DB } from '../db/client.js';
-import { alerts, callParticipants, calls, devices, locations, messages, notifications, parentChildren, roomMembers, rooms, usageDays, users, type UserRow } from '../db/schema.js';
+import { alerts, callParticipants, calls, devices, locations, messages, notifications, parentChildren, roomMembers, rooms, users, type UserRow } from '../db/schema.js';
 import { env } from '../env.js';
 import { badRequest } from '../lib/errors.js';
 import { body, query, zDay } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { offsetOf, paged } from '../lib/pagination.js';
-import { inQuietHours, zonedParts } from '../lib/time.js';
+import { inQuietHours } from '../lib/time.js';
 import { getSettings, settingsMap, usersMap } from '../services/access.js';
+import { latestPending, tickUsage, usageToday } from '../services/screen-time.js';
 import { toCall, toSettings, toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
 
@@ -133,24 +134,8 @@ meRoutes.post('/notifications/read', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Tracks kid screen time: adds the elapsed time since the previous ping if it was recent. */
-async function trackUsage(db: DB, childId: string) {
-  const day = zonedParts().date;
-  const now = new Date();
-  const [row] = await db.select().from(usageDays).where(and(eq(usageDays.childId, childId), eq(usageDays.day, day))).limit(1);
-  if (!row) {
-    await db.insert(usageDays).values({ childId, day, seconds: 0, lastPingAt: now }).onConflictDoNothing();
-    return 0;
-  }
-  const delta = Math.round((now.getTime() - row.lastPingAt.getTime()) / 1000);
-  const add = delta > 0 && delta <= 120 ? delta : 0;
-  await db.update(usageDays).set({ seconds: row.seconds + add, lastPingAt: now }).where(and(eq(usageDays.childId, childId), eq(usageDays.day, day)));
-  return row.seconds + add;
-}
-
 export async function usageSecondsToday(db: DB, childId: string) {
-  const [row] = await db.select().from(usageDays).where(and(eq(usageDays.childId, childId), eq(usageDays.day, zonedParts().date))).limit(1);
-  return row?.seconds ?? 0;
+  return (await usageToday(db, childId)).usedSeconds;
 }
 
 meRoutes.get('/sync', async (c) => {
@@ -202,16 +187,29 @@ meRoutes.get('/sync', async (c) => {
     }
   }
 
-  let limits: { minutesToday: number; limitMinutes: number; quietNow: boolean; quietStart: string; quietEnd: string } | null = null;
+  let limits: {
+    minutesToday: number;
+    limitMinutes: number;
+    quietNow: boolean;
+    quietStart: string;
+    quietEnd: string;
+    bonusMinutes: number;
+    remainingSeconds: number | null;
+    pendingRequest: boolean;
+  } | null = null;
   if (user.role === 'child') {
     const s = await getSettings(db, user.id);
-    const seconds = await trackUsage(db, user.id);
+    await tickUsage(db, user.id); // the app polls /sync while in foreground: this is the usage tick
+    const u = await usageToday(db, user.id);
     limits = {
-      minutesToday: Math.floor(seconds / 60),
+      minutesToday: Math.floor(u.usedSeconds / 60),
       limitMinutes: s.dailyLimitMinutes,
       quietNow: s.quietHoursEnabled && inQuietHours(s.quietStart, s.quietEnd),
       quietStart: s.quietStart,
       quietEnd: s.quietEnd,
+      bonusMinutes: u.bonusMinutes,
+      remainingSeconds: u.remainingSeconds,
+      pendingRequest: Boolean(await latestPending(db, user.id)),
     };
   }
   let unreadAlerts = 0;

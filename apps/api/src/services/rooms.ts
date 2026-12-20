@@ -54,6 +54,10 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
       name: r.name,
       emoji: r.emoji,
       color: r.color,
+      iconUrl: r.iconUrl ?? null,
+      wallpaper: r.wallpaper ?? null,
+      /** Caller's own override ("solo para mí"); null for parents' incognito views. */
+      myWallpaper: viewerId ? (members.find((m) => m.roomId === r.id && m.userId === viewerId)?.wallpaper ?? null) : null,
       createdBy: r.createdBy,
       members: members
         .filter((m) => m.roomId === r.id)

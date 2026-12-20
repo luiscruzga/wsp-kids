@@ -26,7 +26,12 @@ Usa `npx expo install <pkg>` (nunca `npm i` a secas) para dependencias de la app
 | `components/charts` | Gráficos SVG propios (barras apiladas, área, donut, heatmap, ranking, gauge) |
 | `components/layout` | AppShell (sidebar colapsable / tab bar), AuthLayout, nav por rol |
 | `components/chat` | Burbujas, lista, composer y pickers (stickers, juegos) |
-| `features/` | Llamadas (LiveKit), auto-actualización, share-intent, SOS, AvatarPicker, formularios de padres |
+| `features/` | Llamadas (LiveKit, filtros, marcos, minijuegos, compartir pantalla), auto-actualización, share-intent, SOS, AvatarPicker, formularios de padres |
+| `features/call/games` | Minijuegos en llamada: protocolo host-autoritativo (`net.ts`) sobre el canal de datos de LiveKit; juegos de mesa del Arcade y "Trivia del colegio" |
+| `features/arcade` | Arcade offline (puzzle, cartas, tablero, arcade, fiesta). Lógica pura con RNG con semilla (`turn-based.ts`, `realtime.ts`) |
+| `features/learn` | Aprender: juegos de repaso, contenido integrado por curso (offline) y packs generados con IA desde material de los padres |
+| `features/screen-time` | Límite diario, avisos y cuenta regresiva, pedir tiempo, misiones |
+| `features/rooms`, `features/games`, `features/quick-share` | Íconos y fondos de sala, búsqueda de juegos por tienda, botón flotante para compartir |
 | `hooks/queries.ts` | Todas las queries y mutations de TanStack Query |
 | `lib/` | `api.ts` (fetch con token), `auth/` (Clerk o mock con la misma interfaz `AuthApi`), `format.ts`, `push`, `location`, `media`, `env` |
 | `theme/` | Tokens, ThemeProvider y la transición de tema |

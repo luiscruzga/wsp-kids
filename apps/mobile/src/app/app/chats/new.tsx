@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, Sparkles } from 'lucide-react-native';
+import { Check, Pencil, Sparkles } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -7,10 +7,12 @@ import { Avatar, Button, Card, EmptyState, Screen, SkeletonList, Text, TextField
 import { post, useFriends } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import type { Room } from '@/lib/api-types';
+import { IconPicker } from '@/features/rooms/IconPicker';
+import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { useTheme } from '@/theme/ThemeProvider';
 import { candy, radius } from '@/theme/tokens';
 
-const EMOJIS = ['🦄', '🎮', '🐶', '⚡', '🌈', '🍕', '🚀', '👾', '🌸', '🏆', '🐉', '⚽'];
+const EMOJIS = ['🦄', '🎮', '👾', '😂', '🗿', '🔥', '🌈', '🍕', '🚀', '🏆', '🐉', '⚽'];
 
 export default function NewRoom() {
   const { theme } = useTheme();
@@ -20,6 +22,8 @@ export default function NewRoom() {
   const [selected, setSelected] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🦄');
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [color, setColor] = useState<string>(candy[1]);
   const [saving, setSaving] = useState(false);
 
@@ -30,7 +34,7 @@ export default function NewRoom() {
     if (!selected.length) return;
     setSaving(true);
     try {
-      const room = await post<Room>('/v1/rooms', { memberIds: selected, name: group ? name.trim() || 'La pandilla' : undefined, emoji, color });
+      const room = await post<Room>('/v1/rooms', { memberIds: selected, name: group ? name.trim() || 'La pandilla' : undefined, emoji, color, ...(group && iconUrl ? { iconUrl } : {}) });
       router.replace(`/app/chats/${room.id}`);
     } catch (e) {
       toast.error('No se pudo crear', errorMessage(e));
@@ -91,14 +95,42 @@ export default function NewRoom() {
         <Card>
           <View style={{ gap: 14 }}>
             <TextField label="Nombre de la sala" placeholder="Ej: Los Bloxeros" value={name} onChangeText={setName} maxLength={40} />
-            <Text variant="small">Emoji</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {EMOJIS.map((e) => (
-                <Pressable key={e} onPress={() => setEmoji(e)} style={{ width: 46, height: 46, borderRadius: 14, borderWidth: 2, borderColor: emoji === e ? c.border : 'transparent', backgroundColor: emoji === e ? c.surfaceAlt : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontSize: 24 }}>{e}</Text>
-                </Pressable>
-              ))}
+            <Text variant="small">Ícono</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <Pressable onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel="Elegir ícono">
+                <RoomIcon room={{ emoji, color, iconUrl }} size={72} />
+                <View style={{ position: 'absolute', right: -6, bottom: -6, width: 26, height: 26, borderRadius: 13, backgroundColor: c.primary, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
+                  <Pencil size={12} color="#fff" />
+                </View>
+              </Pressable>
+              <View style={{ flex: 1, gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {EMOJIS.map((e) => (
+                    <Pressable
+                      key={e}
+                      onPress={() => {
+                        setEmoji(e);
+                        setIconUrl(null);
+                      }}
+                      accessibilityLabel={`Emoji ${e}`}
+                      style={{ width: 40, height: 40, borderRadius: 12, borderWidth: 2, borderColor: !iconUrl && emoji === e ? c.border : 'transparent', backgroundColor: !iconUrl && emoji === e ? c.surfaceAlt : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <Text style={{ fontSize: 22 }}>{e}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Button label="Más íconos: juegos, memes, GIFs" size="sm" variant="secondary" onPress={() => setPickerOpen(true)} />
+              </View>
             </View>
+            <IconPicker
+              visible={pickerOpen}
+              onClose={() => setPickerOpen(false)}
+              value={{ emoji, iconUrl }}
+              onChange={(v) => {
+                if (v.emoji) setEmoji(v.emoji);
+                setIconUrl(v.iconUrl);
+              }}
+            />
             <Text variant="small">Color</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {candy.map((col) => (

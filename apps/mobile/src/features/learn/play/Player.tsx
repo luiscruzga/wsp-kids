@@ -1,0 +1,300 @@
+import { router } from 'expo-router';
+import { BookOpen, Home, LayoutGrid, Pause, Play, RotateCcw, X } from 'lucide-react-native';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppModal, Button, EmptyState, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
+import { useMe } from '@/hooks/queries';
+import { ApiError } from '@/lib/api';
+import { formatNumber } from '@/lib/format';
+import { useTheme } from '@/theme/ThemeProvider';
+import { palette, radius } from '@/theme/tokens';
+import { answerChallenge, createChallenge, usePack, useSaveResult, type SaveStatus } from '../api';
+import { isBuiltin } from '../content/builtin';
+import { GAMES, availableGames, isGameId, type GameId } from '../games';
+import { starsFor, type GameOutcome } from '../logic/pool';
+import { newSeed } from '../rng';
+import { getMissed, updateMissed } from '../store';
+import { learnFx } from '../ui/fx';
+import { BigStars, Confetti, Pill } from '../ui/kit';
+import AdventureGame from './AdventureGame';
+import CardsGame from './CardsGame';
+import DetectiveGame from './DetectiveGame';
+import DuelGame from './DuelGame';
+import FillGame from './FillGame';
+import HangmanGame from './HangmanGame';
+import MemoryGame from './MemoryGame';
+import OrderGame from './OrderGame';
+import TriviaGame from './TriviaGame';
+import type { GameProps } from './types';
+
+const COMPONENTS: Record<GameId, ComponentType<GameProps>> = {
+  trivia: TriviaGame,
+  adventure: AdventureGame,
+  memory: MemoryGame,
+  fill: FillGame,
+  order: OrderGame,
+  hangman: HangmanGame,
+  cards: CardsGame,
+  duel: DuelGame,
+  detective: DetectiveGame,
+};
+
+export interface PlayerParams {
+  packId: string;
+  game: string;
+  /** async challenge: send to this friend when done */
+  challengeTo?: string;
+  challengeToName?: string;
+  /** answering a challenge */
+  challengeId?: string;
+  ids?: string;
+  fromScore?: string;
+  fromName?: string;
+}
+
+interface Finished {
+  outcome: GameOutcome;
+  stars: 0 | 1 | 2 | 3;
+  save: SaveStatus | 'none' | 'saving';
+  challenge?: { kind: 'sent' | 'answered' | 'error'; text: string };
+}
+
+export function Player(params: PlayerParams) {
+  const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const dialog = useDialog();
+  const toast = useToast();
+  const me = useMe();
+  const q = usePack(params.packId);
+  const saveResult = useSaveResult();
+  const [seed, setSeed] = useState(newSeed);
+  const [round, setRound] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [missed, setMissed] = useState<string[] | null>(null);
+  const [finished, setFinished] = useState<Finished | null>(null);
+  const started = useRef(Date.now());
+  const ids = params.ids ? params.ids.split(',').filter(Boolean) : undefined;
+  const challengeMode = !!params.challengeTo || !!params.challengeId;
+
+  useEffect(() => {
+    let alive = true;
+    getMissed(params.packId).then((m) => alive && setMissed(m));
+    return () => {
+      alive = false;
+    };
+  }, [params.packId, round]);
+
+  const pack = q.data?.pack;
+  const gameId = isGameId(params.game) ? params.game : null;
+  const meta = gameId ? GAMES[gameId] : null;
+
+  const exit = async () => {
+    if (!finished && !(await dialog.confirm({ title: '¿Salir del juego?', message: 'Perderás lo que llevas en esta partida.', confirmLabel: 'Salir', cancelLabel: 'Seguir jugando', tone: 'warning' }))) return;
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/app/learn/[packId]', params: { packId: params.packId } });
+  };
+
+  const onFinish = async (outcome: GameOutcome) => {
+    if (!pack || !gameId) return;
+    const stars = outcome.stars ?? starsFor(outcome.correct, outcome.total);
+    if (stars >= 2) learnFx.win();
+    const local = gameId === 'duel';
+    setFinished({ outcome, stars, save: local ? 'none' : 'saving' });
+    if (local) return;
+    const durationSec = Math.round((Date.now() - started.current) / 1000);
+    const right = (outcome.questionIds ?? []).filter((id) => !outcome.missedIds.includes(id));
+    updateMissed(pack.id, outcome.missedIds, right).catch(() => {});
+    const status = await saveResult(pack.id, { game: gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, missedIds: outcome.missedIds.length ? outcome.missedIds : undefined }, stars);
+    let challenge: Finished['challenge'];
+    if (params.challengeTo && outcome.questionIds?.length) {
+      try {
+        await createChallenge({ packId: pack.id, toUserId: params.challengeTo, questionIds: outcome.questionIds, score: Math.round(outcome.score) });
+        challenge = { kind: 'sent', text: `¡Reto enviado a ${params.challengeToName ?? 'tu amigo'}! Te avisaremos cuando juegue.` };
+      } catch (e) {
+        const st = e instanceof ApiError ? e.status : 0;
+        challenge = { kind: 'error', text: st === 403 || st === 404 ? `${params.challengeToName ?? 'Tu amigo'} todavía no tiene este juego. ¡Pídele a tus papás que se lo compartan!` : st === 0 ? 'Sin internet: no pudimos enviar el reto. Inténtalo más tarde.' : 'No pudimos enviar el reto esta vez.' };
+      }
+    }
+    if (params.challengeId) {
+      try {
+        await answerChallenge(params.challengeId, Math.round(outcome.score));
+        const theirs = Number(params.fromScore ?? NaN);
+        const mine = Math.round(outcome.score);
+        const name = params.fromName ?? 'tu amigo';
+        challenge = Number.isFinite(theirs)
+          ? { kind: 'answered', text: mine > theirs ? `¡Le ganaste a ${name}! ${formatNumber(mine)} vs ${formatNumber(theirs)} 🏆` : mine === theirs ? `¡Empate con ${name}! ${formatNumber(mine)} pts 🤝` : `${name} ganó esta vez: ${formatNumber(theirs)} vs ${formatNumber(mine)}. ¡Revancha! 💪` }
+          : { kind: 'answered', text: '¡Reto respondido!' };
+      } catch (e) {
+        challenge = { kind: 'error', text: e instanceof ApiError && e.status === 0 ? 'Sin internet: tu puntaje del reto no se envió.' : 'No pudimos guardar el reto.' };
+      }
+    }
+    setFinished((f) => (f ? { ...f, save: status, challenge } : f));
+    if (status === 'queued') toast.show({ title: 'Jugaste sin internet', message: 'Guardaremos tu resultado cuando vuelvas a conectarte.', tone: 'info' });
+  };
+
+  const replay = () => {
+    started.current = Date.now();
+    setFinished(null);
+    setPaused(false);
+    setMissed(null);
+    setSeed(newSeed());
+    setRound((r) => r + 1);
+  };
+
+  const header = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 }}>
+      <IconButton icon={X} label="Salir del juego" size={42} onPress={exit} />
+      <View style={{ flex: 1 }}>
+        <Text variant="bodyBold" numberOfLines={1}>
+          {meta ? `${meta.emoji} ${meta.title}` : 'Aprender'}
+        </Text>
+        {pack && (
+          <Text variant="small" muted numberOfLines={1}>
+            {pack.theme.emoji} {pack.title}
+          </Text>
+        )}
+      </View>
+      {pack?.kind === 'book' && !!pack.summary && !finished && (
+        <IconButton
+          icon={BookOpen}
+          label="Leer el texto"
+          size={42}
+          onPress={() => {
+            setPaused(true);
+            setReading(true);
+          }}
+        />
+      )}
+      {!finished && pack && gameId !== 'cards' && <IconButton icon={Pause} label="Pausa" size={42} onPress={() => setPaused(true)} />}
+    </View>
+  );
+
+  let body: ReactNode;
+  if (q.isLoading || missed === null) body = <PandiLoader />;
+  else if (!pack || !gameId || !meta) {
+    body = <EmptyState emoji="🧩" title="No encontramos este juego" message={q.error instanceof ApiError && q.error.status === 0 ? 'Parece que no hay internet y este material no está descargado.' : 'Puede que ya no esté disponible.'} action={<Button label="Volver a Aprender" icon={Home} onPress={() => router.replace('/app/learn')} />} />;
+  } else if (!availableGames(pack).includes(gameId) && !ids) {
+    body = <EmptyState emoji="🧩" title="Este juego no calza con este material" message="Prueba otro juego de la lista." action={<Button label="Elegir otro juego" icon={LayoutGrid} onPress={() => router.replace({ pathname: '/app/learn/[packId]', params: { packId: pack.id } })} />} />;
+  } else if (finished) {
+    const o = finished.outcome;
+    body = (
+      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15)} style={{ alignItems: 'center', gap: 14, paddingTop: 8 }}>
+        <BigStars value={finished.stars} />
+        <Text variant="h1" center>
+          {o.headline ?? (finished.stars === 3 ? '¡Increíble! 🌟' : finished.stars === 2 ? '¡Muy bien! 🎉' : finished.stars === 1 ? '¡Buen intento! 💪' : '¡A seguir practicando! 🌱')}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Pill color={palette.mint}>
+            <Text variant="bodyBold" color={palette.ink}>
+              {formatNumber(Math.round(o.score))} pts
+            </Text>
+          </Pill>
+          {gameId !== 'duel' && (
+            <Pill color={palette.sky}>
+              <Text variant="bodyBold" color={palette.ink}>
+                ✅ {o.correct}/{o.total}
+              </Text>
+            </Pill>
+          )}
+          {!!o.coins && (
+            <Pill color={palette.sunshine}>
+              <Text variant="bodyBold" color={palette.ink}>
+                🪙 +{o.coins}
+              </Text>
+            </Pill>
+          )}
+        </View>
+        {finished.challenge && (
+          <View style={{ padding: 12, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: finished.challenge.kind === 'error' ? theme.colors.notice : palette.sunshine, maxWidth: 480 }}>
+            <Text variant="bodyBold" color={palette.ink} center>
+              {finished.challenge.text}
+            </Text>
+          </View>
+        )}
+        <Text variant="small" muted center>
+          {finished.save === 'saving'
+            ? 'Guardando…'
+            : finished.save === 'saved'
+              ? 'Resultado guardado ✔️'
+              : finished.save === 'queued'
+                ? 'Se guardará cuando vuelvas a tener internet 📶'
+                : finished.save === 'local' || isBuiltin(pack.id)
+                  ? 'Guardado en este dispositivo'
+                  : ''}
+        </Text>
+        {o.missedIds.length > 0 && gameId !== 'cards' && (
+          <Text variant="small" muted center style={{ maxWidth: 420 }}>
+            Las preguntas que fallaste volverán más seguido para que las practiques.
+          </Text>
+        )}
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {!challengeMode && <Button label="Jugar otra vez" icon={RotateCcw} size="lg" onPress={replay} />}
+          <Button label="Otro juego" icon={LayoutGrid} size="lg" variant="secondary" onPress={() => router.replace({ pathname: '/app/learn/[packId]', params: { packId: pack.id } })} />
+        </View>
+      </Animated.View>
+    );
+  } else {
+    const Game = COMPONENTS[gameId];
+    body = <Game key={`${round}-${seed}`} pack={pack} seed={seed} paused={paused} missed={missed} ids={ids} challenge={challengeMode} onFinish={onFinish} me={me.data ? { avatarUrl: me.data.avatarUrl, displayName: me.data.displayName } : null} />;
+  }
+
+  const fullBleed = gameId === 'duel' && !finished && !!pack;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg, paddingTop: insets.top }}>
+      {header}
+      {fullBleed ? (
+        <View style={{ flex: 1, paddingHorizontal: 10, paddingBottom: insets.bottom + 10 }}>{body}</View>
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled">
+          <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center' }}>{body}</View>
+        </ScrollView>
+      )}
+      {finished && finished.stars >= 2 && <Confetti key={round} width={width} height={height} />}
+      <AppModal
+        visible={paused && !reading}
+        onClose={() => setPaused(false)}
+        title="Pausa ⏸️"
+        subtitle="Tómate un respiro. El tiempo está detenido."
+        maxWidth={380}
+      >
+        <Button label="Seguir jugando" icon={Play} size="lg" onPress={() => setPaused(false)} />
+        <Button
+          label="Salir"
+          icon={X}
+          variant="secondary"
+          onPress={() => {
+            setPaused(false);
+            if (router.canGoBack()) router.back();
+            else router.replace('/app/learn');
+          }}
+        />
+      </AppModal>
+      <AppModal
+        visible={reading}
+        onClose={() => {
+          setReading(false);
+          setPaused(false);
+        }}
+        title={pack?.title}
+        maxWidth={640}
+      >
+        <Text style={{ lineHeight: 26 }}>{pack?.summary}</Text>
+        <Button
+          label="Volver al juego"
+          icon={Play}
+          onPress={() => {
+            setReading(false);
+            setPaused(false);
+          }}
+        />
+      </AppModal>
+    </View>
+  );
+}

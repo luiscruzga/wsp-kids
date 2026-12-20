@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Phone, Video } from 'lucide-react-native';
-import { useEffect, useRef } from 'react';
+import { ArrowLeft, Palette, Phone, Video } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,10 @@ import { post, useMe, useMessages, useRoom, useSendMessage } from '@/hooks/queri
 import { ApiError, errorMessage } from '@/lib/api';
 import type { Game } from '@/lib/api-types';
 import { pickImage, uploadImage } from '@/lib/media';
+import { RoomIcon } from '@/features/rooms/RoomIcon';
+import { RoomSettings } from '@/features/rooms/RoomSettings';
+import { WallpaperToneContext } from '@/components/chat/wallpaperTone';
+import { ChatWallpaper, isDarkWallpaper } from '@/features/rooms/wallpapers';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
@@ -41,6 +45,7 @@ export default function ChatRoom() {
   const send = useSendMessage(id, me.data);
   const settings = me.data?.settings;
   const lastCount = useRef(0);
+  const [custom, setCustom] = useState(false);
 
   useEffect(() => {
     if (msgs.messages.length !== lastCount.current) {
@@ -92,9 +97,9 @@ export default function ChatRoom() {
           {r.kind === 'direct' ? (
             <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={42} />
           ) : (
-            <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: r.color, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 22 }}>{r.emoji}</Text>
-            </View>
+            <Pressable onPress={() => setCustom(true)} accessibilityRole="button" accessibilityLabel="Personalizar sala">
+              <RoomIcon room={r} size={42} />
+            </Pressable>
           )}
           <View style={{ flex: 1 }}>
             <Text variant="h3" numberOfLines={1}>
@@ -102,6 +107,7 @@ export default function ChatRoom() {
             </Text>
             {r.kind === 'group' ? <AvatarStack users={others} size={18} max={6} /> : <Text variant="small" muted>Amigo aprobado ✓</Text>}
           </View>
+          <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
           {settings?.canVoice !== false && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
           {settings?.canVideo !== false && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
         </View>
@@ -119,8 +125,11 @@ export default function ChatRoom() {
         )}
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} keyboardVerticalOffset={0}>
+        <ChatWallpaper wallpaper={r.myWallpaper ?? r.wallpaper} />
         <View style={{ flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center' }}>
-          <MessageList messages={msgs.messages} meId={me.data?.id} loading={msgs.isLoading} onLoadOlder={msgs.loadOlder} />
+          <WallpaperToneContext.Provider value={(r.myWallpaper ?? r.wallpaper) ? (isDarkWallpaper(r.myWallpaper ?? r.wallpaper) ? 'dark' : 'light') : null}>
+            <MessageList messages={msgs.messages} meId={me.data?.id} loading={msgs.isLoading} onLoadOlder={msgs.loadOlder} />
+          </WallpaperToneContext.Provider>
         </View>
         <View style={{ width: '100%', maxWidth: 900, alignSelf: 'center', borderRadius: radius.lg }}>
           <Composer
@@ -133,6 +142,7 @@ export default function ChatRoom() {
           />
         </View>
       </KeyboardAvoidingView>
+      <RoomSettings room={r} visible={custom} onClose={() => setCustom(false)} />
     </View>
   );
 }

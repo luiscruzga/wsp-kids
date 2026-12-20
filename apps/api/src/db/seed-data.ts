@@ -3,8 +3,12 @@ import { hashPassword } from '../lib/crypto.js';
 import { newId } from '../lib/ids.js';
 import { analyze, severityRank, type Category } from '../moderation/index.js';
 import type { DB } from './client.js';
+import { upsertCatalog } from './catalog.js';
+import { seedStudyDemo } from './seed-study.js';
 import {
   alerts,
+  choreTasks,
+  timeRequests,
   callParticipants,
   calls,
   childSettings,
@@ -29,7 +33,6 @@ export const SEED_GAMES: { name: string; platform: 'roblox' | 'minecraft' | 'mob
   { name: 'Adopt Me!', platform: 'roblox', placeId: '920587237', genre: 'Mascotas', minAge: 7, description: 'Adopta y cuida mascotas, decora tu casa y cambia con amigos.' },
   { name: 'Brookhaven RP', platform: 'roblox', placeId: '4924922222', genre: 'Rol', minAge: 7, description: 'Juego de rol en una ciudad: casas, autos y mucha imaginación.' },
   { name: 'Blox Fruits', platform: 'roblox', placeId: '2753915549', genre: 'Aventura', minAge: 10, description: 'Aventura pirata con frutas de poder y combates.' },
-  { name: 'Murder Mystery 2', platform: 'roblox', placeId: '142823291', genre: 'Misterio', minAge: 10, description: 'Descubre quién es el culpable antes de que sea tarde.' },
   { name: 'Tower of Hell', platform: 'roblox', placeId: '1962086868', genre: 'Obby', minAge: 7, description: 'Sube la torre sin checkpoints. ¡Pura habilidad!' },
   { name: 'Natural Disaster Survival', platform: 'roblox', placeId: '189707', genre: 'Supervivencia', minAge: 7, description: 'Sobrevive a tornados, terremotos y tsunamis.' },
   { name: 'Work at a Pizza Place', platform: 'roblox', placeId: '192800', genre: 'Simulación', minAge: 7, description: 'Trabaja en equipo en una pizzería: cocina, reparte y gana.' },
@@ -72,6 +75,7 @@ export async function seedGamesAndTerms(db: DB) {
       id: newId(),
       name: g.name,
       platform: g.platform,
+      source: g.placeId ? 'roblox' : 'pandi',
       robloxPlaceId: g.placeId ?? null,
       url: g.url ?? null,
       genre: g.genre,
@@ -81,14 +85,47 @@ export async function seedGamesAndTerms(db: DB) {
       recommendCount: Math.floor(Math.random() * 12),
     });
   }
+  // Store catalog (≥100 games with official images) built by scripts/build-catalog.ts
+  await upsertCatalog(db);
   for (const t of CUSTOM_TERMS) await db.insert(moderationTerms).values({ id: newId(), ...t }).onConflictDoNothing();
+}
+
+/** Demo screen time (idempotent): Valentina gets a 60-min limit, two chores and a pending request. */
+export async function seedScreenTimeDemo(db: DB) {
+  const [valen] = await db.select().from(users).where(eq(users.username, 'valen')).limit(1);
+  const [andrea] = await db.select().from(users).where(eq(users.email, 'mama.andrea@pandi.dev')).limit(1);
+  if (!valen || !andrea) return;
+  const [hasTask] = await db.select({ id: choreTasks.id }).from(choreTasks).where(eq(choreTasks.childId, valen.id)).limit(1);
+  if (hasTask) return;
+  await db.insert(childSettings).values({ childId: valen.id, dailyLimitMinutes: 60 }).onConflictDoUpdate({ target: childSettings.childId, set: { dailyLimitMinutes: 60 } });
+  const now = Date.now();
+  await db.insert(choreTasks).values([
+    { id: newId(), childId: valen.id, title: 'Ordenar tu pieza', emoji: '🧹', rewardMinutes: 20, createdBy: andrea.id, createdAt: new Date(now - 3 * 3600_000) },
+    {
+      id: newId(),
+      childId: valen.id,
+      title: 'Leer un capítulo de un libro',
+      emoji: '📖',
+      rewardMinutes: 30,
+      status: 'submitted',
+      note: '¡Leí el capítulo 4 de Harry Potter!',
+      createdBy: andrea.id,
+      createdAt: new Date(now - 26 * 3600_000),
+      submittedAt: new Date(now - 3600_000),
+    },
+  ]);
+  await db.insert(timeRequests).values({ id: newId(), childId: valen.id, minutes: 15, reason: '¡Quiero terminar mi casa en Bloxburg!', createdAt: new Date(now - 10 * 60_000) });
 }
 
 /** Idempotent demo seed. */
 export async function seed(db: DB) {
   await seedGamesAndTerms(db);
   const [already] = await db.select({ id: users.id }).from(users).where(eq(users.email, 'admin@pandi.dev')).limit(1);
-  if (already) return { skipped: true };
+  if (already) {
+    await seedScreenTimeDemo(db);
+    await seedStudyDemo(db);
+    return { skipped: true };
+  }
 
   const pw = await hashPassword(DEMO_PASSWORD);
   const mk = (role: 'admin' | 'parent' | 'child', displayName: string, extra: Partial<typeof users.$inferInsert>) => ({
@@ -287,6 +324,8 @@ export async function seed(db: DB) {
   await db.insert(purchaseRequests).values({ id: newId(), childId: tomi.id, item: 'Pase VIP de Adopt Me!', amountClp: 4990, gameId: gameId('Adopt Me!'), note: '¡Porfa! Junté mis tareas toda la semana 🙏' });
   await db.insert(locations).values({ childId: sofia.id, lat: -33.4372, lng: -70.6506, accuracy: 25 });
   await db.update(games).set({ recommendCount: sql`${games.recommendCount} + 3` }).where(eq(games.name, 'Doors'));
+  await seedScreenTimeDemo(db);
+  await seedStudyDemo(db);
 
   return { skipped: false };
 }

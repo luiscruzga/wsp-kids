@@ -37,6 +37,18 @@ export async function pickImage(opts: { camera?: boolean; square?: boolean } = {
   return prepareImage(res.assets[0].uri, opts.square ? 512 : 1600);
 }
 
+/** Pick (or shoot) an image and return its raw URI, without recompressing (quick-share does that). */
+export async function pickImageUri(opts: { camera?: boolean } = {}): Promise<string | null> {
+  if (opts.camera) {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return null;
+  }
+  const launch = opts.camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  const res = await launch({ mediaTypes: ['images'], quality: 1 });
+  if (res.canceled || !res.assets?.[0]) return null;
+  return res.assets[0].uri;
+}
+
 export async function uploadImage(img: PreparedImage, roomId?: string): Promise<{ id: string; url: string }> {
   return api('/v1/media', { method: 'POST', body: { dataBase64: img.base64, mime: img.mime, width: img.width, height: img.height, roomId } });
 }

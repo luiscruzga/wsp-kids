@@ -7,6 +7,7 @@ import { inQuietHours } from '../lib/time.js';
 import { analyze, CATEGORY_LABELS, kidWarning, setExtraTerms, severityRank, shouldNotify, type Category, type Severity } from '../moderation/index.js';
 import { getSettings, parentIdsOf, roomMemberIds, settingsMap, usersMap } from './access.js';
 import { notifyUsers, sendPush } from './push.js';
+import { assertTimeLeft } from './screen-time.js';
 import { toMessage } from './serialize.js';
 
 let termsLoadedAt = 0;
@@ -33,24 +34,23 @@ export interface SendInput {
 }
 
 /** Enforces quiet hours and the daily limit for kids. */
-export async function assertKidCanUse(db: DB, user: UserRow, usageSeconds: () => Promise<number>) {
+export async function assertKidCanUse(db: DB, user: UserRow) {
   if (user.role !== 'child') return;
   const s = await getSettings(db, user.id);
   if (s.quietHoursEnabled && inQuietHours(s.quietStart, s.quietEnd)) {
     throw new ApiError(423, 'quiet_hours', `Es hora de descansar 🌙. Pandi vuelve a las ${s.quietEnd}.`);
   }
-  if (s.dailyLimitMinutes > 0 && (await usageSeconds()) >= s.dailyLimitMinutes * 60) {
-    throw new ApiError(423, 'quiet_hours', 'Se acabó tu tiempo de hoy ⏰. ¡Mañana seguimos!');
-  }
+  // daily limit + bonus (approved requests / chores) → 423 time_up
+  await assertTimeLeft(db, user);
   return s;
 }
 
-export async function sendMessage(db: DB, user: UserRow, roomId: string, input: SendInput, origin: string, usageSeconds: () => Promise<number>) {
+export async function sendMessage(db: DB, user: UserRow, roomId: string, input: SendInput, origin: string) {
   const [room] = await db.select().from(rooms).where(eq(rooms.id, roomId)).limit(1);
   if (!room) throw notFound('Sala');
   const memberIds = await roomMemberIds(db, roomId);
   if (!memberIds.includes(user.id)) throw notFound('Sala');
-  const settings = await assertKidCanUse(db, user, usageSeconds);
+  const settings = await assertKidCanUse(db, user);
 
   const meta: MessageMeta = {};
   if (input.clientId) meta.clientId = input.clientId;

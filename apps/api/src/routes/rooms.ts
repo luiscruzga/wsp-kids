@@ -1,23 +1,28 @@
 import { Hono } from 'hono';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { friendships, messages, roomMembers, rooms } from '../db/schema.js';
+import { friendships, media, messages, roomMembers, rooms, type Wallpaper } from '../db/schema.js';
 import { badRequest, disabled, forbidden, notFound } from '../lib/errors.js';
 import { body, param, query, zId } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
+import { assertAllowedImageUrl, ownMediaIdFromUrl } from '../lib/image-url.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { approvedFriendIds, getSettings, isParentOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
 import { sendMessage } from '../services/messages.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
-import { usageSecondsToday } from './me.js';
 
 export const roomRoutes = new Hono<AppEnv>();
 
 const COLORS = ['#FF6B3D', '#4DA8FF', '#2EC4A6', '#FF7AA8', '#7C5CFF', '#FFC83D', '#A6E22E'];
 const zColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const zEmoji = z.string().min(1).max(16);
+const zIconUrl = z.string().trim().max(600).nullable();
+const zWallpaper = z
+  .object({ kind: z.enum(['preset', 'animated', 'photo']), value: z.string().trim().min(1).max(600) })
+  .strict()
+  .refine((w) => w.kind === 'photo' || /^[a-z0-9-]{1,40}$/.test(w.value), { message: 'Fondo inválido', path: ['value'] });
 
 roomRoutes.get('/friends', async (c) => {
   const db = c.get('db');
@@ -62,7 +67,8 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   if (user.role !== 'child') throw forbidden('Solo los niños pueden crear salas');
-  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional(), memberIds: z.array(zId).min(1).max(30) }));
+  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional(), iconUrl: zIconUrl.optional(), memberIds: z.array(zId).min(1).max(30) }));
+  const iconUrl = input.iconUrl ? assertAllowedImageUrl(input.iconUrl, c.get('origin'), 'del ícono') : null;
   const settings = await getSettings(db, user.id);
   const friends = new Set(await approvedFriendIds(db, user.id));
   const memberIds = [...new Set(input.memberIds.filter((id) => id !== user.id))];
@@ -81,7 +87,7 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
     const umap = await usersMap(db, [other]);
     const [room] = await db
       .insert(rooms)
-      .values({ id: newId(), kind: 'direct', name: umap.get(other)?.displayName ?? 'Chat', emoji: input.emoji ?? '💬', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, createdBy: user.id, directKey: key })
+      .values({ id: newId(), kind: 'direct', name: umap.get(other)?.displayName ?? 'Chat', emoji: input.emoji ?? '💬', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, iconUrl, createdBy: user.id, directKey: key })
       .returning();
     await db.insert(roomMembers).values([
       { roomId: room!.id, userId: user.id, role: 'owner' },
@@ -93,7 +99,7 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
   if (!settings.canCreateRooms) throw disabled('Tus papás desactivaron la creación de salas');
   const [room] = await db
     .insert(rooms)
-    .values({ id: newId(), kind: 'group', name: input.name ?? 'Nueva sala', emoji: input.emoji ?? '🎮', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, createdBy: user.id })
+    .values({ id: newId(), kind: 'group', name: input.name ?? 'Nueva sala', emoji: input.emoji ?? '🎮', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, iconUrl, createdBy: user.id })
     .returning();
   await db.insert(roomMembers).values([{ roomId: room!.id, userId: user.id, role: 'owner' as const }, ...memberIds.map((userId) => ({ roomId: room!.id, userId }))]);
   await db.insert(messages).values({ id: newId(), roomId: room!.id, senderId: null, kind: 'system', body: `${user.displayName} creó la sala ${room!.emoji} ${room!.name}` });
@@ -110,11 +116,19 @@ roomRoutes.patch('/rooms/:id', async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   const room = await requireRoomMember(db, param(c, 'id'), user.id);
-  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional() }).strict());
+  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional(), iconUrl: zIconUrl.optional() }).strict());
   if (room.kind === 'direct' && input.name) throw badRequest('No puedes renombrar un chat directo');
-  const [updated] = await db.update(rooms).set({ ...input, updatedAt: new Date() }).where(eq(rooms.id, room.id)).returning();
+  if (input.iconUrl) assertAllowedImageUrl(input.iconUrl, c.get('origin'), 'del ícono');
+  const iconChanged = input.iconUrl !== undefined && (input.iconUrl || null) !== room.iconUrl;
+  const [updated] = await db
+    .update(rooms)
+    .set({ ...input, ...(input.iconUrl !== undefined ? { iconUrl: input.iconUrl || null } : {}), updatedAt: new Date() })
+    .where(eq(rooms.id, room.id))
+    .returning();
   if (input.name || input.emoji) {
     await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: `${user.displayName} cambió la sala a ${updated!.emoji} ${updated!.name}` });
+  } else if (iconChanged) {
+    await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: updated!.iconUrl ? `${user.displayName} cambió el ícono de la sala` : `${user.displayName} quitó el ícono de la sala` });
   }
   return c.json((await buildRooms(db, [updated!], user.id, c.get('origin')))[0]);
 });
@@ -147,6 +161,40 @@ roomRoutes.post('/rooms/:id/leave', async (c) => {
   return c.json({ ok: true });
 });
 
+/** A photo wallpaper must be an allowlisted https image; our own media must exist and come from the caller or a room member. */
+async function checkPhotoWallpaper(db: AppEnv['Variables']['db'], url: string, origin: string, roomId: string, callerId: string) {
+  assertAllowedImageUrl(url, origin, 'del fondo');
+  const mediaId = ownMediaIdFromUrl(url, origin);
+  if (!mediaId) return;
+  const [m] = await db.select({ ownerId: media.ownerId, kind: media.kind }).from(media).where(eq(media.id, mediaId)).limit(1);
+  if (!m || m.kind !== 'avatar') throw notFound('Imagen');
+  if (m.ownerId !== callerId && !(await roomMemberIds(db, roomId)).includes(m.ownerId)) throw notFound('Imagen');
+}
+
+roomRoutes.put('/rooms/:id/wallpaper', rateLimit('wallpaper', 30, 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  const input = await body(c, z.object({ scope: z.enum(['room', 'me']), wallpaper: zWallpaper.nullable() }).strict());
+  const wallpaper: Wallpaper | null = input.wallpaper;
+  if (wallpaper?.kind === 'photo') {
+    if (user.role === 'child' && !(await getSettings(db, user.id)).canImages) throw disabled('Tus papás desactivaron las fotos. Elige un fondo de Pandi 🎨');
+    await checkPhotoWallpaper(db, wallpaper.value, c.get('origin'), room.id, user.id);
+  }
+  if (input.scope === 'me') {
+    await db.update(roomMembers).set({ wallpaper }).where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, user.id)));
+    return c.json((await buildRooms(db, [room], user.id, c.get('origin')))[0]);
+  }
+  const [updated] = await db.update(rooms).set({ wallpaper, updatedAt: new Date() }).where(eq(rooms.id, room.id)).returning();
+  await db.insert(messages).values({
+    id: newId(),
+    roomId: room.id,
+    kind: 'system',
+    body: wallpaper ? `${user.displayName} cambió el fondo de la sala 🎨` : `${user.displayName} quitó el fondo de la sala`,
+  });
+  return c.json((await buildRooms(db, [updated!], user.id, c.get('origin')))[0]);
+});
+
 const messagesQuery = z.object({
   after: z.iso.datetime({ offset: true }).optional(),
   before: z.iso.datetime({ offset: true }).optional(),
@@ -174,7 +222,7 @@ roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) 
       clientId: z.string().max(64).optional(),
     }),
   );
-  const res = await sendMessage(db, user, param(c, 'id'), input, c.get('origin'), () => usageSecondsToday(db, user.id));
+  const res = await sendMessage(db, user, param(c, 'id'), input, c.get('origin'));
   return c.json(res, 201);
 });
 

@@ -3,6 +3,9 @@ import { Redirect, Stack } from 'expo-router';
 import { AppShell } from '@/components/layout/AppShell';
 import { PandiLoader } from '@/components/ui';
 import { GlobalEffects } from '@/features/GlobalEffects';
+import { QuickShareFab } from '@/features/quick-share/QuickShareFab';
+import { QuickShareProvider } from '@/features/quick-share/QuickShareProvider';
+import { ScreenTimeGuard } from '@/features/screen-time/ScreenTimeGuard';
 import { useMe } from '@/hooks/queries';
 import { useAuthApi } from '@/lib/auth';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -17,9 +20,13 @@ export default function AppLayout() {
   if (me.isLoading) return <PandiLoader fullscreen />;
 
   return (
-    <AppShell>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.bg }, animation: 'slide_from_right' }} />
-      <GlobalEffects />
-    </AppShell>
+    <QuickShareProvider>
+      <AppShell>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.bg }, animation: 'slide_from_right' }} />
+        <GlobalEffects />
+      </AppShell>
+      <QuickShareFab />
+      <ScreenTimeGuard />
+    </QuickShareProvider>
   );
 }

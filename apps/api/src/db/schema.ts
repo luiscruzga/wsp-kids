@@ -104,6 +104,9 @@ export const friendships = pgTable(
   (t) => [uniqueIndex('friendships_pair_uq').on(t.childA, t.childB), index('friendships_target_idx').on(t.targetId, t.status)],
 );
 
+/** Chat background. preset/animated: id defined by the app; photo: https URL (allowlist). */
+export type Wallpaper = { kind: 'preset' | 'animated' | 'photo'; value: string };
+
 export const rooms = pgTable(
   'rooms',
   {
@@ -114,6 +117,8 @@ export const rooms = pgTable(
     color: text().notNull().default('#FF6B3D'),
     createdBy: text().references(() => users.id, { onDelete: 'set null' }),
     directKey: text(),
+    iconUrl: text(),
+    wallpaper: jsonb().$type<Wallpaper>(),
     createdAt: createdAt(),
     updatedAt: ts().notNull().defaultNow(),
   },
@@ -128,6 +133,8 @@ export const roomMembers = pgTable(
     role: text({ enum: ['owner', 'member'] }).notNull().default('member'),
     joinedAt: ts().notNull().defaultNow(),
     lastReadAt: ts(),
+    /** Per-user wallpaper override ("solo para mí"). */
+    wallpaper: jsonb().$type<Wallpaper>(),
   },
   (t) => [primaryKey({ columns: [t.roomId, t.userId] }), index('room_members_user_idx').on(t.userId)],
 );
@@ -172,7 +179,8 @@ export const media = pgTable(
     id: text().primaryKey(),
     ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
     roomId: text().references(() => rooms.id, { onDelete: 'cascade' }),
-    kind: text({ enum: ['chat', 'avatar'] }).notNull().default('chat'),
+    /** chat: chat images · avatar: public avatars/icons · study: school material for AI study packs (parents only, never served to kids). */
+    kind: text({ enum: ['chat', 'avatar', 'study'] }).notNull().default('chat'),
     mime: text().notNull(),
     size: integer().notNull(),
     storage: text({ enum: ['db', 'blob'] }).notNull(),
@@ -242,6 +250,10 @@ export const games = pgTable(
     id: text().primaryKey(),
     name: text().notNull(),
     platform: text({ enum: ['roblox', 'minecraft', 'mobile', 'pc', 'console', 'other'] }).notNull().default('other'),
+    /** Where the metadata comes from. roblox → externalId = universeId; steam → appid; appstore → trackId. */
+    source: text({ enum: ['pandi', 'roblox', 'steam', 'appstore', 'manual'] }).notNull().default('pandi'),
+    externalId: text(),
+    contentRating: text(),
     robloxPlaceId: text(),
     url: text(),
     thumbnailUrl: text(),
@@ -255,6 +267,8 @@ export const games = pgTable(
   },
   (t) => [
     uniqueIndex('games_roblox_place_uq').on(t.robloxPlaceId),
+    uniqueIndex('games_source_external_uq').on(t.source, t.externalId).where(sql`${t.externalId} is not null`),
+    index('games_source_idx').on(t.source),
     index('games_name_idx').on(sql`lower(${t.name})`),
     index('games_recommend_idx').on(t.recommendCount),
   ],
@@ -300,9 +314,50 @@ export const usageDays = pgTable(
     childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
     day: date({ mode: 'string' }).notNull(),
     seconds: integer().notNull().default(0),
+    /** Extra minutes granted for this day (approved requests, completed chores, direct grants). */
+    bonusMinutes: integer().notNull().default(0),
     lastPingAt: ts().notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.childId, t.day] })],
+);
+
+export const timeRequests = pgTable(
+  'time_requests',
+  {
+    id: text().primaryKey(),
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    minutes: integer().notNull(),
+    reason: text(),
+    status: text({ enum: ['pending', 'approved', 'denied', 'task'] }).notNull().default('pending'),
+    grantedMinutes: integer(),
+    taskId: text(),
+    resolvedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    resolvedAt: ts(),
+  },
+  (t) => [index('time_requests_child_idx').on(t.childId, t.status, t.createdAt)],
+);
+
+export const choreTasks = pgTable(
+  'chore_tasks',
+  {
+    id: text().primaryKey(),
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    title: text().notNull(),
+    emoji: text().notNull().default('⭐'),
+    rewardMinutes: integer().notNull(),
+    status: text({ enum: ['open', 'submitted', 'approved', 'rejected'] }).notNull().default('open'),
+    note: text(),
+    photoMediaId: text().references(() => media.id, { onDelete: 'set null' }),
+    requestId: text().references(() => timeRequests.id, { onDelete: 'set null' }),
+    createdBy: text().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    submittedAt: ts(),
+    reviewedAt: ts(),
+    reviewedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    dueOn: date({ mode: 'string' }),
+  },
+  (t) => [index('chore_tasks_child_idx').on(t.childId, t.status, t.createdAt)],
 );
 
 export const purchaseRequests = pgTable(
@@ -374,10 +429,109 @@ export const authAttempts = pgTable('auth_attempts', {
   createdAt: createdAt(),
 });
 
+// ───────────────────────────── Learning (study packs) ─────────────────────────────
+
+export type StudySubject = 'matematicas' | 'lenguaje' | 'ingles' | 'historia' | 'ciencias' | 'otro';
+export type StudyQuestionData = {
+  id: string;
+  type: 'mc' | 'tf' | 'fill' | 'order' | 'match';
+  prompt: string;
+  options?: string[];
+  answer?: number | boolean | string[];
+  pairs?: { a: string; b: string }[];
+  explanation?: string | null;
+  difficulty: 1 | 2 | 3;
+  topic?: string | null;
+};
+export type StudyVocabData = { term: string; meaning: string; example?: string | null };
+export type StudyTheme = { emoji: string; color: string; world: string | null };
+
+export const studyPacks = pgTable(
+  'study_packs',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    title: text().notNull(),
+    subject: text({ enum: ['matematicas', 'lenguaje', 'ingles', 'historia', 'ciencias', 'otro'] }).notNull(),
+    grade: text(),
+    kind: text({ enum: ['material', 'book'] }).notNull().default('material'),
+    status: text({ enum: ['generating', 'draft', 'published', 'failed'] }).notNull().default('generating'),
+    error: text(),
+    summary: text(),
+    theme: jsonb().$type<StudyTheme>().notNull(),
+    vocabulary: jsonb().$type<StudyVocabData[]>().notNull().default([]),
+    questions: jsonb().$type<StudyQuestionData[]>().notNull().default([]),
+    sourceMediaIds: jsonb().$type<string[]>().notNull().default([]),
+    sourceText: text(),
+    focus: text(),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+    generatedAt: ts(),
+    model: text(),
+  },
+  (t) => [index('study_packs_owner_idx').on(t.ownerId, t.createdAt), index('study_packs_status_idx').on(t.status)],
+);
+
+export const studyPackChildren = pgTable(
+  'study_pack_children',
+  {
+    packId: text().notNull().references(() => studyPacks.id, { onDelete: 'cascade' }),
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.packId, t.childId] }), index('study_pack_children_child_idx').on(t.childId)],
+);
+
+/** packId is plain text (no FK): it can also be a built-in pack id (`builtin:<slug>`) that lives only in the app. */
+export const studyResults = pgTable(
+  'study_results',
+  {
+    id: text().primaryKey(),
+    packId: text().notNull(),
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Only for built-in packs (the app sends title/subject; the server has no copy of them). */
+    packTitle: text(),
+    packSubject: text(),
+    game: text().notNull(),
+    score: integer().notNull(),
+    correct: integer().notNull(),
+    total: integer().notNull(),
+    stars: integer().notNull().default(0),
+    durationSec: integer().notNull().default(0),
+    missedIds: jsonb().$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index('study_results_child_pack_idx').on(t.childId, t.packId), index('study_results_child_created_idx').on(t.childId, t.createdAt)],
+);
+
+/** packId is plain text (no FK) to keep challenges independent from pack deletion (cleaned up explicitly). */
+export const studyChallenges = pgTable(
+  'study_challenges',
+  {
+    id: text().primaryKey(),
+    packId: text().notNull(),
+    fromId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    toId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    questionIds: jsonb().$type<string[]>().notNull().default([]),
+    fromScore: integer().notNull(),
+    toScore: integer(),
+    status: text({ enum: ['pending', 'done', 'expired'] }).notNull().default('pending'),
+    createdAt: createdAt(),
+    expiresAt: ts().notNull(),
+    completedAt: ts(),
+  },
+  (t) => [index('study_challenges_to_idx').on(t.toId, t.createdAt), index('study_challenges_from_idx').on(t.fromId, t.createdAt), index('study_challenges_pack_idx').on(t.packId)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type ChildSettingsRow = typeof childSettings.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 export type RoomRow = typeof rooms.$inferSelect;
+export type RoomMemberRow = typeof roomMembers.$inferSelect;
 export type GameRow = typeof games.$inferSelect;
 export type AlertRow = typeof alerts.$inferSelect;
 export type CallRow = typeof calls.$inferSelect;
+export type TimeRequestRow = typeof timeRequests.$inferSelect;
+export type ChoreTaskRow = typeof choreTasks.$inferSelect;
+export type StudyPackRow = typeof studyPacks.$inferSelect;
+export type StudyChallengeRow = typeof studyChallenges.$inferSelect;

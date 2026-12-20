@@ -43,6 +43,9 @@ export const env = {
   aiGatewayKey: process.env.AI_GATEWAY_API_KEY || '',
   aiSummaryModel: process.env.AI_SUMMARY_MODEL || 'anthropic/claude-haiku-5.5',
   tz: process.env.APP_TZ || process.env.TZ_APP || 'America/Santiago',
+  /** Claude API key for AI study packs (optional). Read by `new Anthropic()`; never logged. */
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
+  giphyApiKey: process.env.GIPHY_API_KEY || '',
   pushEnabled: bool(process.env.PUSH_ENABLED, true),
 };
 

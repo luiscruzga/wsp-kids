@@ -26,6 +26,7 @@ Usuarios demo (contraseña `pandi1234`): `admin@pandi.dev`, `papa.luis@pandi.dev
 | `npm run db:migrate` | Aplica migraciones (Neon si hay `DATABASE_URL`, si no PGlite) |
 | `npm run db:seed` | Migra + datos demo (idempotente) |
 | `npm run db:reset` | Borra PGlite local (en Neon exige `-- --force`) |
+| `npx tsx scripts/build-catalog.ts` | Regenera `src/db/catalog.generated.json` desde Roblox/Steam/App Store (con filtro infantil; usa `curl`). Detrás de un proxy: `NODE_TLS_REJECT_UNAUTHORIZED=0` |
 
 ## Estructura
 
@@ -38,7 +39,7 @@ src/
   auth/             Clerk / mock JWT, middleware requireAuth / requireRole
   db/               schema Drizzle, cliente (Neon | PGlite), seed
   moderation/       normalización + términos ES-CL/ES/EN + detectores (teléfono, email, dirección)
-  routes/           auth, me/sync, rooms/mensajes, media, llamadas, niños (SOS/compras), juegos, padres, admin, webhooks
+  routes/           auth, me/sync, rooms/mensajes, media, llamadas, niños (SOS/compras), juegos, tiempo de pantalla, aprender (study), padres, admin, webhooks
   services/         autorización, serialización, push (Expo + Web Push), resumen, salas
 drizzle/            migraciones SQL
 scripts/            migrate / seed / reset
@@ -51,6 +52,23 @@ Proyecto independiente con *Root Directory* `apps/api`. Vercel detecta Hono y us
 1. Conecta Neon (Marketplace) → define `DATABASE_URL`.
 2. `DATABASE_URL=... npm run db:migrate && npm run db:seed` (desde local o CI).
 3. Configura `MOCK_JWT_SECRET`, `MEDIA_SIGNING_SECRET`, `CORS_ORIGINS` (URL de la web) y, cuando lo tengas, Clerk/LiveKit/VAPID/Blob.
+
+## Aprender: juegos de repaso con IA (opcional)
+
+Los adultos suben fotos/PDF/texto del colegio o de un libro y la API genera un pack de estudio con Claude
+(`src/services/study-ai.ts`, rutas en `src/routes/study.ts`). Variable: **`ANTHROPIC_API_KEY`** (opcional; la lee
+`new Anthropic()`, nunca se registra). Sin ella `POST /v1/parent/study-packs` responde 503 `ai_unavailable` y el resto
+(packs de demo, resultados, desafíos) funciona igual.
+
+- Una generación = **una** llamada en streaming a `claude-opus-5-5` (`effort: high`, `max_tokens` 32.000, salida JSON
+  estructurada, respaldo `fallbacks: "default"` si un clasificador rechaza). Corre en segundo plano (`waitUntil` en Vercel;
+  el máximo por defecto de Fluid Compute es 300 s, suficiente; el pack queda `failed` si pasan 10 min).
+- **Costo aproximado** (USD 4 / 20 por millón de tokens de entrada / salida): ~1.600 tokens por foto y ~2–3 mil por página
+  de PDF, más ~15–25 mil tokens de salida (preguntas + razonamiento). Un pack típico con 6–12 fotos cuesta
+  **~USD 0,35–0,60**; uno de texto pegado, ~USD 0,25–0,45. Límite: 10 generaciones por adulto cada 24 h.
+- Seguridad: el material se trata como dato (nunca instrucciones); no se envían nombres/emails; todo el texto generado
+  pasa por la moderación y se descartan preguntas inválidas. Los tests usan un generador falso (`setStudyGenerator`), sin red.
+- Packs integrados de la app (`builtin:*`) no viven en la BD; su práctica se guarda con `POST /v1/study/builtin-results`.
 
 ## Seguridad (resumen)
 

@@ -15,6 +15,34 @@
       "when": 1797792227990,
       "tag": "0001_media_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797797419502,
+      "tag": "0002_games_sources_room_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797798259558,
+      "tag": "0003_screen_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797799960976,
+      "tag": "0004_study_packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797800439825,
+      "tag": "0005_study_results_builtin",
+      "breakpoints": true
     }
   ]
 }

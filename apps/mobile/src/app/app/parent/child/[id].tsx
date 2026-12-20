@@ -13,6 +13,8 @@ import { errorMessage } from '@/lib/api';
 import { CATEGORY_LABEL, type ChildSettings, type ChildWithSettings } from '@/lib/api-types';
 import { formatChatStamp, formatCLP, formatDate, formatDateTime, formatDuration, formatNumber, toIsoDate } from '@/lib/format';
 import { mapsUrl } from '@/lib/location';
+import { RoomIcon } from '@/features/rooms/RoomIcon';
+import { ChildStudyCard } from '@/features/learn/ChildStudyCard';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 
@@ -162,7 +164,7 @@ function RoomsTab({ child }: { child: ChildWithSettings }) {
       {rooms.data.map((r) => (
         <Card key={r.id} lift={3}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <Text style={{ fontSize: 30 }}>{r.emoji}</Text>
+            <RoomIcon room={r} size={48} />
             <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
               <Text variant="bodyBold">{r.name}</Text>
               <AvatarStack users={r.members} size={22} max={6} />
@@ -362,6 +364,7 @@ export default function ChildDetail() {
         ]}
       />
       {tab === 'summary' && <SummaryTab child={child} />}
+      {tab === 'summary' && <ChildStudyCard childId={child.id} childName={child.displayName} />}
       {tab === 'rooms' && <RoomsTab child={child} />}
       {tab === 'controls' && <ControlsTab child={child} />}
       {tab === 'profile' && <ProfileTab child={child} />}

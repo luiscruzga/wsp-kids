@@ -17,6 +17,8 @@ export async function livekitToken(opts: { identity: string; name: string; room:
     canSubscribe: true,
     canPublish: !hidden,
     canPublishData: !hidden,
+    // lets kids publish their call frame/sticker via participant attributes
+    canUpdateOwnMetadata: !hidden,
     hidden,
     // Kids without video permission may only publish microphone
     ...(hidden ? {} : opts.canPublishVideo === false ? { canPublishSources: [TrackSource.MICROPHONE] } : {}),

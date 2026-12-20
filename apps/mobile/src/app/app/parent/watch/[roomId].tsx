@@ -16,6 +16,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { get, post, useChildren, useMessages } from '@/hooks/queries';
 import type { Room } from '@/lib/api-types';
 import { errorMessage } from '@/lib/api';
+import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 
@@ -77,7 +78,7 @@ export default function WatchRoom() {
       <View style={{ paddingTop: insets.top, backgroundColor: theme.colors.surface, borderBottomWidth: 2, borderBottomColor: theme.colors.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }}>
           <IconButton icon={ArrowLeft} label="Volver" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.replace('/app/parent'))} />
-          <Text style={{ fontSize: 26 }}>{r?.emoji ?? '💬'}</Text>
+          {r ? <RoomIcon room={r} size={40} /> : <Text style={{ fontSize: 26 }}>💬</Text>}
           <View style={{ flex: 1 }}>
             <Text variant="h3" numberOfLines={1}>
               {r?.name ?? 'Sala'}

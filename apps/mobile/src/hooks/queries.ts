@@ -2,7 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-import { del, get, patch, post, put, type Query } from '@/lib/api';
+import { ApiError, del, get, patch, post, put, type Query } from '@/lib/api';
+import { prefs } from '@/lib/storage';
 import type {
   AdminStats,
   Alert,
@@ -41,7 +42,25 @@ export function useAuthConfig() {
 
 export function useMe() {
   const auth = useAuthApi();
-  return useQuery({ queryKey: qk.me, queryFn: () => get<Me>('/v1/me'), enabled: auth.isSignedIn, staleTime: 60_000 });
+  return useQuery({
+    queryKey: qk.me,
+    queryFn: async () => {
+      try {
+        const me = await get<Me>('/v1/me');
+        prefs.set('me-cache', JSON.stringify(me)).catch(() => {});
+        return me;
+      } catch (e) {
+        // offline: keep the app (and the offline Arcade) usable with the last known profile
+        if (!(e instanceof ApiError)) {
+          const cached = await prefs.get('me-cache').catch(() => null);
+          if (cached) return JSON.parse(cached) as Me;
+        }
+        throw e;
+      }
+    },
+    enabled: auth.isSignedIn,
+    staleTime: 60_000,
+  });
 }
 
 /** Runs `fn` every `ms` while the app is in the foreground. */
@@ -84,6 +103,8 @@ export function useSync(enabled: boolean) {
         qc.invalidateQueries({ queryKey: qk.rooms });
       }
       if (prev && prev.unreadNotifications !== s.unreadNotifications) qc.invalidateQueries({ queryKey: ['notifications'] });
+      if (prev && JSON.stringify([prev.limits?.bonusMinutes, prev.limits?.pendingRequest, prev.limits?.limitMinutes]) !== JSON.stringify([s.limits?.bonusMinutes, s.limits?.pendingRequest, s.limits?.limitMinutes]))
+        qc.invalidateQueries({ queryKey: ['screen-time'] });
       last.current = s;
       return s;
     },
@@ -216,10 +237,6 @@ export function useNotifications(page = 1) {
 
 export function useGames(q: Query) {
   return useQuery({ queryKey: ['games', q], queryFn: () => get<Paginated<Game>>('/v1/games', q), placeholderData: keepPreviousData });
-}
-
-export function useTrendingGames() {
-  return useQuery({ queryKey: ['games', 'trending'], queryFn: async () => (await get<{ items: Game[] }>('/v1/games/trending', { limit: 10 })).items, staleTime: 5 * 60_000 });
 }
 
 // ---------- Parent ----------

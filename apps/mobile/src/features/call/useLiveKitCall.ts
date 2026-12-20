@@ -1,4 +1,4 @@
-import { ConnectionState, Room, RoomEvent, Track, type Participant } from 'livekit-client';
+import { ConnectionState, Room, RoomEvent, ScreenSharePresets, Track, type LocalVideoTrack, type Participant } from 'livekit-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
@@ -10,21 +10,34 @@ export interface CallState {
   speaking: Set<string>;
   micOn: boolean;
   camOn: boolean;
+  /** Am I sharing my screen? */
+  screenOn: boolean;
   error: string | null;
 }
+
+/** Screen sharing needs getDisplayMedia (desktop browsers). On Android it also needs a MediaProjection foreground service we don't ship yet. */
+export const SCREEN_SHARE_SUPPORTED =
+  Platform.OS === 'web' && typeof navigator !== 'undefined' && !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function';
+
+export type ScreenShareResult = 'started' | 'stopped' | 'cancelled' | 'unsupported' | 'error';
 
 /** Thin hook over livekit-client's Room shared by Android (react-native-webrtc globals) and web. */
 export function useLiveKitCall(opts: { url?: string; token?: string; video: boolean; hidden: boolean }) {
   const roomRef = useRef<Room | null>(null);
   const audioEls = useRef<HTMLMediaElement[]>([]);
   const [, bump] = useState(0);
-  const [state, setState] = useState<CallState>({ status: 'idle', participants: [], speaking: new Set(), micOn: !opts.hidden, camOn: opts.video && !opts.hidden, error: null });
+  const [state, setState] = useState<CallState>({ status: 'idle', participants: [], speaking: new Set(), micOn: !opts.hidden, camOn: opts.video && !opts.hidden, screenOn: false, error: null });
 
   const refresh = useCallback(() => {
     const room = roomRef.current;
     if (!room) return;
     const list: Participant[] = [room.localParticipant, ...Array.from(room.remoteParticipants.values())];
-    setState((s) => ({ ...s, participants: opts.hidden ? list.filter((p) => p !== room.localParticipant) : list }));
+    setState((s) => ({
+      ...s,
+      participants: opts.hidden ? list.filter((p) => p !== room.localParticipant) : list,
+      // the browser's own "Stop sharing" button unpublishes the track: keep the UI in sync
+      screenOn: !opts.hidden && room.localParticipant.isScreenShareEnabled,
+    }));
     bump((n) => n + 1);
   }, [opts.hidden]);
 
@@ -103,12 +116,45 @@ export function useLiveKitCall(opts: { url?: string; token?: string; video: bool
     refresh();
   }, [opts.hidden, refresh]);
 
+  const toggleScreen = useCallback(async (): Promise<ScreenShareResult> => {
+    const room = roomRef.current;
+    if (!room || opts.hidden) return 'error';
+    const next = !room.localParticipant.isScreenShareEnabled;
+    if (next && !SCREEN_SHARE_SUPPORTED) return 'unsupported';
+    try {
+      await room.localParticipant.setScreenShareEnabled(
+        next,
+        { audio: true, contentHint: 'motion', resolution: ScreenSharePresets.h1080fps30.resolution, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'include' },
+        { screenShareEncoding: ScreenSharePresets.h720fps30.encoding },
+      );
+      refresh();
+      return next ? 'started' : 'stopped';
+    } catch (e) {
+      refresh();
+      const name = (e as { name?: string })?.name;
+      if (name === 'NotAllowedError' || name === 'AbortError') return 'cancelled';
+      if (name === 'NotSupportedError' || name === 'TypeError') return 'unsupported';
+      return 'error';
+    }
+  }, [opts.hidden, refresh]);
+
   const hangup = useCallback(async () => {
     await roomRef.current?.disconnect();
     setState((s) => ({ ...s, status: 'ended' }));
   }, []);
 
-  return { ...state, room: roomRef.current, toggleMic, toggleCam, hangup };
+  return { ...state, room: roomRef.current, toggleMic, toggleCam, toggleScreen, hangup };
+}
+
+export function screenPublication(p: Participant) {
+  const pub = p.getTrackPublication(Track.Source.ScreenShare);
+  return pub && pub.track && !pub.isMuted ? pub : null;
+}
+
+/** Local camera track (for the web filter processor). */
+export function localCameraTrack(room: Room | null): LocalVideoTrack | undefined {
+  const t = room?.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+  return t && t.kind === Track.Kind.Video ? (t as LocalVideoTrack) : undefined;
 }
 
 export function cameraPublication(p: Participant) {

@@ -16,7 +16,6 @@ import { sendPush } from '../services/push.js';
 import { CALL_MAX_AGE_MS } from '../services/rooms.js';
 import { toCall } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
-import { usageSecondsToday } from './me.js';
 
 export const callRoutes = new Hono<AppEnv>();
 
@@ -55,7 +54,7 @@ async function activeCall(db: DB, roomId: string) {
 
 async function kidCallChecks(db: DB, user: UserRow, kind: 'voice' | 'video') {
   if (user.role !== 'child') return;
-  await assertKidCanUse(db, user, () => usageSecondsToday(db, user.id));
+  await assertKidCanUse(db, user);
   const s = await getSettings(db, user.id);
   if (!s.canVoice && !s.canVideo) throw disabled('Tus papás desactivaron las llamadas');
   if (kind === 'video' && !s.canVideo && !s.canVoice) throw disabled('Tus papás desactivaron las videollamadas');

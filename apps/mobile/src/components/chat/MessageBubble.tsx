@@ -5,8 +5,10 @@ import { Linking, Pressable, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 import { Avatar, colorFor, Text } from '@/components/ui';
+import { SourceBadge } from '@/features/games/GameTile';
 import { CATEGORY_LABEL, type Game, type Message } from '@/lib/api-types';
 import { formatTime } from '@/lib/format';
+import { useWallpaperTone } from './wallpaperTone';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -38,15 +40,11 @@ export function GameCard({ game, compact }: { game: Game; compact?: boolean }) {
         ) : (
           <Gamepad2 size={44} color={palette.ink} strokeWidth={2} />
         )}
-        <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: palette.ink, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-          <Text variant="tiny" color="#fff">
-            {game.platform.toUpperCase()}
-          </Text>
-        </View>
-        {!!game.minAge && (
+        <SourceBadge source={game.source ?? 'pandi'} platform={game.platform} />
+        {!!(game.minAge || game.contentRating) && (
           <View style={{ position: 'absolute', top: 8, right: 8, backgroundColor: '#fff', borderRadius: 8, borderWidth: 1.5, borderColor: palette.ink, paddingHorizontal: 6 }}>
             <Text variant="tiny" color={palette.ink}>
-              {game.minAge}+
+              {game.contentRating ?? `${game.minAge}+`}
             </Text>
           </View>
         )}
@@ -89,6 +87,8 @@ interface Props {
 export const MessageBubble = memo(function MessageBubble({ message: m, mine, showSender, onImagePress, parentView }: Props) {
   const { theme } = useTheme();
   const c = theme.colors;
+  const onDark = useWallpaperTone() === 'dark';
+  const looseText = onDark ? { backgroundColor: 'rgba(20,16,40,0.55)', paddingHorizontal: 6, borderRadius: 6, overflow: 'hidden' as const } : null;
 
   if (m.kind === 'parent_notice') {
     return (
@@ -107,7 +107,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   if (m.kind === 'system' || m.kind === 'call') {
     const Icon = m.meta?.callKind === 'video' ? Video : Phone;
     return (
-      <View style={{ alignSelf: 'center', flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: c.surfaceAlt, marginVertical: 6 }}>
+      <View style={{ alignSelf: 'center', flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.borderSoft, marginVertical: 6 }}>
         {m.kind === 'call' && <Icon size={13} color={c.textMuted} />}
         <Text variant="small" muted>
           {m.body} · {formatTime(m.createdAt)}
@@ -127,7 +127,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
       )}
       <View style={{ maxWidth: '78%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 3 }}>
         {showSender && !mine && (
-          <Text variant="tiny" color={colorFor(m.sender?.displayName) === palette.sunshine ? c.textMuted : colorFor(m.sender?.displayName)} style={{ marginLeft: 4 }}>
+          <Text variant="tiny" color={onDark ? '#fff' : colorFor(m.sender?.displayName) === palette.sunshine ? c.textMuted : colorFor(m.sender?.displayName)} style={[{ marginLeft: 4 }, looseText]}>
             {m.sender?.displayName}
           </Text>
         )}
@@ -183,7 +183,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
               </Text>
             </View>
           )}
-          <Text variant="tiny" muted>
+          <Text variant="tiny" muted={!onDark} color={onDark ? '#EDE9FF' : undefined} style={looseText}>
             {m.pending ? 'enviando…' : formatTime(m.createdAt)}
           </Text>
         </View>

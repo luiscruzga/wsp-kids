@@ -8,6 +8,7 @@ import { api, configureApi } from '../api';
 import { env } from '../env';
 import { AuthContext } from './context';
 import type { AuthApi, ProfileUpdate } from './types';
+import { prefs } from '../storage';
 
 type SecondFactor = 'email_code' | 'phone_code' | 'totp';
 
@@ -126,6 +127,7 @@ function Bridge({ children }: { children: ReactNode }) {
       },
       async signOut() {
         await signOut();
+        await prefs.del('me-cache').catch(() => {});
         queryClient.clear();
       },
       async updateProfile(input: ProfileUpdate) {

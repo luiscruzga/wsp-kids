@@ -1,5 +1,6 @@
 import type { AlertRow, CallRow, ChildSettingsRow, GameRow, MessageRow, UserRow } from '../db/schema.js';
 import { hmac } from '../lib/crypto.js';
+import type { ExternalGame, GameSource, Platform } from './game-sources.js';
 
 export type PublicUser = ReturnType<typeof toUser>;
 
@@ -44,6 +45,9 @@ export function toGame(g: GameRow) {
     id: g.id,
     name: g.name,
     platform: g.platform,
+    source: g.source,
+    externalId: g.externalId,
+    contentRating: g.contentRating,
     robloxPlaceId: g.robloxPlaceId,
     url: g.url ?? (g.robloxPlaceId ? `https://www.roblox.com/games/${g.robloxPlaceId}` : null),
     thumbnailUrl: g.thumbnailUrl,
@@ -55,6 +59,59 @@ export function toGame(g: GameRow) {
   };
 }
 export type GameDTO = ReturnType<typeof toGame>;
+
+/** Unified search/trending item: catalog game or external store result. */
+export interface GameResult {
+  id: string;
+  inCatalog: boolean;
+  source: GameSource;
+  externalId: string | null;
+  name: string;
+  platform: Platform;
+  thumbnailUrl: string | null;
+  url: string | null;
+  genre: string | null;
+  minAge: number | null;
+  contentRating: string | null;
+  playerCount?: number | null;
+  recommendCount?: number;
+}
+
+export function catalogResult(g: GameRow, playerCount?: number | null): GameResult {
+  const d = toGame(g);
+  return {
+    id: d.id,
+    inCatalog: true,
+    source: d.source,
+    externalId: d.externalId,
+    name: d.name,
+    platform: d.platform,
+    thumbnailUrl: d.thumbnailUrl,
+    url: d.url,
+    genre: d.genre,
+    minAge: d.minAge,
+    contentRating: d.contentRating,
+    ...(playerCount != null ? { playerCount } : {}),
+    recommendCount: d.recommendCount,
+  };
+}
+
+export function externalResult(e: ExternalGame): GameResult {
+  return {
+    id: `ext:${e.source}:${e.externalId}`,
+    inCatalog: false,
+    source: e.source,
+    externalId: e.externalId,
+    name: e.name,
+    platform: e.platform,
+    thumbnailUrl: e.thumbnailUrl,
+    url: e.url,
+    genre: e.genre,
+    minAge: e.minAge,
+    contentRating: e.contentRating,
+    ...(e.playerCount != null ? { playerCount: e.playerCount } : {}),
+  };
+}
 
 const MEDIA_TTL_S = 3600;
 export function signedMediaUrl(origin: string, mediaId: string, now = Date.now()) {

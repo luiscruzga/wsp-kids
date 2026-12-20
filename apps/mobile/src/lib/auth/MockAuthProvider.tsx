@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { api, configureApi } from '../api';
 import type { User } from '../api-types';
-import { secure } from '../storage';
+import { prefs, secure } from '../storage';
 import { AuthContext } from './context';
 import type { AuthApi, ProfileUpdate } from './types';
 
@@ -33,6 +33,7 @@ export function MockAuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await saveToken(null);
+    await prefs.del('me-cache').catch(() => {});
     queryClient.clear();
   }, [queryClient, saveToken]);
 
