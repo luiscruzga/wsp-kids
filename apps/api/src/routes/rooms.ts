@@ -1,0 +1,187 @@
+import { Hono } from 'hono';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { friendships, messages, roomMembers, rooms } from '../db/schema.js';
+import { badRequest, disabled, forbidden, notFound } from '../lib/errors.js';
+import { body, param, query, zId } from '../lib/http.js';
+import { newId } from '../lib/ids.js';
+import { rateLimit } from '../lib/rate-limit.js';
+import { approvedFriendIds, getSettings, isParentOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { sendMessage } from '../services/messages.js';
+import { buildRooms, listMessages } from '../services/rooms.js';
+import { toUser } from '../services/serialize.js';
+import type { AppEnv } from '../types.js';
+import { usageSecondsToday } from './me.js';
+
+export const roomRoutes = new Hono<AppEnv>();
+
+const COLORS = ['#FF6B3D', '#4DA8FF', '#2EC4A6', '#FF7AA8', '#7C5CFF', '#FFC83D', '#A6E22E'];
+const zColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const zEmoji = z.string().min(1).max(16);
+
+roomRoutes.get('/friends', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const q = query(c, z.object({ childId: zId.optional() }));
+  let childId = user.id;
+  if (user.role !== 'child') {
+    if (!q.childId) throw badRequest('Falta childId');
+    if (user.role !== 'admin' && !(await isParentOf(db, user.id, q.childId))) throw notFound('Niño/a');
+    childId = q.childId;
+  }
+  const rows = await db
+    .select()
+    .from(friendships)
+    .where(and(eq(friendships.status, 'approved'), or(eq(friendships.childA, childId), eq(friendships.childB, childId))));
+  const umap = await usersMap(db, rows.map((f) => (f.childA === childId ? f.childB : f.childA)));
+  const items = rows
+    .map((f) => {
+      const u = umap.get(f.childA === childId ? f.childB : f.childA);
+      return u ? { friendshipId: f.id, user: toUser(u), since: (f.decidedAt ?? f.createdAt).toISOString() } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a!.user.displayName.localeCompare(b!.user.displayName));
+  return c.json({ items });
+});
+
+roomRoutes.get('/rooms', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const mine = await db.select({ roomId: roomMembers.roomId }).from(roomMembers).where(eq(roomMembers.userId, user.id));
+  if (!mine.length) return c.json({ items: [] });
+  const rows = await db
+    .select()
+    .from(rooms)
+    .where(inArray(rooms.id, mine.map((m) => m.roomId)))
+    .orderBy(desc(rooms.updatedAt))
+    .limit(200);
+  return c.json({ items: await buildRooms(db, rows, user.id, c.get('origin')) });
+});
+
+roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  if (user.role !== 'child') throw forbidden('Solo los niños pueden crear salas');
+  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional(), memberIds: z.array(zId).min(1).max(30) }));
+  const settings = await getSettings(db, user.id);
+  const friends = new Set(await approvedFriendIds(db, user.id));
+  const memberIds = [...new Set(input.memberIds.filter((id) => id !== user.id))];
+  if (!memberIds.length) throw badRequest('Elige al menos un amigo');
+  if (memberIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+
+  if (memberIds.length === 1 && !input.name) {
+    const other = memberIds[0]!;
+    const key = [user.id, other].sort().join(':');
+    const [existing] = await db.select().from(rooms).where(eq(rooms.directKey, key)).limit(1);
+    if (existing) {
+      // re-add members if someone left
+      await db.insert(roomMembers).values([user.id, other].map((userId) => ({ roomId: existing.id, userId }))).onConflictDoNothing();
+      return c.json((await buildRooms(db, [existing], user.id, c.get('origin')))[0]);
+    }
+    const umap = await usersMap(db, [other]);
+    const [room] = await db
+      .insert(rooms)
+      .values({ id: newId(), kind: 'direct', name: umap.get(other)?.displayName ?? 'Chat', emoji: input.emoji ?? '💬', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, createdBy: user.id, directKey: key })
+      .returning();
+    await db.insert(roomMembers).values([
+      { roomId: room!.id, userId: user.id, role: 'owner' },
+      { roomId: room!.id, userId: other },
+    ]);
+    return c.json((await buildRooms(db, [room!], user.id, c.get('origin')))[0], 201);
+  }
+
+  if (!settings.canCreateRooms) throw disabled('Tus papás desactivaron la creación de salas');
+  const [room] = await db
+    .insert(rooms)
+    .values({ id: newId(), kind: 'group', name: input.name ?? 'Nueva sala', emoji: input.emoji ?? '🎮', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, createdBy: user.id })
+    .returning();
+  await db.insert(roomMembers).values([{ roomId: room!.id, userId: user.id, role: 'owner' as const }, ...memberIds.map((userId) => ({ roomId: room!.id, userId }))]);
+  await db.insert(messages).values({ id: newId(), roomId: room!.id, senderId: null, kind: 'system', body: `${user.displayName} creó la sala ${room!.emoji} ${room!.name}` });
+  return c.json((await buildRooms(db, [room!], user.id, c.get('origin')))[0], 201);
+});
+
+roomRoutes.get('/rooms/:id', async (c) => {
+  const db = c.get('db');
+  const room = await requireRoomMember(db, param(c, 'id'), c.get('user').id);
+  return c.json((await buildRooms(db, [room], c.get('user').id, c.get('origin')))[0]);
+});
+
+roomRoutes.patch('/rooms/:id', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional() }).strict());
+  if (room.kind === 'direct' && input.name) throw badRequest('No puedes renombrar un chat directo');
+  const [updated] = await db.update(rooms).set({ ...input, updatedAt: new Date() }).where(eq(rooms.id, room.id)).returning();
+  if (input.name || input.emoji) {
+    await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: `${user.displayName} cambió la sala a ${updated!.emoji} ${updated!.name}` });
+  }
+  return c.json((await buildRooms(db, [updated!], user.id, c.get('origin')))[0]);
+});
+
+roomRoutes.post('/rooms/:id/members', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  if (room.kind === 'direct') throw badRequest('Crea una sala grupal para invitar a más amigos');
+  const input = await body(c, z.object({ userIds: z.array(zId).min(1).max(30) }));
+  const friends = new Set(await approvedFriendIds(db, user.id));
+  if (input.userIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+  const current = new Set(await roomMemberIds(db, room.id));
+  const toAdd = input.userIds.filter((id) => !current.has(id));
+  if (toAdd.length) {
+    await db.insert(roomMembers).values(toAdd.map((userId) => ({ roomId: room.id, userId }))).onConflictDoNothing();
+    const umap = await usersMap(db, toAdd);
+    await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: `${user.displayName} agregó a ${[...umap.values()].map((u) => u.displayName).join(', ')}` });
+    await db.update(rooms).set({ updatedAt: new Date() }).where(eq(rooms.id, room.id));
+  }
+  return c.json((await buildRooms(db, [room], user.id, c.get('origin')))[0]);
+});
+
+roomRoutes.post('/rooms/:id/leave', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  await db.delete(roomMembers).where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, user.id)));
+  if (room.kind === 'group') await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: `${user.displayName} salió de la sala` });
+  return c.json({ ok: true });
+});
+
+const messagesQuery = z.object({
+  after: z.iso.datetime({ offset: true }).optional(),
+  before: z.iso.datetime({ offset: true }).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+});
+
+roomRoutes.get('/rooms/:id/messages', async (c) => {
+  const db = c.get('db');
+  const room = await requireRoomMember(db, param(c, 'id'), c.get('user').id);
+  const q = query(c, messagesQuery);
+  return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin') }));
+});
+
+roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const input = await body(
+    c,
+    z.object({
+      kind: z.enum(['text', 'image', 'game', 'sticker']),
+      body: z.string().max(2000).optional(),
+      mediaId: z.string().uuid().optional(),
+      gameId: zId.optional(),
+      sticker: z.string().max(30).optional(),
+      clientId: z.string().max(64).optional(),
+    }),
+  );
+  const res = await sendMessage(db, user, param(c, 'id'), input, c.get('origin'), () => usageSecondsToday(db, user.id));
+  return c.json(res, 201);
+});
+
+roomRoutes.post('/rooms/:id/read', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  await db.update(roomMembers).set({ lastReadAt: new Date() }).where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, user.id)));
+  return c.json({ ok: true });
+});

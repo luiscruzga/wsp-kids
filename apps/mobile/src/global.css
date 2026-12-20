@@ -1,0 +1,87 @@
+/* Web-only global styles. Native styling lives in StyleSheet + src/theme/tokens.ts. */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #fff7ec;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+  transition: background-color 0.2s ease;
+}
+
+html[data-theme='dark'] body {
+  background: #14121f;
+}
+
+/* Theme switch: reveal the new snapshot through a wobbly growing circle. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: pandi-reveal 720ms cubic-bezier(0.7, 0, 0.2, 1) both;
+}
+@keyframes pandi-reveal {
+  0% {
+    clip-path: circle(0px at var(--vt-x, 90%) var(--vt-y, 5%));
+  }
+  60% {
+    clip-path: circle(calc(var(--vt-r, 150vmax) * 0.62) at var(--vt-x, 90%) var(--vt-y, 5%));
+  }
+  100% {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 90%) var(--vt-y, 5%));
+  }
+}
+
+/* Scrollbars that match the sticker style. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c9b9a3 transparent;
+}
+html[data-theme='dark'] * {
+  scrollbar-color: #4a4466 transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d9c9b3;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+html[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: #3d3857;
+  background-clip: padding-box;
+}
+
+:focus-visible {
+  outline: 3px solid #4da8ff !important;
+  outline-offset: 2px;
+}
+
+input,
+textarea {
+  outline: none;
+}
+
+::selection {
+  background: #ffc83d;
+  color: #1e1b2e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "expo": {
+    "name": "Pandi",
+    "slug": "pandi",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/brand/icon.png",
+    "scheme": "pandi",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FFF7EC",
+    "ios": {
+      "bundleIdentifier": "com.luiscruzga.pandi",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.luiscruzga.pandi",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFC83D",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "backgroundImage": "./assets/brand/adaptive-background.png",
+        "monochromeImage": "./assets/brand/monochrome.png"
+      },
+      "softwareKeyboardLayoutMode": "resize",
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION", "android.permission.SYSTEM_ALERT_WINDOW"]
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro",
+      "favicon": "./assets/brand/favicon.png",
+      "name": "Pandi",
+      "shortName": "Pandi",
+      "themeColor": "#FF6B3D",
+      "backgroundColor": "#FFF7EC"
+    },
+    "notification": {
+      "icon": "./assets/brand/notification-icon.png",
+      "color": "#FF6B3D"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFF7EC",
+          "image": "./assets/brand/splash-icon.png",
+          "imageWidth": 180,
+          "dark": { "backgroundColor": "#17142A", "image": "./assets/brand/splash-icon.png" }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/brand/notification-icon.png",
+          "color": "#FF6B3D",
+          "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Pandi usa tu ubicación solo para el botón de ayuda y si tus papás lo activan."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Pandi necesita tus fotos para compartir capturas de juegos con tus amigos.",
+          "cameraPermission": "Pandi usa la cámara para fotos y videollamadas."
+        }
+      ],
+      "expo-secure-store",
+      "@clerk/expo",
+      [
+        "expo-build-properties",
+        {
+          "android": { "minSdkVersion": 26, "usesCleartextTraffic": true }
+        }
+      ],
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Pandi usa la cámara para videollamadas.",
+          "microphonePermission": "Pandi usa el micrófono para llamadas."
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["image/*"],
+          "androidMainActivityAttributes": { "android:launchMode": "singleTask" }
+        }
+      ],
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

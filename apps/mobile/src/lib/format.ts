@@ -1,0 +1,96 @@
+/**
+ * Formatting rules (see STYLES.md):
+ * - Dates: DD-MM-YYYY. Times: HH:mm or HH:mm:ss (24h, never am/pm).
+ * - Numbers: thousands separator "." (es-CL). Money: Chilean pesos "$12.345".
+ * Implemented by hand so it behaves identically on Hermes, web and every locale.
+ */
+
+const pad = (n: number, len = 2) => String(Math.trunc(n)).padStart(len, '0');
+
+export function toDate(value: string | number | Date | null | undefined): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function formatDate(value: string | number | Date | null | undefined): string {
+  const d = toDate(value);
+  return d ? `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}` : '—';
+}
+
+export function formatTime(value: string | number | Date | null | undefined, withSeconds = false): string {
+  const d = toDate(value);
+  if (!d) return '—';
+  const base = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return withSeconds ? `${base}:${pad(d.getSeconds())}` : base;
+}
+
+export function formatDateTime(value: string | number | Date | null | undefined, withSeconds = false): string {
+  const d = toDate(value);
+  return d ? `${formatDate(d)} ${formatTime(d, withSeconds)}` : '—';
+}
+
+/** "YYYY-MM-DD" for the API (local date, not UTC). */
+export function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Friendly relative stamp for chat lists: "14:05", "ayer", "lun", "03-11-2026". */
+export function formatChatStamp(value: string | Date | null | undefined): string {
+  const d = toDate(value);
+  if (!d) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.floor((startOfToday - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000);
+  if (diffDays <= 0) return formatTime(d);
+  if (diffDays === 1) return 'ayer';
+  if (diffDays < 7) return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()];
+  return formatDate(d);
+}
+
+export function formatNumber(value: number | null | undefined, decimals = 0): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  const negative = value < 0;
+  const fixed = Math.abs(value).toFixed(decimals);
+  const [int, dec] = fixed.split('.');
+  const withDots = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${negative ? '-' : ''}${withDots}${dec ? `,${dec}` : ''}`;
+}
+
+export function formatCLP(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  return `${value < 0 ? '-' : ''}$${formatNumber(Math.round(Math.abs(value)))}`;
+}
+
+/** Parse a user-typed number with "." thousands and "," decimals. */
+export function parseNumber(text: string): number | null {
+  const clean = text.replace(/[^\d,-]/g, '').replace(',', '.');
+  if (!clean || clean === '-') return null;
+  const n = Number(clean);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${formatNumber(minutes)} min`;
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+export function initials(name: string | null | undefined): string {
+  if (!name) return '?';
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
+}
+
+export const WEEKDAYS_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+export const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];

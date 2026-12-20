@@ -1,0 +1,17 @@
+node_modules/
+.DS_Store
+.env
+.env.*
+!.env.example
+.vercel
+dist/
+.expo/
+web-build/
+apps/api/.data/
+android/
+ios/
+*.apk
+*.aab
+*.keystore
+*.jks
+google-services.json

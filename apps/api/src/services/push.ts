@@ -1,0 +1,106 @@
+import { inArray } from 'drizzle-orm';
+import * as webpush from 'web-push';
+import type { DB } from '../db/client.js';
+import { devices, notifications } from '../db/schema.js';
+import { env } from '../env.js';
+import { newId } from '../lib/ids.js';
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+  /** android channel id (app creates: default, alerts, calls) */
+  channelId?: 'default' | 'alerts' | 'calls';
+  priority?: 'default' | 'high';
+}
+
+let vapidReady = false;
+function ensureVapid() {
+  if (vapidReady) return true;
+  if (!env.vapidPublic || !env.vapidPrivate) return false;
+  webpush.setVapidDetails(env.vapidSubject, env.vapidPublic, env.vapidPrivate);
+  vapidReady = true;
+  return true;
+}
+
+const withTimeout = <T>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/** Sends push notifications (Expo + Web Push) to every device of the given users. Never throws. */
+export async function sendPush(db: DB, userIds: string[], payload: PushPayload): Promise<void> {
+  if (!env.pushEnabled || env.isTest || !userIds.length) return;
+  try {
+    const rows = await db.select().from(devices).where(inArray(devices.userId, [...new Set(userIds)]));
+    if (!rows.length) return;
+    const invalid: string[] = [];
+
+    const expo = rows.filter((d) => d.platform === 'expo');
+    for (let i = 0; i < expo.length; i += 100) {
+      const chunk = expo.slice(i, i + 100);
+      const messages = chunk.map((d) => ({
+        to: d.token,
+        title: payload.title,
+        body: payload.body,
+        data: payload.data ?? {},
+        sound: 'default',
+        priority: payload.priority ?? 'high',
+        channelId: payload.channelId ?? 'default',
+      }));
+      try {
+        const res = await withTimeout(
+          fetch('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              ...(env.expoAccessToken ? { Authorization: `Bearer ${env.expoAccessToken}` } : {}),
+            },
+            body: JSON.stringify(messages),
+          }),
+          5000,
+        );
+        const json = (await res.json().catch(() => null)) as { data?: { status: string; details?: { error?: string } }[] } | null;
+        json?.data?.forEach((r, idx) => {
+          if (r.status === 'error' && r.details?.error === 'DeviceNotRegistered') invalid.push(chunk[idx]!.token);
+        });
+      } catch (e) {
+        console.warn('[push] expo send failed', (e as Error).message);
+      }
+    }
+
+    const web = rows.filter((d) => d.platform === 'web' && d.subscription);
+    if (web.length && ensureVapid()) {
+      const body = JSON.stringify({ title: payload.title, body: payload.body, data: payload.data ?? {} });
+      await Promise.allSettled(
+        web.map(async (d) => {
+          try {
+            await withTimeout(webpush.sendNotification(d.subscription!, body, { TTL: 3600, urgency: payload.priority === 'high' ? 'high' : 'normal' }), 5000);
+          } catch (e) {
+            const status = (e as { statusCode?: number }).statusCode;
+            if (status === 404 || status === 410) invalid.push(d.token);
+          }
+        }),
+      );
+    }
+
+    if (invalid.length) await db.delete(devices).where(inArray(devices.token, invalid));
+  } catch (e) {
+    console.error('[push] error', e);
+  }
+}
+
+export interface NotifyInput {
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+}
+
+/** Writes in-app notifications and optionally pushes them. */
+export async function notifyUsers(db: DB, userIds: string[], n: NotifyInput, push: boolean | string[] = true, channel: PushPayload['channelId'] = 'default') {
+  const ids = [...new Set(userIds)];
+  if (!ids.length) return;
+  await db.insert(notifications).values(ids.map((userId) => ({ id: newId(), userId, type: n.type, title: n.title, body: n.body, data: n.data ?? null })));
+  const pushTo = push === true ? ids : Array.isArray(push) ? push : [];
+  if (pushTo.length) await sendPush(db, pushTo, { title: n.title, body: n.body, data: { type: n.type, ...(n.data ?? {}) }, channelId: channel, priority: 'high' });
+}

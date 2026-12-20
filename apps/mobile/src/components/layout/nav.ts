@@ -1,0 +1,61 @@
+import {
+  Bell,
+  Gamepad2,
+  HandCoins,
+  LayoutDashboard,
+  ListChecks,
+  MessageCircleHeart,
+  ScrollText,
+  ShieldAlert,
+  ShieldBan,
+  UserRound,
+  Users,
+  UsersRound,
+  type LucideIcon,
+} from 'lucide-react-native';
+
+import type { Role } from '@/lib/api-types';
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** shown in the phone bottom bar (max 5) */
+  primary?: boolean;
+  match?: RegExp;
+}
+
+export function navFor(role: Role | undefined): NavItem[] {
+  if (role === 'child')
+    return [
+      { href: '/app/chats', label: 'Chats', icon: MessageCircleHeart, primary: true, match: /^\/app\/chats/ },
+      { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },
+      { href: '/app/games', label: 'Juegos', icon: Gamepad2, primary: true },
+      { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
+      { href: '/app/profile', label: 'Yo', icon: UserRound, primary: true },
+    ];
+  if (role === 'admin')
+    return [
+      { href: '/app/admin', label: 'Resumen', icon: LayoutDashboard, primary: true, match: /^\/app\/admin$/ },
+      { href: '/app/admin/users', label: 'Usuarios', icon: Users, primary: true },
+      { href: '/app/admin/games', label: 'Juegos', icon: Gamepad2, primary: true },
+      { href: '/app/admin/terms', label: 'Palabras', icon: ShieldBan },
+      { href: '/app/parent', label: 'Panel familiar', icon: ListChecks, match: /^\/app\/parent$/ },
+      { href: '/app/notifications', label: 'Avisos', icon: Bell },
+      { href: '/app/profile', label: 'Perfil', icon: UserRound, primary: true },
+    ];
+  return [
+    { href: '/app/parent', label: 'Panel', icon: LayoutDashboard, primary: true, match: /^\/app\/parent(\/child.*)?$/ },
+    { href: '/app/parent/alerts', label: 'Alertas', icon: ShieldAlert, primary: true },
+    { href: '/app/parent/activity', label: 'Actividad', icon: ScrollText },
+    { href: '/app/parent/friends', label: 'Amistades', icon: UsersRound, primary: true },
+    { href: '/app/parent/purchases', label: 'Compras', icon: HandCoins },
+    { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
+    { href: '/app/profile', label: 'Perfil', icon: UserRound, primary: true },
+  ];
+}
+
+export function isActive(item: NavItem, path: string) {
+  if (item.match) return item.match.test(path);
+  return path === item.href || path.startsWith(`${item.href}/`);
+}

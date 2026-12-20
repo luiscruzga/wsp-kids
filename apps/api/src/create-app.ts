@@ -1,0 +1,101 @@
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { cors } from 'hono/cors';
+import { secureHeaders } from 'hono/secure-headers';
+import { requireAuth } from './auth/middleware.js';
+import { dbDriver, getDb } from './db/client.js';
+import { env } from './env.js';
+import { ApiError } from './lib/errors.js';
+import { rateLimit } from './lib/rate-limit.js';
+import { adminRoutes } from './routes/admin.js';
+import { authRoutes } from './routes/auth.js';
+import { callRoutes } from './routes/calls.js';
+import { gameRoutes } from './routes/games.js';
+import { kidRoutes } from './routes/kids.js';
+import { mediaServeRoutes, mediaUploadRoutes } from './routes/media.js';
+import { meRoutes } from './routes/me.js';
+import { parentRoutes } from './routes/parent.js';
+import { roomRoutes } from './routes/rooms.js';
+import { webhookRoutes } from './routes/webhooks.js';
+import type { AppEnv } from './types.js';
+
+const DEV_ORIGINS = ['http://localhost:8081', 'http://localhost:19006', 'http://127.0.0.1:8081', 'http://localhost:3000'];
+
+function allowedOrigin(origin: string): string | null {
+  if (!origin) return null;
+  const list = [...env.corsOrigins, ...(env.isProd ? [] : DEV_ORIGINS)];
+  if (list.includes(origin) || list.includes('*')) return origin;
+  // allow wildcard subdomains like https://*.vercel.app
+  for (const p of list) {
+    if (p.includes('*')) {
+      const re = new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+')}$`, 'i');
+      if (re.test(origin)) return origin;
+    }
+  }
+  return null;
+}
+
+export function createApp() {
+  const app = new Hono<AppEnv>();
+
+  app.use('*', secureHeaders({ crossOriginResourcePolicy: 'cross-origin', contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }));
+  app.use(
+    '*',
+    cors({
+      origin: (origin) => allowedOrigin(origin),
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization'],
+      maxAge: 600,
+    }),
+  );
+  app.use('*', async (c, next) => {
+    const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+    c.set('ip', fwd || c.req.header('x-real-ip') || 'local');
+    const url = new URL(c.req.url);
+    const proto = c.req.header('x-forwarded-proto') ?? url.protocol.replace(':', '');
+    const host = c.req.header('x-forwarded-host') ?? url.host;
+    c.set('origin', process.env.PUBLIC_API_URL?.replace(/\/$/, '') || `${proto}://${host}`);
+    c.set('db', await getDb());
+    await next();
+  });
+  // Body limits: media uploads up to ~5.5MB of base64, everything else 64KB
+  app.use('/v1/media', bodyLimit({ maxSize: 6 * 1024 * 1024, onError: (c) => c.json({ error: { code: 'validation', message: 'La imagen es demasiado grande' } }, 413) }));
+  app.use('*', async (c, next) => {
+    if (c.req.path === '/v1/media') return next();
+    return bodyLimit({ maxSize: 64 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Solicitud demasiado grande' } }, 413) })(c, next);
+  });
+  app.use('*', rateLimit('global', 600, 60_000));
+
+  app.get('/', (c) => c.json({ name: 'Pandi API', docs: '/health' }));
+  app.get('/health', (c) => c.json({ ok: true, db: dbDriver, authMode: env.authMode, version: env.version }));
+
+  const v1 = new Hono<AppEnv>();
+  v1.route('/auth', authRoutes);
+  v1.route('/webhooks', webhookRoutes);
+  v1.route('/', mediaServeRoutes); // signature-protected, no auth header
+
+  const authed = new Hono<AppEnv>();
+  authed.use('*', requireAuth);
+  authed.route('/', meRoutes);
+  authed.route('/', roomRoutes);
+  authed.route('/', mediaUploadRoutes);
+  authed.route('/', callRoutes);
+  authed.route('/', kidRoutes);
+  authed.route('/', gameRoutes);
+  authed.route('/parent', parentRoutes);
+  authed.route('/admin', adminRoutes);
+  v1.route('/', authed);
+  app.route('/v1', v1);
+
+  app.notFound((c) => c.json({ error: { code: 'not_found', message: 'Ruta no encontrada' } }, 404));
+  app.onError((err, c) => {
+    if (err instanceof ApiError) {
+      return c.json({ error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } }, err.status);
+    }
+    const status = (err as { status?: number }).status;
+    if (status === 413) return c.json({ error: { code: 'validation', message: 'Solicitud demasiado grande' } }, 413);
+    console.error('[api] unhandled', err);
+    return c.json({ error: { code: 'internal', message: 'Ocurrió un error inesperado' } }, 500);
+  });
+  return app;
+}

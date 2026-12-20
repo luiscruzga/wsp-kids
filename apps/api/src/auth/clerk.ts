@@ -1,0 +1,94 @@
+import { createClerkClient, verifyToken, type ClerkClient } from '@clerk/backend';
+import { eq } from 'drizzle-orm';
+import type { DB } from '../db/client.js';
+import { users, type UserRow } from '../db/schema.js';
+import { env } from '../env.js';
+import { friendCode, newId } from '../lib/ids.js';
+
+let client: ClerkClient | null = null;
+export function clerk(): ClerkClient {
+  if (!client) client = createClerkClient({ secretKey: env.clerkSecretKey, publishableKey: env.clerkPublishableKey || undefined });
+  return client;
+}
+
+export async function verifyClerkToken(token: string): Promise<string | null> {
+  try {
+    const payload = await verifyToken(token, {
+      secretKey: env.clerkSecretKey,
+      authorizedParties: env.clerkAuthorizedParties.length ? env.clerkAuthorizedParties : undefined,
+    });
+    return typeof payload.sub === 'string' ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+type Role = 'admin' | 'parent' | 'child';
+const asRole = (v: unknown): Role => (v === 'admin' || v === 'child' || v === 'parent' ? v : 'parent');
+
+interface ClerkUserLike {
+  id: string;
+  username: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  imageUrl: string;
+  hasImage?: boolean;
+  publicMetadata: Record<string, unknown>;
+  primaryEmailAddress?: { emailAddress: string } | null;
+  emailAddresses?: { emailAddress: string }[];
+}
+
+export function clerkUserFields(u: ClerkUserLike) {
+  const email = u.primaryEmailAddress?.emailAddress ?? u.emailAddresses?.[0]?.emailAddress ?? null;
+  const name = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.username || email?.split('@')[0] || 'Usuario';
+  return {
+    clerkId: u.id,
+    username: u.username,
+    email,
+    displayName: name,
+    avatarUrl: u.hasImage === false ? null : u.imageUrl || null,
+    role: asRole(u.publicMetadata?.role),
+  };
+}
+
+/** Upserts a local user row from Clerk data. Role is taken from publicMetadata (default parent). */
+export async function upsertFromClerk(db: DB, u: ClerkUserLike): Promise<UserRow> {
+  const f = clerkUserFields(u);
+  const [existing] = await db.select().from(users).where(eq(users.clerkId, u.id)).limit(1);
+  if (existing) {
+    const [row] = await db
+      .update(users)
+      .set({
+        username: f.username,
+        email: f.email,
+        displayName: f.displayName,
+        role: f.role,
+        // keep a custom avatar chosen in Pandi if Clerk has none
+        avatarUrl: f.avatarUrl ?? existing.avatarUrl,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, existing.id))
+      .returning();
+    return row!;
+  }
+  const [row] = await db
+    .insert(users)
+    .values({ id: newId(), ...f, friendCode: f.role === 'child' ? friendCode() : null })
+    .onConflictDoNothing()
+    .returning();
+  if (row) return row;
+  const [again] = await db.select().from(users).where(eq(users.clerkId, u.id)).limit(1);
+  return again!;
+}
+
+export async function loadOrCreateClerkUser(db: DB, clerkId: string): Promise<UserRow | null> {
+  const [existing] = await db.select().from(users).where(eq(users.clerkId, clerkId)).limit(1);
+  if (existing) return existing;
+  try {
+    const cu = await clerk().users.getUser(clerkId);
+    return upsertFromClerk(db, cu as unknown as ClerkUserLike);
+  } catch (e) {
+    console.error('[clerk] getUser failed', e);
+    return null;
+  }
+}

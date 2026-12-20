@@ -1,0 +1,111 @@
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import type { DB } from '../db/client.js';
+import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
+import { gamesMap, usersMap } from './access.js';
+import { toCall, toMessage, toUser } from './serialize.js';
+
+export const CALL_MAX_AGE_MS = 4 * 3600_000;
+
+/** Serializes rooms in batch (members, last message, unread count for `viewerId`, active call). */
+export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string | null, origin: string) {
+  if (!roomRows.length) return [];
+  const ids = roomRows.map((r) => r.id);
+  const members = await db.select().from(roomMembers).where(inArray(roomMembers.roomId, ids));
+
+  // last message per room (DISTINCT ON)
+  const lastRows = (await db
+    .selectDistinctOn([messages.roomId])
+    .from(messages)
+    .where(inArray(messages.roomId, ids))
+    .orderBy(messages.roomId, desc(messages.createdAt))) as MessageRow[];
+
+  const unreadMap = new Map<string, number>();
+  if (viewerId) {
+    const unread = await db
+      .select({ roomId: messages.roomId, n: sql<number>`count(*)::int` })
+      .from(messages)
+      .innerJoin(roomMembers, and(eq(roomMembers.roomId, messages.roomId), eq(roomMembers.userId, viewerId)))
+      .where(
+        and(
+          inArray(messages.roomId, ids),
+          sql`${messages.senderId} is distinct from ${viewerId}`,
+          sql`${messages.createdAt} > coalesce(${roomMembers.lastReadAt}, ${roomMembers.joinedAt})`,
+        ),
+      )
+      .groupBy(messages.roomId);
+    for (const u of unread) unreadMap.set(u.roomId, Number(u.n));
+  }
+
+  const active = await db
+    .select()
+    .from(calls)
+    .where(and(inArray(calls.roomId, ids), isNull(calls.endedAt), gt(calls.startedAt, new Date(Date.now() - CALL_MAX_AGE_MS))));
+  const parts = active.length ? await db.select().from(callParticipants).where(inArray(callParticipants.callId, active.map((a) => a.id))) : [];
+
+  const umap = await usersMap(db, [...members.map((m) => m.userId), ...lastRows.map((m) => m.senderId ?? ''), ...active.map((a) => a.startedBy ?? '')]);
+  const gmap = await gamesMap(db, lastRows.map((m) => m.meta?.gameId ?? ''));
+
+  return roomRows.map((r) => {
+    const last = lastRows.find((m) => m.roomId === r.id);
+    const call = active.find((a) => a.roomId === r.id);
+    return {
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      emoji: r.emoji,
+      color: r.color,
+      createdBy: r.createdBy,
+      members: members
+        .filter((m) => m.roomId === r.id)
+        .map((m) => umap.get(m.userId))
+        .filter((u): u is UserRow => Boolean(u))
+        .map((u) => toUser(u)),
+      lastMessage: last ? toMessage(last, { origin, users: umap, games: gmap }) : null,
+      unreadCount: unreadMap.get(r.id) ?? 0,
+      activeCall: call
+        ? toCall(call, umap.get(call.startedBy ?? ''), parts.filter((p) => p.callId === call.id && !p.hidden && !p.leftAt).length)
+        : null,
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  });
+}
+
+export async function listMessages(
+  db: DB,
+  roomId: string,
+  opts: { after?: string; before?: string; limit: number; origin: string; canSeeOriginal?: (m: MessageRow) => boolean },
+) {
+  let rows: MessageRow[];
+  if (opts.after) {
+    const after = new Date(opts.after);
+    rows = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.roomId, roomId), gt(messages.createdAt, after)))
+      .orderBy(asc(messages.createdAt))
+      .limit(opts.limit);
+  } else {
+    // `before` cursor = ISO timestamp of the oldest message already loaded
+    const before = opts.before ? new Date(opts.before) : null;
+    rows = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.roomId, roomId), before ? lt(messages.createdAt, before) : undefined))
+      .orderBy(desc(messages.createdAt))
+      .limit(opts.limit + 1);
+    const hasMore = rows.length > opts.limit;
+    rows = rows.slice(0, opts.limit).reverse();
+    const umap = await usersMap(db, rows.map((m) => m.senderId ?? ''));
+    const gmap = await gamesMap(db, rows.map((m) => m.meta?.gameId ?? ''));
+    return {
+      items: rows.map((m) => toMessage(m, { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal })),
+      nextCursor: hasMore && rows[0] ? rows[0].createdAt.toISOString() : null,
+    };
+  }
+  const umap = await usersMap(db, rows.map((m) => m.senderId ?? ''));
+  const gmap = await gamesMap(db, rows.map((m) => m.meta?.gameId ?? ''));
+  return {
+    items: rows.map((m) => toMessage(m, { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal })),
+    nextCursor: null,
+  };
+}
