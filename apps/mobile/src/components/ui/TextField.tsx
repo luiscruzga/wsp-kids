@@ -71,7 +71,7 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
           {
             backgroundColor: c.surface,
             borderColor: error ? c.danger : focused ? c.primary : c.border,
-            boxShadow: focused ? `3px 3px 0px ${error ? c.danger : c.primary}` : undefined,
+            boxShadow: focused ? `0px 0px 0px 4px ${(error ? c.danger : c.primary) + '2E'}, 3px 3px 0px ${c.shadow}` : undefined,
             minHeight: multiline ? 96 : 52,
             alignItems: multiline ? 'flex-start' : 'center',
           },

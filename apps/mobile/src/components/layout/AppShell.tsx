@@ -1,12 +1,12 @@
 import { router, usePathname } from 'expo-router';
-import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react-native';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo, Wordmark } from '@/components/brand';
-import { Avatar, Text, useDialog } from '@/components/ui';
+import { AppModal, Avatar, Text, useDialog } from '@/components/ui';
 import { useMe, useSync } from '@/hooks/queries';
 import { useAuthApi } from '@/lib/auth';
 import { prefs } from '@/lib/storage';
@@ -91,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const dialog = useDialog();
   const sync = useSync(!!me.data);
   const [collapsed, setCollapsed] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const wide = width >= breakpoints.tablet + 132;
   const items = navFor(me.data?.role);
   const fullScreen = FULL_SCREEN.some((r) => r.test(path));
@@ -173,7 +174,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const primary = items.filter((i) => i.primary).slice(0, 5);
+  // Phones: up to 5 tabs. If a role has more sections, show 4 + "Más" (sheet with the rest).
+  const overflow = items.length > 5;
+  const primary = overflow ? items.filter((i) => i.primary).slice(0, 4) : items.slice(0, 5);
+  const rest = items.filter((i) => !primary.includes(i));
+  const moreActive = rest.some((i) => isActive(i, path));
+  const moreBadge = rest.reduce((n, i) => n + (badges[i.href] ?? 0), 0);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ flex: 1 }}>{children}</View>
@@ -194,7 +200,84 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Pressable>
             );
           })}
+          {overflow && (
+            <Pressable onPress={() => setMoreOpen(true)} accessibilityRole="tab" accessibilityState={{ selected: moreActive }} accessibilityLabel="Más opciones" style={styles.tab}>
+              <TabPill active={moreActive}>
+                <Menu size={22} color={moreActive ? c.onPrimary : c.text} strokeWidth={2.4} />
+                {!!moreBadge && <View style={[styles.tabBadge, { backgroundColor: c.danger, borderColor: c.surface }]} />}
+              </TabPill>
+              <Text variant="tiny" color={moreActive ? c.text : c.textMuted}>
+                Más
+              </Text>
+            </Pressable>
+          )}
         </View>
+      )}
+      {overflow && (
+        <AppModal visible={moreOpen} onClose={() => setMoreOpen(false)} title="Más opciones">
+          {me.data && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Avatar uri={me.data.avatarUrl} name={me.data.displayName} size={48} />
+              <View style={{ flex: 1 }}>
+                <Text variant="bodyBold" numberOfLines={1}>
+                  {me.data.displayName}
+                </Text>
+                <Text variant="small" muted numberOfLines={1}>
+                  {me.data.email ?? (me.data.role === 'admin' ? 'Administración' : 'Mamá / Papá')}
+                </Text>
+              </View>
+              <ThemeToggle />
+            </View>
+          )}
+          <View style={{ gap: 8 }}>
+            {rest.map((it) => {
+              const active = isActive(it, path);
+              const badge = badges[it.href];
+              return (
+                <Pressable
+                  key={it.href}
+                  onPress={() => {
+                    setMoreOpen(false);
+                    router.navigate(it.href as any);
+                  }}
+                  accessibilityRole="link"
+                  accessibilityLabel={it.label}
+                  style={({ pressed }) => [
+                    styles.moreItem,
+                    { borderColor: c.border, backgroundColor: active ? c.primary : pressed ? c.surfaceAlt : c.surface, boxShadow: `3px 3px 0px ${c.shadow}` },
+                  ]}
+                >
+                  <it.icon size={22} color={active ? c.onPrimary : c.text} strokeWidth={2.4} />
+                  <Text variant="bodyBold" color={active ? c.onPrimary : c.text} style={{ flex: 1 }}>
+                    {it.label}
+                  </Text>
+                  {!!badge && (
+                    <View style={[styles.dot, { backgroundColor: c.danger, borderColor: c.border }]}>
+                      <Text variant="tiny" color="#fff">
+                        {badge > 99 ? '99+' : badge}
+                      </Text>
+                    </View>
+                  )}
+                  <ChevronRight size={18} color={active ? c.onPrimary : c.textMuted} />
+                </Pressable>
+              );
+            })}
+            <Pressable
+              onPress={() => {
+                setMoreOpen(false);
+                signOut();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar sesión"
+              style={({ pressed }) => [styles.moreItem, { borderColor: c.borderSoft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' }]}
+            >
+              <LogOut size={22} color={c.danger} strokeWidth={2.4} />
+              <Text variant="bodyBold" color={c.danger} style={{ flex: 1 }}>
+                Cerrar sesión
+              </Text>
+            </Pressable>
+          </View>
+        </AppModal>
       )}
     </View>
   );
@@ -221,6 +304,7 @@ const styles = StyleSheet.create({
   sideItem: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 48, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 2 },
   collapseBtn: { width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   dot: { minWidth: 22, height: 22, paddingHorizontal: 5, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  moreItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 2 },
   tabbar: { flexDirection: 'row', borderTopWidth: 2, paddingTop: 8, paddingHorizontal: 6 },
   tab: { flex: 1, alignItems: 'center', gap: 3 },
   pill: { width: 54, height: 34, borderRadius: radius.md, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

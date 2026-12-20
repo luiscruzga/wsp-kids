@@ -185,8 +185,8 @@ export function EmptyState({ emoji = '🫧', title, message, action }: { emoji?:
 
 export function SectionTitle({ title, action, subtitle }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-      <View style={{ flex: 1 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', columnGap: 12, rowGap: 6 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 180 }}>
         <Text variant="h2">{title}</Text>
         {subtitle && <Text muted>{subtitle}</Text>}
       </View>
@@ -226,6 +226,6 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 2, borderRadius: radius.pill },
   segment: { flexDirection: 'row', borderWidth: 2, borderRadius: radius.md, padding: 3, gap: 3 },
   segmentItem: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 2, borderColor: 'transparent' },
-  select: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderRadius: radius.md, paddingHorizontal: 12, height: 46 },
+  select: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderRadius: radius.md, paddingHorizontal: 14, height: 52 },
   option: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: radius.md, borderWidth: 2 },
 });

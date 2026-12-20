@@ -5,7 +5,7 @@ import { Linking, Pressable, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 import { Avatar, colorFor, Text } from '@/components/ui';
-import type { Game, Message } from '@/lib/api-types';
+import { CATEGORY_LABEL, type Game, type Message } from '@/lib/api-types';
 import { formatTime } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
@@ -148,7 +148,12 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
         >
           {m.kind === 'text' && (
             <Text color={fg} selectable>
-              {m.body}
+              {parentView && m.bodyOriginal ? m.bodyOriginal : m.body}
+            </Text>
+          )}
+          {m.kind === 'text' && parentView && !!m.bodyOriginal && (
+            <Text variant="tiny" color={c.textMuted} style={{ marginTop: 2 }}>
+              Los demás vieron: {m.body}
             </Text>
           )}
           {m.kind === 'sticker' && <Text style={{ fontSize: 64, lineHeight: 76 }}>{STICKER_EMOJI[m.meta?.sticker ?? m.body ?? ''] ?? m.meta?.sticker ?? m.body}</Text>}
@@ -174,7 +179,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             <View style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}>
               <Flag size={11} color={c.danger} />
               <Text variant="tiny" color={c.danger}>
-                {parentView ? m.flagCategories.join(', ') || 'marcado' : 'Tus papás recibieron un aviso'}
+                {parentView ? m.flagCategories.map((k) => CATEGORY_LABEL[k] ?? k).join(', ') || 'Marcado' : 'Tus papás recibieron un aviso'}
               </Text>
             </View>
           )}

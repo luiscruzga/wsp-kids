@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { RefreshControl, View, type StyleProp, type ViewStyle } from 'react-native';
+import { RefreshControl, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -47,8 +47,14 @@ export function Screen({
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
 
+  const { width } = useWindowDimensions();
+  // On phones the header actions get their own row so the title is never truncated.
+  const stackActions = !!actions && width < 600;
+  const actionsRow = actions && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{actions}</View>;
+
   const header = (title || back || actions) && (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, width: '100%', maxWidth, alignSelf: 'center' }}>
+    <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       {back && (
         <IconButton
           icon={ArrowLeft}
@@ -60,17 +66,19 @@ export function Screen({
       {headerLeft}
       <View style={{ flex: 1 }}>
         {title && (
-          <Text variant="h1" numberOfLines={1}>
+          <Text variant="h1" numberOfLines={2}>
             {title}
           </Text>
         )}
         {subtitle && (
-          <Text muted numberOfLines={1}>
+          <Text muted numberOfLines={2}>
             {subtitle}
           </Text>
         )}
       </View>
-      {actions && <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>{actions}</View>}
+      {!stackActions && actionsRow}
+    </View>
+    {stackActions && actionsRow}
     </View>
   );
 

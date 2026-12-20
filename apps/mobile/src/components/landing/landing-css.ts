@@ -154,9 +154,14 @@ export const css = `
   .hero,.parents{grid-template-columns:1fr}
   .hero-art{max-width:400px;order:-1}
   .story{grid-template-columns:1fr}
-  .story-sticky{top:76px;height:56vh;z-index:1}
-  .phone{width:min(240px,62%)}
-  .step{min-height:60vh;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:16px;border-radius:20px;position:relative;z-index:2}
+  /* phones: the phone is an opaque sticky panel; step text scrolls underneath it */
+  .story{gap:0}
+  .story-sticky{top:64px;height:min(48vh,430px);z-index:3;background:var(--bg);padding:8px 0 14px;box-shadow:0 14px 14px -10px var(--bg)}
+  .phone{width:auto;height:100%;max-width:62%}
+  .story-steps{position:relative;z-index:1}
+  .step{min-height:58vh;justify-content:flex-start;padding:28px 4px 0;transform:none;opacity:.22}
+  .step h3{font-size:30px}
+  .step p{font-size:17px}
   .float{font-size:13px}
 }
 @media (max-width:560px){.grid{grid-template-columns:1fr}.hide-sm{display:none}.dash-top{grid-template-columns:1fr 1fr 1fr}.stat b{font-size:20px}.nav{gap:10px}}

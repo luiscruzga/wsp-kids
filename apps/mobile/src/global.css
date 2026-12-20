@@ -63,13 +63,36 @@ html[data-theme='dark'] ::-webkit-scrollbar-thumb {
 }
 
 :focus-visible {
-  outline: 3px solid #4da8ff !important;
+  outline: 3px solid #4da8ff;
   outline-offset: 2px;
 }
 
+/* Text fields draw their own focus state on the wrapper (TextField/OtpInput). */
 input,
-textarea {
-  outline: none;
+textarea,
+input:focus,
+textarea:focus,
+input:focus-visible,
+textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Keep Chrome/Safari autofill from painting yellow/blue boxes inside the sticker inputs. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #1e1b2e;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  caret-color: #1e1b2e;
+  transition: background-color 9999s ease-out 0s;
+}
+html[data-theme='dark'] input:-webkit-autofill,
+html[data-theme='dark'] input:-webkit-autofill:hover,
+html[data-theme='dark'] input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f5eee2;
+  -webkit-box-shadow: 0 0 0 1000px #1e1b2e inset !important;
+  caret-color: #f5eee2;
 }
 
 ::selection {

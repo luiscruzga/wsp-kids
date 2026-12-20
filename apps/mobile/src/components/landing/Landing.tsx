@@ -82,7 +82,9 @@ function StorySection() {
     const steps = document.querySelectorAll('[data-step]');
     const io = new IntersectionObserver(
       (entries) => entries.forEach((e) => e.isIntersecting && setActive(Number((e.target as HTMLElement).dataset.step))),
-      { threshold: 0.6 },
+      // Activate the step that crosses a band of the viewport. On phones the sticky phone covers
+      // the top half, so the band sits lower.
+      window.matchMedia('(max-width: 860px)').matches ? { rootMargin: '-58% 0px -30% 0px' } : { rootMargin: '-45% 0px -45% 0px' },
     );
     steps.forEach((s) => io.observe(s));
     return () => io.disconnect();

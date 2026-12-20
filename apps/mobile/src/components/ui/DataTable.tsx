@@ -2,9 +2,10 @@
  * Server-driven data table: pagination, sortable columns, resizable columns (drag the
  * header edge — mouse or touch), page-size selector, filter slot and skeleton rows.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react-native';
-import { useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, SlidersHorizontal } from 'lucide-react-native';
+import { Children, cloneElement, Fragment, isValidElement, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { formatNumber } from '@/lib/format';
@@ -46,6 +47,60 @@ export interface DataTableProps<T> {
   onRowPress?: (row: T) => void;
   emptyTitle?: string;
   emptyMessage?: string;
+}
+
+/** Flattens fragments so `filters={<>…</>}` yields its individual fields. */
+function flatChildren(node: ReactNode): ReactElement<any>[] {
+  return Children.toArray(node).flatMap((ch) =>
+    isValidElement<{ children?: ReactNode }>(ch) && ch.type === Fragment ? flatChildren(ch.props.children) : isValidElement(ch) ? [ch as ReactElement<any>] : [],
+  );
+}
+
+/**
+ * Phone layout for table filters: a "Filtros" toggle that opens a two-column grid where every
+ * field stretches to its cell (search and switches take the full row).
+ */
+function MobileFilters({ children }: { children: ReactNode }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const [open, setOpen] = useState(false);
+  const fields = flatChildren(children);
+  return (
+    <View style={{ gap: 10 }}>
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel="Filtros"
+        style={({ pressed }) => [
+          styles.filterToggle,
+          { borderColor: c.border, backgroundColor: open ? c.surfaceAlt : c.surface, boxShadow: pressed ? undefined : `3px 3px 0px ${c.shadow}`, transform: [{ translateY: pressed ? 2 : 0 }] },
+        ]}
+      >
+        <SlidersHorizontal size={18} color={c.text} strokeWidth={2.4} />
+        <Text variant="bodyBold" style={{ flex: 1 }}>
+          Filtros
+        </Text>
+        <ChevronDown size={18} color={c.textMuted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
+      </Pressable>
+      {open && (
+        <Animated.View entering={FadeInDown.springify().damping(18)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 12, alignItems: 'flex-end' }}>
+          {fields.map((el, i) => {
+            // search boxes and width-less wrappers (e.g. a Switch) take the whole row
+            const full = el.props.type === 'search' || (el.type === View && !el.props.style?.width);
+            const stretched = 'containerStyle' in el.props || el.props.type === 'search'
+              ? cloneElement(el, { containerStyle: [el.props.containerStyle, { width: '100%' }] })
+              : cloneElement(el, { style: [el.props.style, { width: '100%' }] });
+            return (
+              <View key={el.key ?? i} style={{ width: full ? '100%' : '48%', flexGrow: 1 }}>
+                {stretched}
+              </View>
+            );
+          })}
+        </Animated.View>
+      )}
+    </View>
+  );
 }
 
 function ResizeHandle({ onResize }: { onResize: (dx: number, end: boolean) => void }) {
@@ -90,6 +145,8 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const { theme } = useTheme();
   const c = theme.colors;
+  const { width: screenW } = useWindowDimensions();
+  const narrow = screenW < 600;
   const [widths, setWidths] = useState<Record<string, number>>(() => Object.fromEntries(columns.map((col) => [col.key, col.width])));
   const base = useRef<Record<string, number>>({});
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -108,9 +165,15 @@ export function DataTable<T>({
     else onSortChange({ key: col.key, order: 'desc' });
   };
 
+  const pageSizeControl = onPageSizeChange && (
+    <View style={{ width: 150 }}>
+      <Segmented options={[10, 20, 50].map((n) => ({ value: String(n), label: String(n) }))} value={String(pageSize)} onChange={(v) => onPageSizeChange(Number(v))} />
+    </View>
+  );
+
   return (
     <View style={{ gap: 12 }}>
-      {filters && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>{filters}</View>}
+      {filters && (narrow ? <MobileFilters>{filters}</MobileFilters> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>{filters}</View>)}
       <View style={[styles.frame, { borderColor: c.border, backgroundColor: c.surface, boxShadow: `4px 4px 0px ${c.shadow}` }]}>
         <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ minWidth: '100%' }}>
           <View style={{ width: Math.max(tableWidth, 1), minWidth: '100%' as any }}>
@@ -169,19 +232,14 @@ export function DataTable<T>({
         </ScrollView>
         {!loading && !rows.length && <EmptyState emoji="🔍" title={emptyTitle} message={emptyMessage} />}
         <View style={[styles.footer, { borderTopColor: c.border }]}>
-          <Text variant="small" muted>
-            {total ? `${formatNumber((page - 1) * pageSize + 1)}–${formatNumber(Math.min(page * pageSize, total))} de ${formatNumber(total)}` : '0 resultados'}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {onPageSizeChange && (
-              <View style={{ width: 170 }}>
-                <Segmented
-                  options={[10, 20, 50].map((n) => ({ value: String(n), label: String(n) }))}
-                  value={String(pageSize)}
-                  onChange={(v) => onPageSizeChange(Number(v))}
-                />
-              </View>
-            )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: narrow ? '100%' : undefined }}>
+            <Text variant="small" muted>
+              {total ? `${formatNumber((page - 1) * pageSize + 1)}–${formatNumber(Math.min(page * pageSize, total))} de ${formatNumber(total)}` : '0 resultados'}
+            </Text>
+            {narrow && pageSizeControl}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'center', width: narrow ? '100%' : undefined }}>
+            {!narrow && pageSizeControl}
             <IconButton icon={ChevronsLeft} label="Primera página" size={36} onPress={() => onPageChange(1)} variant={page <= 1 ? 'ghost' : 'secondary'} />
             <IconButton icon={ChevronLeft} label="Página anterior" size={36} onPress={() => page > 1 && onPageChange(page - 1)} variant={page <= 1 ? 'ghost' : 'secondary'} />
             <Text variant="bodyBold" style={{ minWidth: 64, textAlign: 'center' }}>
@@ -197,6 +255,7 @@ export function DataTable<T>({
 }
 
 const styles = StyleSheet.create({
+  filterToggle: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 50, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 2 },
   frame: { borderWidth: 2, borderRadius: radius.lg, overflow: 'hidden' },
   headRow: { flexDirection: 'row', borderBottomWidth: 2, height: 44 },
   headCell: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12 },

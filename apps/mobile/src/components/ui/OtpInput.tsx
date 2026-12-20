@@ -52,7 +52,7 @@ export function OtpInput({ value, onChange, onComplete, length = 6, error, autoF
                 {
                   backgroundColor: char ? c.surfaceAlt : c.surface,
                   borderColor: error ? c.danger : active ? c.primary : c.border,
-                  boxShadow: active ? `3px 3px 0px ${c.primary}` : char ? `2px 2px 0px ${c.shadow}` : undefined,
+                  boxShadow: active ? `0px 0px 0px 4px ${c.primary}2E, 3px 3px 0px ${c.shadow}` : char ? `2px 2px 0px ${c.shadow}` : undefined,
                   transform: [{ translateY: active ? -2 : 0 }],
                 },
               ]}
