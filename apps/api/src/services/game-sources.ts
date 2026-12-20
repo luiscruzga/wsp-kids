@@ -590,12 +590,14 @@ export function trendingExternal(source: ExternalSource, limit: number): Promise
 }
 
 const NOT_FOR_KIDS = /crypto|bitcoin|nft|casino|poker|slots?\b|apuesta|bet\b|trading|blackjack|ruleta|lotto|hentai|waifu|dating|citas/i;
+/** Trending shows games nobody searched for: leave out horror/violence themes even when the store allows them. */
+const SCARY = /horror|terror|miedo|scary|siren|zombie|kill|murder|asesin|blood|sangre|gun|pistol|sniper|shoot|disparo|war\b|guerra|prison|prisi[oó]n|jail|ragdoll|backrooms|nightmare|pesadilla|demon|creepy|escape the|survive the killer|fnaf|five nights/i;
 const NON_GAME_GENRES = /utilidad|utilities|software|diseño|design|animación|animation|video production|producción|audio|fotografía|photo|educación|education|desarrollo|web publishing|contabilidad/i;
 
 /** Trending is shown unprompted to ~9-year-olds: stricter than search. */
 export function isTrendingSafe(g: Pick<ExternalGame, 'source' | 'minAge' | 'contentRating' | 'name' | 'genre'>): boolean {
   if (NOT_FOR_KIDS.test(g.name) || (g.genre && NOT_FOR_KIDS.test(g.genre))) return false;
-  if (g.source === 'roblox') return (g.minAge ?? 0) <= 9;
+  if (g.source === 'roblox') return (g.minAge ?? 0) <= 9 && g.contentRating === 'Madurez mínima' && !SCARY.test(g.name) && !(g.genre && SCARY.test(g.genre));
   if (g.genre && NON_GAME_GENRES.test(g.genre)) return false;
   if (g.minAge == null || g.minAge > 10 || !g.contentRating) return false;
   // Steam: only official boards (PEGI/ESRB); the automatic USK/Germany rating says little about content

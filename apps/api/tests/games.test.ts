@@ -250,6 +250,9 @@ describe('trending is stricter than search', () => {
     expect(isTrendingSafe({ ...g, source: 'steam', minAge: 0, contentRating: 'USK 0' })).toBe(false);
     expect(isTrendingSafe({ ...g, source: 'steam', minAge: 7, contentRating: 'PEGI 7' })).toBe(true);
     expect(isTrendingSafe({ name: 'Crypto Market Rivals', genre: 'Indie', source: 'steam', minAge: 3, contentRating: 'PEGI 3' })).toBe(false);
+    expect(isTrendingSafe({ name: 'Siren: INVASION', genre: 'Survival', source: 'roblox', minAge: null, contentRating: 'Madurez mínima' })).toBe(false);
+    expect(isTrendingSafe({ name: 'Grow a Garden', genre: 'Simulation', source: 'roblox', minAge: null, contentRating: 'Madurez leve' })).toBe(false);
+    expect(isTrendingSafe({ name: 'Grow a Garden', genre: 'Simulation', source: 'roblox', minAge: null, contentRating: 'Madurez mínima' })).toBe(true);
     expect(isTrendingSafe({ name: 'WinDock', genre: 'Utilidades', source: 'steam', minAge: 3, contentRating: 'PEGI 3' })).toBe(false);
   });
 });
