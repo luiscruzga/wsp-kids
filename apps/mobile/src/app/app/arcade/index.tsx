@@ -11,6 +11,12 @@ import type { Category } from '@/features/arcade/types';
 import { GameCard, playerBadges } from '@/features/arcade/ui/GameCard';
 import { palette, radius } from '@/theme/tokens';
 
+/** Creative modes that live next to the Arcade. */
+const CREATE = [
+  { href: '/app/taller', emoji: '🛠️', title: 'Taller de juegos', text: 'Inventa tu propio minijuego, solo o con ayuda de la IA', color: palette.bubblegum },
+  { href: '/app/mundo', emoji: '🧱', title: 'Mundo Pandi', text: 'Construye con bloques y desbloquea castillos, chozas y más', color: palette.mint },
+];
+
 const open = (id: string, resume = false) => router.push(`/app/arcade/${id}${resume ? '?continue=1' : ''}` as Href);
 
 export default function ArcadeHub() {
@@ -57,6 +63,34 @@ export default function ArcadeHub() {
           </View>
         </Card>
       </Animated.View>
+
+      <View style={{ gap: 8 }}>
+        <Text variant="h3">Crea lo tuyo ✨</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          {CREATE.map((it, i) => (
+            <Animated.View key={it.href} entering={reduced ? undefined : FadeInDown.delay(80 + i * 70).springify().damping(14)} style={{ flexGrow: 1, flexBasis: 260 }}>
+              <Card tint={it.color} lift={4} padded={false} onPress={() => router.push(it.href as Href)} accessibilityLabel={`${it.title}: ${it.text}`}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
+                  <View style={{ width: 60, height: 60, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: i % 2 ? '4deg' : '-4deg' }] }}>
+                    <Text style={{ fontSize: 34, lineHeight: 42 }}>{it.emoji}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="tiny" color={palette.ink}>
+                      NUEVO
+                    </Text>
+                    <Text variant="h3" color={palette.ink}>
+                      {it.title}
+                    </Text>
+                    <Text variant="small" color={palette.ink} numberOfLines={2}>
+                      {it.text}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            </Animated.View>
+          ))}
+        </View>
+      </View>
 
       {savedGames.length > 0 && (
         <View style={{ gap: 8 }}>

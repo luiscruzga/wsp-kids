@@ -31,6 +31,7 @@ interface PopupItem {
   y: number;
   color: string;
   big: boolean;
+  rise?: number;
 }
 
 function Popup({ item, onDone }: { item: PopupItem; onDone: (id: number) => void }) {
@@ -44,7 +45,7 @@ function Popup({ item, onDone }: { item: PopupItem; onDone: (id: number) => void
   }, [item.id, item.big, onDone, s, t]);
   const style = useAnimatedStyle(() => ({
     opacity: t.value > 0.7 ? (1 - t.value) / 0.3 : 1,
-    transform: [{ translateX: item.x - 80 }, { translateY: item.y - 24 - t.value * (item.big ? 90 : 60) }, { scale: s.value }, { rotate: `${(item.id % 2 ? -1 : 1) * 6 * (1 - s.value)}deg` }],
+    transform: [{ translateX: item.x - 80 }, { translateY: item.y - 24 - t.value * (item.rise ?? (item.big ? 90 : 60)) }, { scale: s.value }, { rotate: `${(item.id % 2 ? -1 : 1) * 6 * (1 - s.value)}deg` }],
   }));
   const fs = item.big ? 34 : 24;
   return (
@@ -107,17 +108,38 @@ function ComboMeter({ n }: { n: number }) {
 
 /* ───────────── banner ───────────── */
 
-function Banner({ text, color, emoji, id }: { text: string; color: string; emoji?: string; id: number }) {
+function Banner({ text, color, emoji, id, at }: { text: string; color: string; emoji?: string; id: number; at: 'top' | 'center' }) {
   const s = useSharedValue(0);
   useEffect(() => {
-    s.value = withSequence(withSpring(1, { damping: 8, stiffness: 220 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 220 }));
+    s.value = withSequence(withSpring(1, { damping: 9, stiffness: 240 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 220 }));
   }, [id, s]);
-  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, s.value * 2), transform: [{ scale: 0.4 + s.value * 0.6 }, { rotate: `${(1 - s.value) * -12 - 3}deg` }] }));
+  const center = at === 'center';
+  const centerStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, s.value * 2), transform: [{ scale: 0.4 + s.value * 0.6 }, { rotate: `${(1 - s.value) * -12 - 3}deg` }] }));
+  // top ribbon: drops in from above with a little swing, so the playfield stays visible
+  const topStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, s.value * 2), transform: [{ translateY: (s.value - 1) * 48 }, { scale: 0.8 + s.value * 0.2 }, { rotate: `${(1 - s.value) * 8 - 1.5}deg` }] }));
+  const fs = center ? 34 : 19;
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-      <Animated.View style={[{ paddingHorizontal: 20, paddingVertical: 10, borderRadius: radius.lg, borderWidth: 3, borderColor: palette.ink, backgroundColor: color, boxShadow: `6px 6px 0px ${palette.ink}`, flexDirection: 'row', alignItems: 'center', gap: 8 }, style]}>
-        {emoji ? <Text style={{ fontSize: 34, lineHeight: 40 }}>{emoji}</Text> : null}
-        <Text color={palette.ink} style={{ fontFamily: 'BricolageGrotesque_800ExtraBold', fontSize: 34, lineHeight: 40 }}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', paddingTop: center ? 0 : 6, paddingHorizontal: 12 }]}>
+      <Animated.View
+        style={[
+          {
+            maxWidth: '100%',
+            paddingHorizontal: center ? 20 : 12,
+            paddingVertical: center ? 10 : 4,
+            borderRadius: center ? radius.lg : radius.md,
+            borderWidth: center ? 3 : 2,
+            borderColor: palette.ink,
+            backgroundColor: color,
+            boxShadow: `${center ? 6 : 3}px ${center ? 6 : 3}px 0px ${palette.ink}`,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: center ? 8 : 6,
+          },
+          center ? centerStyle : topStyle,
+        ]}
+      >
+        {emoji ? <Text style={{ fontSize: fs, lineHeight: fs * 1.2 }}>{emoji}</Text> : null}
+        <Text color={palette.ink} numberOfLines={1} style={{ fontFamily: 'BricolageGrotesque_800ExtraBold', fontSize: fs, lineHeight: fs * 1.2, flexShrink: 1 }}>
           {text}
         </Text>
       </Animated.View>
@@ -130,7 +152,7 @@ function Banner({ text, color, emoji, id }: { text: string; color: string; emoji
 function Overlay() {
   const [popups, setPopups] = useState<PopupItem[]>([]);
   const [combo, setCombo] = useState(0);
-  const [banner, setBanner] = useState<{ text: string; color: string; emoji?: string; id: number } | null>(null);
+  const [banner, setBanner] = useState<{ text: string; color: string; emoji?: string; id: number; at: 'top' | 'center' } | null>(null);
   const ids = useRef(0);
   const done = useRef((id: number) => setPopups((p) => p.filter((x) => x.id !== id))).current;
 
@@ -139,12 +161,12 @@ function Overlay() {
     const off = juice.subscribe((e: JuiceEvent) => {
       if (e.type === 'popup') {
         const id = ++ids.current;
-        setPopups((p) => [...p.slice(-5), { id, text: e.text, x: e.x, y: e.y, color: e.color, big: e.big }]);
+        setPopups((p) => [...p.slice(-5), { id, text: e.text, x: e.x, y: e.y, color: e.color, big: e.big, rise: e.rise }]);
       } else if (e.type === 'combo') {
         setCombo(e.n);
       } else if (e.type === 'banner') {
         const id = ++ids.current;
-        setBanner({ text: e.text, color: e.color, emoji: e.emoji, id });
+        setBanner({ text: e.text, color: e.color, emoji: e.emoji, id, at: e.at });
         clearTimeout(bannerTimer);
         bannerTimer = setTimeout(() => setBanner(null), 1300);
       }

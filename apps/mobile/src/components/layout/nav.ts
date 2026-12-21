@@ -36,7 +36,7 @@ export function navFor(role: Role | undefined): NavItem[] {
     return [
       { href: '/app/chats', label: 'Chats', icon: MessageCircleHeart, primary: true, match: /^\/app\/chats/ },
       { href: '/app/learn', label: 'Aprender', icon: GraduationCap, primary: true },
-      { href: '/app/arcade', label: 'Arcade', icon: Joystick, primary: true },
+      { href: '/app/arcade', label: 'Arcade', icon: Joystick, primary: true, match: /^\/app\/(arcade|taller|mundo)/ },
       { href: '/app/logros', label: 'Logros', icon: Trophy, primary: true, match: /^\/app\/logros/ },
       { href: '/app/games', label: 'Juegos', icon: Gamepad2, primary: true },
       { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },

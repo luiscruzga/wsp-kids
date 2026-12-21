@@ -19,11 +19,11 @@ export { FX_COLORS } from './emitter';
 
 export type JuiceEvent =
   | { type: 'spawn'; items: Spawn[] }
-  | { type: 'popup'; text: string; x: number; y: number; color: string; big: boolean }
+  | { type: 'popup'; text: string; x: number; y: number; color: string; big: boolean; rise?: number }
   | { type: 'shake'; amp: number }
   | { type: 'flash'; color: string; alpha: number }
   | { type: 'combo'; n: number }
-  | { type: 'banner'; text: string; color: string; emoji?: string }
+  | { type: 'banner'; text: string; color: string; emoji?: string; at: 'top' | 'center' }
   | { type: 'zoom'; amount: number };
 
 const particles = createEmitter();
@@ -123,16 +123,20 @@ export const juice = {
     const { w } = layerOrigin;
     for (let i = 0; i < 3; i++) juice.burst(w * (0.2 + i * 0.3), -10, { kind: 'confetti', count: Math.ceil(count / 3), speed: 320, angle: Math.PI / 2, spread: 2.2, life: 1.8, gravity: 420 });
   },
-  /** Floating "+100" that bounces in and drifts up. */
-  popup(text: string, x?: number, y?: number, o: { color?: string; big?: boolean } = {}) {
+  /** Floating "+100" that bounces in and drifts up. `rise` = how many px it travels (keep it small next to things the kid must see). */
+  popup(text: string, x?: number, y?: number, o: { color?: string; big?: boolean; rise?: number } = {}) {
     if (!enabled) return;
     const p = where(x, y);
-    emit({ type: 'popup', text, x: p.x, y: p.y, color: o.color ?? '#FFC83D', big: !!o.big });
+    emit({ type: 'popup', text, x: p.x, y: p.y, color: o.color ?? '#FFC83D', big: !!o.big, rise: o.rise });
   },
-  /** Big banner across the game ("¡PERFECTO!", "¡NIVEL 3!"). */
-  banner(text: string, o: { color?: string; emoji?: string } = {}) {
+  /**
+   * Banner ("¡COMBO x5!", "¡NIVEL 3!"). By default it is a compact ribbon at the TOP of the game
+   * so it never covers the playfield. Use `at: 'center'` only when play is stopped (round end,
+   * "¡YA!" countdown, a board game's winning line).
+   */
+  banner(text: string, o: { color?: string; emoji?: string; at?: 'top' | 'center' } = {}) {
     if (!enabled) return;
-    emit({ type: 'banner', text, color: o.color ?? '#FFC83D', emoji: o.emoji });
+    emit({ type: 'banner', text, color: o.color ?? '#FFC83D', emoji: o.emoji, at: o.at ?? 'top' });
   },
   shake(amp = 7) {
     if (!enabled || reduced) return;

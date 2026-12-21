@@ -233,6 +233,28 @@ type StickerSound = 'boing' | 'pop' | 'tada' | 'risa' | 'redoble' | 'silbido' | 
 - Timeout 4 s por llamada, caché en memoria (búsqueda 10 min, tendencias 1 h, fichas 24 h).
 - Catálogo: `scripts/build-catalog.ts` genera `src/db/catalog.generated.json` (solo imágenes de CDNs oficiales) y `npm run db:seed` lo aplica de forma idempotente.
 
+### Taller de juegos (minijuegos creados por los peques)
+Los juegos viven **en el dispositivo** (no se guardan en el servidor en esta versión). El servidor solo convierte una idea en una especificación validada; la IA **nunca genera código**.
+```ts
+type Mechanic = 'atrapa' | 'esquiva' | 'salta' | 'toca';
+type SceneId = 'cielo' | 'bosque' | 'espacio' | 'mar' | 'noche' | 'dulce' | 'desierto';
+type ColorKey = 'tangerine' | 'sunshine' | 'mint' | 'sky' | 'bubblegum' | 'grape' | 'lime';
+type GameEffect = 'vida' | 'lento' | 'escudo' | 'doble';
+interface GameSpec { v: 1; title: string /* 1..30 */; emoji: string; mechanic: Mechanic; scene: SceneId;
+  hero: { kind: 'bicho' | 'emoji'; emoji: string; color: ColorKey };
+  good: { emoji: string; points: number /* 1..50 */ }[] /* 1..4 */; bad: { emoji: string }[] /* 0..3 */; powerups: { emoji: string; effect: GameEffect }[] /* 0..2 */;
+  speed: number /* 1..5 */; amount: number /* 1..5 */; gravity: number /* 1..3 */; lives: number /* 1..5 */;
+  goal: { type: 'puntos' | 'tiempo' | 'libre'; value: number /* puntos 30..2000 · segundos 20..180 · libre 0 */ };
+  messages: { start: string; win: string; lose: string } /* 1..70 c/u */ }
+```
+- `POST /v1/creator/games/generate { idea: 3..300, base?: GameSpec }` (solo `child`; otros roles 403) → `{ spec: GameSpec, source: 'ai' }`. Sin `base` crea un juego desde la idea; con `base` aplica el cambio pedido ("hazlo más rápido") y devuelve el juego completo.
+  - Body zod `.strict()`; `base` se valida completo (emojis: un solo emoji seguro, sin texto; campos extra → 400).
+  - Moderación: `idea` (y los textos de `base`) con palabras no permitidas → 422 `inappropriate` (antes de cualquier llamada a la IA). La idea viaja a la IA como **dato delimitado** y con los datos personales enmascarados.
+  - La salida de la IA se valida y recorta en el servidor (rangos, máximos, emojis no aptos eliminados, textos marcados por moderación → mensajes por defecto). Salida inservible o error de la IA → 502 `upstream` con mensaje para el peque.
+  - Sin `ANTHROPIC_API_KEY` → 503 `ai_unavailable` (la app usa entonces su generador local por palabras clave).
+  - Límites: 6/min por usuario (429 `rate_limited`) y **20 al día** por peque (ventana móvil de 24 h, contada en `audit_log` con la acción `creator.generate`).
+- Las partidas se reportan como cualquier juego: `POST /v1/progress/plays` con `kind: 'arcade'`, `gameId: 'taller'`.
+
 ### Tiempo de pantalla
 - Contabilidad: cada `GET /v1/sync` (la app lo consulta cada pocos segundos en primer plano) o `POST /v1/screen-time/heartbeat` de un niño suma `min(tiempo desde el tick anterior, 75 s)`, y solo si el tick anterior fue hace < 2 min (app cerrada = no suma). Día en `APP_TZ`.
 - `remaining = (dailyLimitMinutes + bonusMinutes)·60 − usado`; bloqueado si hay límite y `remaining ≤ 0` ⇒ mensajes y llamadas (crear/unirse) responden 423 `{ code: 'time_up', message: 'Se acabó tu tiempo de hoy ⏰. Puedes pedir más tiempo a tus papás.' }`. Nunca se bloquean SOS, `/v1/me`, `/v1/sync`, notificaciones, `/v1/media` ni las rutas de tiempo de pantalla.

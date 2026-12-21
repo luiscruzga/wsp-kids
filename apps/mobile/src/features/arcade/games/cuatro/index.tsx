@@ -55,7 +55,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
           fx.play('match');
           juice.shake(8);
           juice.flash('#FFF7EC', 0.3);
-          juice.banner('¡4 en línea!', { emoji: players[s.winner].emoji, color: players[s.winner].color });
+          juice.banner('¡4 en línea!', { emoji: players[s.winner].emoji, color: players[s.winner].color, at: 'center' });
         }
       }, reducedMotion ? 0 : 200 + row * 70);
     }

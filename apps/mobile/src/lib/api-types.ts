@@ -834,3 +834,9 @@ export interface ChildProgress {
   recentPlays: { kind: PlayKind; gameId: string; score: number | null; won: boolean | null; durationSec: number; correct: number | null; total: number | null; xp: number; capped: string | null; at: string }[];
   wallSharing: boolean;
 }
+
+// ───────────────────────── Taller de juegos ─────────────────────────
+// `GameSpec` is defined (with its limits and normalizer) in `features/taller/spec.ts`.
+export type { GameSpec } from '@/features/taller/spec';
+export interface GenerateGameInput { idea: string; base?: import('@/features/taller/spec').GameSpec }
+export interface GenerateGameResult { spec: import('@/features/taller/spec').GameSpec; source: 'ai' }

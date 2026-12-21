@@ -18,7 +18,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
     if (s.winner !== null && p.winner === null) {
       fx.play('match');
       juice.shake(6);
-      juice.banner('¡Tres en línea!', { emoji: players[s.winner].emoji, color: players[s.winner].color });
+      juice.banner('¡Tres en línea!', { emoji: players[s.winner].emoji, color: players[s.winner].color, at: 'center' });
     } else if (s.draw && !p.draw) fx.play('boing');
   });
   const side = Math.max(150, Math.min(stage.width - 24, stage.height - 24, 420));

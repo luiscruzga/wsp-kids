@@ -115,7 +115,7 @@ export function Board({ state, dispatch, players, canAct, paused, reducedMotion,
     if (p === state) return;
     if (p.peek && !state.peek) {
       fx.play('go');
-      juice.banner('¡A jugar!', { emoji: '🃏' });
+      juice.banner('¡A jugar!', { emoji: '🃏', at: 'center' });
       return;
     }
     if (state.flips > p.flips) fx.play('flip', { pitch: 0.9 + (state.flips % 3) * 0.08 });

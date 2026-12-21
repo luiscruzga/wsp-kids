@@ -11,6 +11,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { avatarRoutes, parentAvatarRoutes } from './routes/avatar.js';
 import { callRoutes } from './routes/calls.js';
+import { creatorRoutes } from './routes/creator.js';
 import { gameRoutes } from './routes/games.js';
 import { gifRoutes } from './routes/gifs.js';
 import { kidRoutes } from './routes/kids.js';
@@ -99,6 +100,7 @@ export function createApp() {
   authed.route('/', studyRoutes);
   authed.route('/', profileRoutes);
   authed.route('/', avatarRoutes);
+  authed.route('/', creatorRoutes); // Taller de juegos: idea → game spec (AI)
   authed.route('/', progressRoutes); // XP, levels, challenges, wall, leaderboards
   authed.route('/parent', parentRoutes);
   authed.route('/parent', parentScreenTimeRoutes);

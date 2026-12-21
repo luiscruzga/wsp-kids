@@ -408,6 +408,283 @@ export const BUILTIN_SKINS: BuiltinSkin[] = [
       p.faceHole(12, 8, 4.5);
     },
   },
+  {
+    id: 'dragon',
+    name: 'Dragoncito',
+    emoji: '🐉',
+    draw: (p) => {
+      const g = c('#3FB86B'), d = c('#2A8A4C'), belly = c('#FFE9A8'), fire = c('#FF6B3D');
+      for (const part of PART_IDS) p.all(part, g);
+      p.dots(['torso', ...LIMBS], d, 1.4, 41, 3);
+      p.dots(['head'], d, 0.6, 42, 3);
+      p.rect('torso', 'front', 3, 1, 8, 11, belly);
+      for (let y = 2.5; y < 12; y += 2) p.rect('torso', 'front', 3, y, 8, 0.5, shade(belly, 0.85));
+      p.rect('torso', 'back', 6, 0, 2, 12, fire);
+      p.rect('head', 'top', 7, 1, 2, 12, fire);
+      p.rect('head', 'back', 7, 0, 2, 10, fire);
+      for (const a of ARMS) p.band(a, 10.5, 12, belly);
+      for (const l of LEGS) p.band(l, 8.5, 10, belly);
+      p.faceHole(12, 8, 4.5);
+    },
+  },
+  {
+    id: 'mago',
+    name: 'Mago de estrellas',
+    emoji: '🧙',
+    draw: (p) => {
+      const v = c('#5B3FD9'), dv = c('#3D2A9C'), y = c('#FFC83D');
+      p.all('torso', v);
+      for (const part of LIMBS) p.all(part, v);
+      p.dots(['torso', ...LIMBS], y, 0.9, 77, 2);
+      p.band('torso', 8, 9.2, y);
+      p.rect('torso', 'front', 6, 7.6, 2, 2, c('#FFF7EC'));
+      p.sprite('torso', 'front', 9, 2, ['....x....', '....x....', '...xxx...', 'xxxxxxxxx', '.xxxxxxx.', '..xxxxx..', '..xx.xx..', '.xx...xx.'], { x: y });
+      for (const a of ARMS) p.band(a, 10, 12, dv);
+      for (const l of LEGS) p.band(l, 8, 10, c('#6B4A3A'));
+      p.face('head', 'top', v);
+      p.band('head', 0, 3, v);
+      p.band('head', 3, 3.8, y);
+      p.dots(['head'], y, 0.25, 78, 2);
+      p.faceHole(12, 9, 4.2);
+    },
+  },
+  {
+    id: 'caballero',
+    name: 'Caballero valiente',
+    emoji: '🛡️',
+    draw: (p) => {
+      const s = c('#C9CED8'), d = c('#8D93A3'), r = c('#F2384B'), y = c('#FFC83D');
+      for (const part of PART_IDS) p.all(part, s);
+      for (const a of ARMS) {
+        p.band(a, 0, 3, d);
+        p.band(a, 6, 7, d);
+        p.band(a, 10, 12, d);
+      }
+      for (const l of LEGS) {
+        p.band(l, 4, 5, d);
+        p.band(l, 8, 10, d);
+      }
+      p.band('torso', 10, 11.5, c('#6B4A3A'));
+      p.rect('torso', 'front', 6, 10, 2, 1.5, y);
+      p.sprite('torso', 'front', 8, 2, ['xxxxxxxxxxx', 'xyyyyryyyyx', 'xyyyyryyyyx', 'xrrrrrrrrrx', 'xyyyyryyyyx', '.xyyyryyyx.', '..xyyryyx..', '...xxxxx...'], { x: d, y, r });
+      p.rect('head', 'top', 7, 0, 2, 14, r);
+      p.rect('head', 'back', 7, 0, 2, 6, r);
+      p.band('head', 3, 3.6, d);
+      p.band('head', 10.4, 11, d);
+      p.faceHole(12, 6, 4.2);
+    },
+  },
+  {
+    id: 'buzo',
+    name: 'Buzo del mar',
+    emoji: '🤿',
+    draw: (p) => {
+      const n = c('#1F3A6B'), o = c('#FF6B3D'), sky = c('#5ED6F2'), y = c('#FFC83D');
+      for (const part of PART_IDS) p.all(part, n);
+      for (const part of ['torso', ...LIMBS] as PartId[]) p.band(part, 0, PART_DIMS[part].h, o, ['left', 'right']);
+      p.band('torso', 5, 6, o);
+      p.rect('torso', 'back', 4, 1, 6, 9, y);
+      p.rect('torso', 'back', 6, 0, 2, 1, c('#B9B4C7'));
+      p.rect('torso', 'front', 5.5, 1, 3, 3, sky);
+      for (const l of LEGS) p.band(l, 8, 10, o);
+      for (const a of ARMS) p.band(a, 10.5, 12, sky);
+      p.rect('head', 'front', 1.5, 3, 13, 9, sky);
+      p.rect('head', 'front', 1.5, 3, 13, 1, y);
+      p.band('head', 6, 7.5, c('#12203D'), ['left', 'right', 'back']);
+      p.faceHole(11, 7, 4.5);
+    },
+  },
+  {
+    id: 'alien',
+    name: 'Marcianito',
+    emoji: '👽',
+    draw: (p) => {
+      const g = c('#9BE564'), d = c('#62B33A'), s = c('#D9DEE8'), v = c('#7C5CFF');
+      p.all('head', g);
+      p.dots(['head'], d, 0.5, 9, 4);
+      p.rect('head', 'top', 3, 3, 2, 2, v);
+      p.rect('head', 'top', 11, 3, 2, 2, v);
+      p.all('torso', s);
+      for (const part of LIMBS) p.all(part, s);
+      p.band('torso', 0, 1.5, v);
+      p.band('torso', 10.5, 12, v);
+      p.sprite('torso', 'front', 8, 6, ['...xxxxx...', '..xxxxxxx..', 'yyxxxxxxxyy', '.yyyyyyyyy.', '..xxxxxxx..', '...xxxxx...'], { x: v, y: c('#FFC83D') });
+      for (const a of ARMS) p.band(a, 9.5, 12, g);
+      for (const l of LEGS) p.band(l, 7, 10, v);
+      p.faceHole(12, 8, 4.5);
+    },
+  },
+  {
+    id: 'pinguino',
+    name: 'Pingüino',
+    emoji: '🐧',
+    draw: (p) => {
+      const k = c('#23273A'), w = c('#FFFFFF'), o = c('#FF9F1C');
+      for (const part of PART_IDS) p.all(part, k);
+      p.rect('torso', 'front', 2.5, 0, 9, 12, w);
+      p.rect('head', 'front', 2, 3.5, 12, 10.5, w);
+      p.rect('head', 'front', 7, 3.5, 2, 1.5, k);
+      for (const l of LEGS) {
+        p.band(l, 7.5, 10, o);
+        p.face(l, 'bottom', o);
+      }
+      p.rect('torso', 'front', 5, 0, 4, 1.2, c('#F2384B'));
+      p.rect('torso', 'front', 6.3, 1.2, 1.4, 2.4, c('#F2384B'));
+      p.faceHole(11, 8, 4.8);
+    },
+  },
+  {
+    id: 'capibara',
+    name: 'Capibara relajado',
+    emoji: '🦫',
+    draw: (p) => {
+      const b = c('#B0835A'), d = c('#8A6240'), l = c('#D4AE86');
+      for (const part of PART_IDS) p.all(part, b);
+      p.rect('torso', 'front', 3, 2, 8, 10, l);
+      p.rect('head', 'top', 1, 2, 3, 3, d);
+      p.rect('head', 'top', 12, 2, 3, 3, d);
+      // la mandarina en la cabeza
+      p.rect('head', 'top', 6, 6, 4, 4, c('#FF9F1C'));
+      p.rect('head', 'top', 7.5, 5, 1, 1, c('#3FB86B'));
+      for (const a of ARMS) p.band(a, 10, 12, d);
+      for (const lg of LEGS) p.band(lg, 8, 10, d);
+      p.faceHole(12, 8, 4.5);
+    },
+  },
+  {
+    id: 'ajolote',
+    name: 'Ajolote rosado',
+    emoji: '🌸',
+    draw: (p) => {
+      const pk = c('#FFB3CB'), d = c('#F2759E'), l = c('#FFE0EA');
+      for (const part of PART_IDS) p.all(part, pk);
+      p.dots(['torso', ...LIMBS], l, 0.9, 21, 3);
+      p.rect('torso', 'front', 3.5, 1.5, 7, 10, l);
+      for (const side of ['left', 'right'] as FaceId[]) {
+        p.rect('head', side, 2, 2, 10, 1.5, d);
+        p.rect('head', side, 3, 5.5, 9, 1.5, d);
+        p.rect('head', side, 2, 9, 10, 1.5, d);
+      }
+      p.rect('torso', 'back', 6.2, 0, 1.6, 12, d);
+      for (const a of ARMS) p.band(a, 10.5, 12, d);
+      for (const lg of LEGS) p.band(lg, 8.5, 10, d);
+      p.faceHole(12, 8, 4.5);
+    },
+  },
+  {
+    id: 'tigre',
+    name: 'Tigre',
+    emoji: '🐯',
+    draw: (p) => {
+      const o = c('#FF9F1C'), k = c('#2A2640'), w = c('#FFF7EC');
+      for (const part of PART_IDS) p.all(part, o);
+      p.stripes(['torso', ...LIMBS], 1, 12, 1.2, k);
+      p.rect('torso', 'front', 3.5, 0, 7, 12, w);
+      for (const x of [2, 6.5, 11]) p.rect('head', 'top', x, 0, 1.5, 9, k);
+      for (const side of ['left', 'right'] as FaceId[]) for (const y of [3, 6.5, 10]) p.rect('head', side, 0, y, 6, 1.2, k);
+      for (const lg of LEGS) p.band(lg, 8.5, 10, w);
+      p.faceHole(12, 8, 4.5);
+    },
+  },
+  {
+    id: 'sandia',
+    name: 'Sandía',
+    emoji: '🍉',
+    draw: (p) => {
+      const g = c('#3FB86B'), dg = c('#2A8A4C'), r = c('#FF5C6C'), w = c('#EAF7DA');
+      p.all('torso', r);
+      p.dots(['torso'], c('#2A2640'), 0.8, 5, 2);
+      p.band('torso', 0, 1, w);
+      p.band('torso', 10, 10.8, w);
+      p.band('torso', 10.8, 12, g);
+      p.face('torso', 'bottom', g);
+      for (const part of LIMBS) {
+        p.all(part, g);
+        p.stripes([part], 0, PART_DIMS[part].h, 1.5, dg);
+      }
+      p.face('head', 'top', g);
+      p.band('head', 0, 2.5, g);
+      p.rect('head', 'top', 7, 5, 2, 4, dg);
+    },
+  },
+  {
+    id: 'huaso',
+    name: 'Huasito',
+    emoji: '🤠',
+    draw: (p) => {
+      const r = c('#C62839'), k = c('#1E1B2E'), w = c('#FFF7EC'), g = c('#2A8A4C');
+      p.all('torso', r);
+      p.band('torso', 2, 3, k);
+      p.band('torso', 3, 3.8, w);
+      p.band('torso', 5.5, 6.5, g);
+      p.band('torso', 8, 8.8, w);
+      p.band('torso', 8.8, 9.8, k);
+      p.rect('torso', 'front', 6, 0, 2, 2, w);
+      for (const a of ARMS) {
+        p.band(a, 0, 5, r);
+        p.band(a, 5, 12, w);
+      }
+      for (const l of LEGS) {
+        p.band(l, 0, 6, c('#3A3550'));
+        p.band(l, 6, 10, c('#6B4A3A'));
+        p.band(l, 6, 6.6, c('#FFC83D'));
+      }
+      p.face('head', 'top', k);
+      p.band('head', 0, 2.5, k);
+      p.band('head', 2.5, 3.1, c('#FFC83D'));
+    },
+  },
+  {
+    id: 'rock',
+    name: 'Estrella de rock',
+    emoji: '🎸',
+    draw: (p) => {
+      const k = c('#23273A'), pk = c('#FF7AA8'), y = c('#FFC83D'), j = c('#4D7BD9');
+      p.all('torso', k);
+      p.rect('torso', 'front', 5, 0, 4, 12, c('#FFF7EC'));
+      p.sprite('torso', 'front', 11, 4, ['...xxx', '..xxx.', '.xxxxx', '...xx.', '..xx..', '.xx...', 'x.....'], { x: y });
+      for (const a of ARMS) {
+        p.all(a, k);
+        p.band(a, 9, 10, y);
+        p.band(a, 10, 12, pk);
+      }
+      for (const l of LEGS) {
+        p.all(l, j);
+        p.rect(l, 'front', 1.5, 3, 3, 1.5, shade(j, 1.35));
+        p.band(l, 7.5, 10, k);
+      }
+      p.band('torso', 10.5, 11.5, y);
+      p.face('head', 'top', pk);
+      p.band('head', 0, 3, pk);
+      p.rect('head', 'back', 0, 3, 16, 6, pk);
+      p.rect('head', 'top', 7, 0, 2, 14, c('#7C5CFF'));
+    },
+  },
+  {
+    id: 'vaca',
+    name: 'Vaquita',
+    emoji: '🐮',
+    draw: (p) => {
+      // warm off-white so the cow still reads on a white card
+      const w = c('#EFE6D8'), k = c('#2A2640'), pk = c('#FFB3CB');
+      for (const part of PART_IDS) p.all(part, w);
+      p.rect('torso', 'front', 0, 0, 5, 4, k);
+      p.rect('torso', 'front', 9, 6, 5, 5, k);
+      p.rect('torso', 'back', 3, 2, 7, 6, k);
+      p.rect('torso', 'front', 4, 8, 5, 4, pk);
+      p.rect('armL', 'front', 0, 3, 5, 4, k);
+      p.rect('armR', 'back', 0, 6, 5, 4, k);
+      p.rect('legR', 'front', 0, 1, 4, 4, k);
+      p.rect('legL', 'back', 2, 2, 4, 4, k);
+      for (const l of LEGS) p.band(l, 8.5, 10, k);
+      p.rect('head', 'top', 0, 0, 7, 8, k);
+      p.rect('head', 'left', 0, 0, 8, 6, k);
+      p.rect('head', 'back', 8, 4, 8, 8, k);
+      p.rect('head', 'top', 2, 9, 2, 2, c('#FFC83D'));
+      p.rect('head', 'top', 12, 9, 2, 2, c('#FFC83D'));
+      p.faceHole(12, 8, 4.5);
+    },
+  },
 ];
 
 const cache = new Map<string, Img>();

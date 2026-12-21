@@ -148,11 +148,15 @@ export const WALLPAPER_LOCKS: { id: string; level: number; name: string; emoji: 
 
 /** Skin templates locked until a level (client-side: templates are drawn by the app). */
 export const SKIN_LOCKS: { id: string; level: number; name: string; emoji: string }[] = [
+  { id: 'capibara', level: 12, name: 'Skin Capibara', emoji: '🦫' },
   { id: 'galaxia', level: 18, name: 'Skin Galaxia', emoji: '🌌' },
+  { id: 'dragon', level: 26, name: 'Skin Dragoncito', emoji: '🐉' },
   { id: 'astronauta', level: 28, name: 'Skin Astronauta', emoji: '👩‍🚀' },
   { id: 'ninja', level: 38, name: 'Skin Ninja', emoji: '🥷' },
+  { id: 'caballero', level: 43, name: 'Skin Caballero', emoji: '🛡️' },
   { id: 'arcoiris', level: 48, name: 'Skin Arcoíris', emoji: '🌈' },
   { id: 'unicornio', level: 58, name: 'Skin Unicornio', emoji: '🦄' },
+  { id: 'mago', level: 63, name: 'Skin Mago de estrellas', emoji: '🧙' },
   { id: 'pirata', level: 70, name: 'Skin Pirata', emoji: '🏴‍☠️' },
 ];
 

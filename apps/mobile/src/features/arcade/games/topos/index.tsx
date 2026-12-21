@@ -237,7 +237,7 @@ function ToposGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const start = () => {
     setStarted(true);
     fx.play('go');
-    juice.banner('¡YA!', { emoji: '🔨' });
+    juice.banner('¡YA!', { emoji: '🔨', at: 'center' });
   };
 
   // layout

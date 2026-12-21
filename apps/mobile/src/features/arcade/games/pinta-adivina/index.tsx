@@ -83,7 +83,7 @@ function PintaGame({ setup, paused, fx, onFinish }: GameProps) {
     if (phase !== 'draw' || paused) return;
     if (left <= 0) {
       fx.play('buzz');
-      juice.banner('¡Tiempo!', { emoji: '⏰', color: palette.tangerine });
+      juice.banner('¡Tiempo!', { emoji: '⏰', color: palette.tangerine, at: 'center' });
       setPhase('guess');
       return;
     }
@@ -153,10 +153,10 @@ function PintaGame({ setup, paused, fx, onFinish }: GameProps) {
       fx.play('match');
       fx.play('coin');
       juice.celebrate();
-      juice.banner(`¡${players[g].name} adivinó!`, { emoji: players[g].emoji, color: players[g].color });
+      juice.banner(`¡${players[g].name} adivinó!`, { emoji: players[g].emoji, color: players[g].color, at: 'center' });
     } else {
       fx.play('lose', { volume: 0.6 });
-      juice.banner('¡Nadie adivinó!', { emoji: '🙈', color: palette.sky });
+      juice.banner('¡Nadie adivinó!', { emoji: '🙈', color: palette.sky, at: 'center' });
     }
     setS(next);
     setPhase('reveal');

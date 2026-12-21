@@ -68,6 +68,8 @@ export interface RealtimeGame<S> {
   id: string;
   /** Label + emoji for the action button ("Empujar", "💨"). */
   action: { label: string; emoji: string };
+  /** Team games (2 vs 2…): which team each seat plays for. Critters take the team color and rounds are won by the whole team. */
+  teams?: { of(player: number): number; list: { name: string; emoji: string; color: string }[] };
   init(players: PlayerProfile[], seed: number, opts: RealtimeOptions): S;
   step(state: S, inputs: PlayerInput[], dt: number): S;
   bot(state: S, player: number, difficulty: Difficulty): PlayerInput;
@@ -378,7 +380,8 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const { setup, paused, fx, onFinish, reducedMotion } = props;
   const { theme } = useTheme();
   const { width: winW, height: winH } = useWindowDimensions();
-  const players = useRef(arenaPlayers(setup.players)).current;
+  const teams = game.teams;
+  const players = useRef(arenaPlayers(setup.players).map((p, i) => (teams ? { ...p, color: teams.list[teams.of(i)]?.color ?? p.color } : p))).current;
   const humanSlots = players.map((p, i) => (p.cpu ? -1 : i)).filter((i) => i >= 0);
   const rounds = setup.variant === '1' ? 1 : setup.variant === '5' ? 5 : 3;
   /** "Fácil" runs the whole arena a bit slower for the youngest kids. */
@@ -499,11 +502,11 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         setHud(game.hud(s));
         const winner = game.ranking(s)[0];
         setRoundWinner(winner);
-        setTally((tl) => tl.map((v, i) => (i === winner ? v + 1 : v)));
+        setTally((tl) => tl.map((v, i) => ((teams ? teams.of(i) === teams.of(winner) : i === winner) ? v + 1 : v)));
         setPhase('roundEnd');
         juice.punch(0.06);
         juice.flash('#FFF7EC', 0.35);
-        if (!players[winner]?.cpu) {
+        if (teams ? players.some((p, i) => !p.cpu && teams.of(i) === teams.of(winner)) : !players[winner]?.cpu) {
           fx.win();
           juice.confetti(30);
         } else fx.play('lose', { volume: 0.6 });
@@ -525,12 +528,13 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
     const t = setTimeout(() => {
       if (round >= rounds) {
         const order = players.map((_, i) => i).sort((a, b) => tally[b] - tally[a] || game.ranking(stateRef.current).indexOf(a) - game.ranking(stateRef.current).indexOf(b));
-        const humanWon = !players[order[0]].cpu;
+        const team = teams?.list[teams.of(order[0])];
+        const humanWon = teams ? players.some((p, i) => !p.cpu && teams.of(i) === teams.of(order[0])) : !players[order[0]].cpu;
         const result: GameResult = {
           ranking: order,
           won: humanWon,
           score: humanSlots.length === 1 ? tally[humanSlots[0]] : undefined,
-          summary: `${players[order[0]].emoji} ${players[order[0]].name} ganó ${tally[order[0]]} ${tally[order[0]] === 1 ? 'ronda' : 'rondas'}`,
+          summary: `${team ? `${team.emoji} ${team.name}` : `${players[order[0]].emoji} ${players[order[0]].name}`} ganó ${tally[order[0]]} ${tally[order[0]] === 1 ? 'ronda' : 'rondas'}`,
         };
         onFinish(result);
         return;
@@ -570,9 +574,9 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
 
   const scoreboard = (
     <View style={{ height: hudH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'nowrap' }}>
-      {players.map((p, i) => (
+      {(teams ? teams.list.map((_, t) => players.findIndex((_p, i) => teams.of(i) === t)).filter((i) => i >= 0) : players.map((_, i) => i)).map((i) => ({ p: players[i], i })).map(({ p, i }) => (
         <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: p.color }}>
-          <Text style={{ fontSize: 15 }}>{p.emoji}</Text>
+          <Text style={{ fontSize: 15 }}>{teams ? players.filter((_p, k) => teams.of(k) === teams.of(i)).map((m) => m.emoji).join('') : p.emoji}</Text>
           <Text variant="bodyBold" color={palette.ink}>
             {hud.scores[i]}
           </Text>
@@ -615,9 +619,9 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
       )}
       {phase === 'roundEnd' && roundWinner !== null && (
         <Animated.View entering={ZoomIn.springify().damping(12)} pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,18,31,0.45)', gap: 8 }}>
-          <Text style={{ fontSize: 64, lineHeight: 76 }}>{players[roundWinner].emoji}</Text>
+          <Text style={{ fontSize: 64, lineHeight: 76 }}>{teams ? teams.list[teams.of(roundWinner)].emoji : players[roundWinner].emoji}</Text>
           <Text variant="h2" color={palette.cream} center>
-            ¡{players[roundWinner].name} gana la ronda!
+            ¡{teams ? teams.list[teams.of(roundWinner)].name : players[roundWinner].name} gana la ronda!
           </Text>
         </Animated.View>
       )}

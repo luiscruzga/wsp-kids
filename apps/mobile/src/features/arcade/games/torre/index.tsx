@@ -17,15 +17,23 @@ import { BH, drop, floors, initTower, stepTower, topOf, towerRanking, TW, type B
 
 const VH = 130;
 const GROUND = 12;
-const COLORS = [palette.tangerine, palette.sunshine, palette.mint, palette.sky, palette.bubblegum, palette.grape];
+const LOW_RISE = 16;
+// no sky blue here: the stage background is the sky and a blue block would disappear
+const COLORS = [palette.tangerine, palette.sunshine, palette.mint, palette.cream, palette.bubblegum, palette.grape];
 
 /** Screen y (world units, from the top of the world column) of the TOP edge of a floor. */
 const floorTop = (k: number) => VH - GROUND - (k + 1) * BH;
 
-function BlockView({ b, k, scale }: { b: Block; k: number; scale: number }) {
+function BlockView({ b, k, scale, land }: { b: Block; k: number; scale: number; land: boolean }) {
+  // the newest block lands with a little squash (mounts once per floor)
+  const t = useSharedValue(land ? 0 : 1);
+  useEffect(() => {
+    if (land) t.value = withSpring(1, { damping: 9, stiffness: 320 });
+  }, [land, t]);
+  const landing = useAnimatedStyle(() => ({ transform: [{ translateY: (t.value - 1) * BH * scale * 0.5 }, { scaleX: 1 + (1 - t.value) * 0.12 }, { scaleY: 0.7 + t.value * 0.3 }] }));
   return (
-    <View
-      style={{
+    <Animated.View
+      style={[{
         position: 'absolute',
         left: (b.x - b.w / 2) * scale,
         top: floorTop(k) * scale,
@@ -36,10 +44,10 @@ function BlockView({ b, k, scale }: { b: Block; k: number; scale: number }) {
         borderColor: palette.ink,
         backgroundColor: COLORS[b.color % COLORS.length],
         boxShadow: `2px 2px 0px ${palette.ink}`,
-      }}
+      }, landing]}
     >
-      <View style={{ position: 'absolute', left: 3, top: 2, right: '45%', height: 2, borderRadius: 1, backgroundColor: '#FFFFFF', opacity: 0.55 }} />
-    </View>
+      <View style={{ position: 'absolute', left: 3, top: 2, right: '45%', height: 2, borderRadius: 1, backgroundColor: palette.paper, opacity: 0.55 }} />
+    </Animated.View>
   );
 }
 
@@ -84,6 +92,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const mx = useSharedValue(sim.current.mx);
   const cam = useSharedValue(0);
   const pieceId = useRef(0);
+  const landed = useRef('');
   const [started, setStarted] = useState(false);
   const [version, setVersion] = useState(0);
   const [pieces, setPieces] = useState<Piece[]>([]);
@@ -110,9 +119,13 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     mx.value = s.mx;
   });
 
+  /** Popups start under the block that just landed and barely rise: the row where the next block slides stays clear. */
+  const below = (x: number, y: number) => field.toLayer(x, y + px(BH * 2) + 24);
+
   const handle = () => {
     for (const e of s.events) {
       const k = e.floor;
+      if (e.type === 'perfect' || e.type === 'trim') landed.current = `${e.player}-${k}`;
       const ex = px(e.x);
       const ey = px(floorTop(k) + BH / 2) + cam.value * scale;
       switch (e.type) {
@@ -124,16 +137,15 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
           emitter.ring(ex, ey, palette.sunshine, px(e.w * 1.2));
           emitter.burst(ex, ey, { kind: 'star', count: 5 + Math.min(6, t.combo), colors: [palette.sunshine, palette.cream], speed: px(60) });
           juice.comboSet(t.combo);
-          juice.banner(t.combo >= 3 ? `¡PERFECTO x${t.combo}!` : '¡PERFECTO!', { emoji: '✨', color: palette.sunshine });
-          const p = field.toLayer(ex, ey - px(6));
-          juice.popup(`+${e.value}`, p.x, p.y, { color: palette.sunshine });
+          if (t.combo >= 3) juice.banner(`¡PERFECTO x${t.combo}!`, { emoji: '✨', color: palette.sunshine });
+          const p = below(ex, ey);
+          juice.popup(t.combo >= 3 ? `+${e.value}` : `¡Perfecto! +${e.value}`, p.x, p.y, { color: palette.sunshine, rise: LOW_RISE });
           setMood('love');
           break;
         }
         case 'grow': {
           fx.play('levelup');
-          const p = field.toLayer(ex, ey - px(12));
-          juice.popup('¡Más ancho!', p.x, p.y, { color: palette.mint, big: true });
+          juice.banner('¡Bloque más ancho!', { emoji: '💪', color: palette.mint });
           break;
         }
         case 'trim': {
@@ -146,8 +158,8 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
           const id = ++pieceId.current;
           setPieces((ps) => [...ps.slice(-4), { id, x: e.x, w: e.w, k, color: topOf(s.towers[e.player]).color, dir: e.x > topOf(s.towers[e.player]).x ? 1 : -1 }]);
           setMood('wow');
-          const p = field.toLayer(px(topOf(s.towers[e.player]).x), ey - px(6));
-          juice.popup('+10', p.x, p.y, { color: palette.cream });
+          const p = below(px(topOf(s.towers[e.player]).x), ey);
+          juice.popup('+10', p.x, p.y, { color: palette.cream, rise: LOW_RISE });
           break;
         }
         case 'miss': {
@@ -227,6 +239,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   const player = players[s.current];
   const topBlock = topOf(tower);
+  const riderCritter = <Critter size={px(16)} look={{ body: 'round', color: player?.color ?? palette.tangerine, ears: 'cat', pattern: 'belly', accent: palette.cream }} mood={mood} shadow={false} />;
 
   return (
     <View style={{ flex: 1, gap: 8, paddingVertical: 8 }}>
@@ -256,20 +269,24 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
                   ))}
                   <View style={{ position: 'absolute', left: -4, right: -4, top: px(VH - GROUND), height: px(GROUND + 200), backgroundColor: palette.lime, borderTopWidth: 2, borderColor: palette.ink }} />
                   {tower.blocks.map((b, k) => (
-                    <BlockView key={k} b={b} k={k} scale={scale} />
+                    <BlockView key={`${s.current}-${k}`} b={b} k={k} scale={scale} land={!reducedMotion && landed.current === `${s.current}-${k}`} />
                   ))}
                   {pieces.map((p) => (
                     <FallingPiece key={p.id} {...p} scale={scale} onDone={() => setPieces((ps) => ps.filter((x) => x.id !== p.id))} />
                   ))}
                   {!s.over && !tower.out && started && (
-                    <Animated.View style={[{ position: 'absolute', left: -px(s.mw / 2), top: px(floorTop(top + 1)), width: px(s.mw), height: px(BH), borderRadius: radius.sm * 0.6, borderWidth: 2, borderColor: palette.ink, backgroundColor: COLORS[(top + 1) % COLORS.length], opacity: 0.95 }, moving]} />
-                  )}
-                  {/* the rider */}
-                  <View pointerEvents="none" style={{ position: 'absolute', left: px(topBlock.x - 8), top: px(floorTop(top) - 15) }}>
-                    <Animated.View style={rider.style}>
-                      <Critter size={px(16)} look={{ body: 'round', color: player?.color ?? palette.tangerine, ears: 'cat', pattern: 'belly', accent: palette.cream }} mood={mood} shadow={false} />
+                    <Animated.View style={[{ position: 'absolute', left: -px(s.mw / 2), top: px(floorTop(top + 1)), width: px(s.mw), height: px(BH), borderRadius: radius.sm * 0.6, borderWidth: 2, borderColor: palette.ink, backgroundColor: COLORS[(top + 1) % COLORS.length] }, moving]}>
+                      {/* the rider travels on the sliding block, so the landing spot is always in view */}
+                      <View pointerEvents="none" style={{ position: 'absolute', left: px(s.mw / 2 - 8) - 2, top: -px(15) - 2 }}>
+                        <Animated.View style={rider.style}>{riderCritter}</Animated.View>
+                      </View>
                     </Animated.View>
-                  </View>
+                  )}
+                  {(s.over || tower.out || !started) && (
+                    <View pointerEvents="none" style={{ position: 'absolute', left: px(topBlock.x - 8), top: px(floorTop(top) - 15) }}>
+                      <Animated.View style={rider.style}>{riderCritter}</Animated.View>
+                    </View>
+                  )}
                 </Animated.View>
                 <ParticleLayer emitter={emitter} />
               </View>

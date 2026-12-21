@@ -22,7 +22,7 @@ import { useQuickShare } from './QuickShareProvider';
 
 const SIZE = 60;
 const MARGIN = 12;
-const HIDDEN_ON = [/^\/app\/call\//, /^\/app\/quick-share/, /^\/app\/arcade\/.+/, /^\/app\/learn\/play\//];
+const HIDDEN_ON = [/^\/app\/call\//, /^\/app\/quick-share/, /^\/app\/arcade\/.+/, /^\/app\/mundo\/.+/, /^\/app\/taller\/.+/, /^\/app\/learn\/play\//];
 
 export function QuickShareFab() {
   const me = useMe();

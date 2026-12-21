@@ -12,6 +12,7 @@
  * Sims are deterministic (seeded), so lockstep (sync inputs only) is also possible.
  */
 import { game as empujones } from './games/empujones';
+import { game as equipos } from './games/equipos';
 import { game as monedas } from './games/monedas';
 import { game as pelota } from './games/pelota';
 import { game as pintapiso } from './games/pintapiso';
@@ -23,6 +24,7 @@ export type { ArenaEvent, ArenaHud, PlayerInput, RealtimeGame, RealtimeOptions, 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const REALTIME_GAMES: Record<string, RealtimeGame<any>> = {
   empujones,
+  equipos,
   monedas,
   pelota,
   pintapiso,

@@ -6,6 +6,7 @@ import { def as cuatro } from './games/cuatro';
 import { def as damas } from './games/damas';
 import { def as deslizante } from './games/deslizante';
 import { def as empujones } from './games/empujones';
+import { def as equipos } from './games/equipos';
 import { def as fusion } from './games/fusion';
 import { def as gato } from './games/gato';
 import { def as guerra } from './games/guerra';
@@ -51,6 +52,7 @@ export const GAMES: GameDef[] = [
   pintaAdivina,
   creaBicho,
   // fiesta first: the most fun with friends
+  equipos,
   empujones,
   monedas,
   pelota,

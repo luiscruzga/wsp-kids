@@ -23,6 +23,8 @@ import type {
   Summary,
   SyncState,
   User,
+  GenerateGameInput,
+  GenerateGameResult,
 } from '@/lib/api-types';
 import type { Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
 import type { MessagesPage, SlowDownDetails } from '@/lib/api-types';
@@ -539,6 +541,13 @@ export function retryAfterOf(e: unknown): number | null {
   if (!(e instanceof ApiError) || e.status !== 429) return null;
   const d = e.details as Partial<SlowDownDetails> | undefined;
   return typeof d?.retryAfterSec === 'number' ? d.retryAfterSec : null;
+}
+
+/** Taller de juegos: idea (or change request on `base`) → validated game spec. 503 = AI off (the app falls back to its local generator). */
+export function useGenerateGame() {
+  return useMutation({
+    mutationFn: (input: GenerateGameInput) => post<GenerateGameResult>('/v1/creator/games/generate', input),
+  });
 }
 
 export { del, get, patch, post, put };
