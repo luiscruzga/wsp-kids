@@ -20,7 +20,7 @@ El canal de APK por GitHub Releases (`android-apk.yml`, perfil `preview`) sigue 
 
 ## Antes de la primera subida (bloqueantes)
 
-1. **Completar los datos de contacto** en `public/legal/privacidad.html` y `public/legal/eliminar-cuenta.html` (buscar `TODO(publicación)`): nombre del responsable y correo de contacto. Desplegar la web.
+1. ~~Completar los datos de contacto~~ en `public/legal/privacidad.html` y `public/legal/eliminar-cuenta.html`: listo (responsable y correo de contacto publicados en la web).
 2. **Autenticación real**: producción corre hoy en modo demo (`DEMO_MODE`, `MOCK_SHOW_CODES`). Configurar Clerk (`CLERK_*` en la API, `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` en `APP_DOTENV`) y apagar los modos demo antes de abrir la app al público.
 3. **`APP_DOTENV`** con `EXPO_PUBLIC_API_URL=https://…` (el workflow falla si es `http://`).
 4. **Notificaciones push**: subir `GOOGLE_SERVICES_JSON` (Firebase) y la clave FCM V1 en expo.dev → Credentials.
