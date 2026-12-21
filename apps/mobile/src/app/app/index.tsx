@@ -2,18 +2,28 @@ import { Redirect } from 'expo-router';
 
 import { EmptyState, PandiLoader, Button } from '@/components/ui';
 import { useMe } from '@/hooks/queries';
+import { ApiError } from '@/lib/api';
 import { useAuthApi } from '@/lib/auth';
 
 export default function AppHome() {
   const me = useMe();
   const auth = useAuthApi();
   if (me.isLoading) return <PandiLoader fullscreen />;
+  if (me.error instanceof ApiError && me.error.status === 401)
+    return (
+      <EmptyState
+        emoji="🔑"
+        title="No pudimos abrir tu cuenta"
+        message="Tu sesión no es válida en Pandi. Sal y vuelve a ingresar; si sigue pasando, avísale a la administración."
+        action={<Button label="Salir" onPress={auth.signOut} />}
+      />
+    );
   if (me.error || !me.data)
     return (
       <EmptyState
         emoji="🔌"
         title="No pudimos conectar"
-        message="Revisa que la API esté corriendo y vuelve a intentar."
+        message="Revisa tu conexión y vuelve a intentar."
         action={<Button label="Reintentar" onPress={() => me.refetch()} />}
       />
     );

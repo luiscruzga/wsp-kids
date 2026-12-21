@@ -18,7 +18,7 @@ interface ClerkUserJSON {
   has_image?: boolean;
   public_metadata: Record<string, unknown>;
   primary_email_address_id: string | null;
-  email_addresses: { id: string; email_address: string }[];
+  email_addresses: { id: string; email_address: string; verification?: { status?: string | null } | null }[];
 }
 
 webhookRoutes.post('/clerk', async (c) => {
@@ -46,7 +46,7 @@ webhookRoutes.post('/clerk', async (c) => {
       imageUrl: d.image_url,
       hasImage: d.has_image,
       publicMetadata: d.public_metadata ?? {},
-      primaryEmailAddress: primary ? { emailAddress: primary.email_address } : null,
+      primaryEmailAddress: primary ? { emailAddress: primary.email_address, verification: primary.verification ?? null } : null,
     });
   } else if (evt.type === 'user.deleted' && d.id) {
     await db.update(users).set({ status: 'suspended', clerkId: null, updatedAt: new Date() }).where(eq(users.clerkId, d.id));

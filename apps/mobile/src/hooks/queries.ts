@@ -66,6 +66,9 @@ export function useMe() {
     },
     enabled: auth.isSignedIn,
     staleTime: 60_000,
+    // the app layout swaps everything for a loader while this loads; refetching a failed /me on every
+    // remount would loop forever, so after an error only the "Reintentar" button fetches again
+    retryOnMount: false,
   });
 }
 
