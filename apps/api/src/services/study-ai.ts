@@ -1,11 +1,13 @@
 /**
- * AI generation of study packs with Claude (Anthropic SDK).
+ * AI generation of study packs.
  *
- * One streamed call per pack: the parent's material (images / PDF / pasted text) goes in, a JSON study pack comes out
- * (structured outputs). The call is injectable (`setStudyGenerator`) so tests never hit the network.
+ * One call per pack: the parent's material (images / PDF / pasted text) goes in, a JSON study pack comes out
+ * (structured outputs). Claude uses the native Anthropic SDK; any other provider (Gemini, OpenAI, DeepSeek…)
+ * goes through the AI SDK (`lib/ai.ts`). The call is injectable (`setStudyGenerator`) so tests never hit the network.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { env } from '../env.js';
+import type { UserContent } from 'ai';
+import { AiError, aiConfig, generateJson, type AiConfig, type AiFailure } from '../lib/ai.js';
 
 export const STUDY_MODEL = 'claude-opus-5-5';
 const MAX_TOKENS = 32_000;
@@ -45,16 +47,18 @@ export class StudyGenerationError extends Error {
 
 let override: StudyGenerator | null = null;
 
-/** Test hook / alternative providers. Pass null to go back to the Claude generator. */
+/** Test hook. Pass null to go back to the configured provider. */
 export function setStudyGenerator(g: StudyGenerator | null) {
   override = g;
 }
 
-export const studyAiAvailable = () => Boolean(override || env.anthropicApiKey);
+export const studyAiAvailable = () => Boolean(override || aiConfig());
 
 export function getStudyGenerator(): StudyGenerator | null {
   if (override) return override;
-  return env.anthropicApiKey ? claudeGenerator : null;
+  const cfg = aiConfig();
+  if (!cfg) return null;
+  return cfg.provider === 'anthropic' ? claudeGenerator : sdkStudyGenerator;
 }
 
 const SUBJECT_LABEL: Record<StudySubjectName, string> = {
@@ -210,12 +214,22 @@ export function extractJson(message: Anthropic.Beta.BetaMessage): unknown {
 }
 
 let client: Anthropic | null = null;
-const getClient = () => (client ??= new Anthropic({ maxRetries: 1, timeout: 280_000 }));
+let clientKey = '';
+function getClient(cfg: AiConfig) {
+  if (!client || clientKey !== cfg.apiKey) {
+    client = new Anthropic({ apiKey: cfg.apiKey, ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}), maxRetries: 1, timeout: 280_000 });
+    clientKey = cfg.apiKey;
+  }
+  return client;
+}
 
-/** Default generator: one streamed Claude Opus 5.5 call with structured outputs and server-side refusal fallback. */
+/** Claude generator: one streamed call with structured outputs and server-side refusal fallback. */
 export const claudeGenerator: StudyGenerator = async (input) => {
-  const stream = getClient().beta.messages.stream({
-    model: STUDY_MODEL,
+  const cfg = aiConfig();
+  if (!cfg) throw new StudyGenerationError('La creación de juegos con IA aún no está activada.', 'no ai config');
+  const model = cfg.model || STUDY_MODEL;
+  const stream = getClient(cfg).beta.messages.stream({
+    model,
     max_tokens: MAX_TOKENS,
     // Thinking is always on for this model; effort controls depth. No `thinking` / budget fields (they 400).
     output_config: { effort: 'high', format: { type: 'json_schema', schema: studyOutputSchema(input.kind) } },
@@ -245,5 +259,57 @@ export const claudeGenerator: StudyGenerator = async (input) => {
   if (message.stop_reason === 'max_tokens') {
     throw new StudyGenerationError('El material era muy largo y el juego quedó incompleto. Prueba con menos páginas.', 'max_tokens');
   }
-  return { output: extractJson(message), model: message.model || STUDY_MODEL };
+  return { output: extractJson(message), model: message.model || model };
+};
+
+const FAILURE_MESSAGE: Record<AiFailure, string> = {
+  too_large: 'El material es demasiado grande. Usa menos fotos o un PDF más corto.',
+  busy: 'La IA está muy ocupada ahora. Intenta de nuevo en unos minutos.',
+  rejected: 'No pudimos crear el juego con este material. Revisa las fotos e intenta de nuevo.',
+  network: 'No pudimos conectarnos con la IA. Intenta de nuevo.',
+  refusal: 'La IA no pudo crear un juego con este material. Prueba con otras páginas o pega el texto.',
+  truncated: 'El material era muy largo y el juego quedó incompleto. Prueba con menos páginas.',
+  unparseable: 'No pudimos leer el resultado de la IA. Intenta de nuevo.',
+};
+
+/** Same request as `buildUserContent`, in AI SDK message parts. Fails early if the model can't read the files. */
+export function buildSdkContent(input: StudyGenerationInput, cfg: Pick<AiConfig, 'vision' | 'pdf'>): UserContent {
+  if (!cfg.vision && input.sources.some((s) => s.type === 'image')) {
+    throw new StudyGenerationError('La IA configurada no puede leer fotos. Pega el texto del material.', 'vision unsupported');
+  }
+  if (!cfg.pdf && input.sources.some((s) => s.type === 'pdf')) {
+    throw new StudyGenerationError(
+      cfg.vision ? 'La IA configurada no puede leer PDF. Sube fotos de las páginas o pega el texto.' : 'La IA configurada no puede leer PDF. Pega el texto del material.',
+      'pdf unsupported',
+    );
+  }
+  const parts: Exclude<UserContent, string> = [];
+  for (const s of input.sources) {
+    if (s.type === 'image') parts.push({ type: 'image', image: s.data, mediaType: s.mime });
+    else parts.push({ type: 'file', data: s.data, mediaType: 'application/pdf', filename: 'material.pdf' });
+  }
+  if (input.text) parts.push({ type: 'text', text: `<material>\n${input.text}\n</material>` });
+  parts.push({ type: 'text', text: taskText(input) });
+  return parts;
+}
+
+/** Generator for every non-Claude provider (Gemini, OpenAI, DeepSeek, Qwen…). */
+export const sdkStudyGenerator: StudyGenerator = async (input) => {
+  const cfg = aiConfig();
+  if (!cfg) throw new StudyGenerationError('La creación de juegos con IA aún no está activada.', 'no ai config');
+  try {
+    return await generateJson({
+      cfg,
+      tier: 'main',
+      system: STUDY_SYSTEM_PROMPT,
+      content: buildSdkContent(input, cfg),
+      schema: studyOutputSchema(input.kind),
+      maxOutputTokens: MAX_TOKENS,
+      timeoutMs: 280_000,
+      tag: 'study-ai',
+    });
+  } catch (e) {
+    if (e instanceof AiError) throw new StudyGenerationError(FAILURE_MESSAGE[e.reason], e.message);
+    throw e;
+  }
 };

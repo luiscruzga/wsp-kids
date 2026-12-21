@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNotNull, lt } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
 import { alerts, callParticipants, calls, messages, roomMembers, rooms, type UserRow } from '../db/schema.js';
 import { env } from '../env.js';
+import { aiConfig, languageModel } from '../lib/ai.js';
 import { addDays, isoDay, zonedParts } from '../lib/time.js';
 import { CATEGORY_LABELS } from '../moderation/index.js';
 import { gamesMap, usersMap } from './access.js';
@@ -124,7 +125,7 @@ export async function buildSummary(db: DB, child: UserRow, from: Date, to: Date)
   const highlights = ruleHighlights(child, totals, byFriend, byCategory, offendersOut, topGames, heatmap);
 
   let aiSummary: string | null = null;
-  if (env.aiGatewayKey && totals.messages + byFriend.length > 0) {
+  if (summaryAiEnabled() && totals.messages + byFriend.length > 0) {
     aiSummary = await aiSummarize(db, child, roomIds, from, end, totals, byCategory, topGames).catch((e) => {
       console.warn('[summary] AI failed', (e as Error).message);
       return null;
@@ -175,6 +176,12 @@ function ruleHighlights(
   return h;
 }
 
+/**
+ * The AI summary sends the kids' recent messages to the AI provider, so it is opt-in:
+ * AI_SUMMARY_ENABLED=true with a configured provider, or (legacy) a Vercel AI Gateway key.
+ */
+export const summaryAiEnabled = () => Boolean(env.aiGatewayKey || (env.aiSummaryEnabled && aiConfig()));
+
 async function aiSummarize(
   db: DB,
   child: UserRow,
@@ -186,6 +193,8 @@ async function aiSummarize(
   topGames: { game: { name: string }; count: number }[],
 ) {
   const { generateText } = await import('ai');
+  const cfg = env.aiGatewayKey ? null : aiConfig();
+  const model = cfg ? languageModel(cfg, 'fast') : env.aiSummaryModel;
   const recent = roomIds.length
     ? await db
         .select({ body: messages.body, senderId: messages.senderId, createdAt: messages.createdAt, roomName: rooms.name, kind: messages.kind })
@@ -202,7 +211,7 @@ async function aiSummarize(
     .join('\n')
     .slice(0, 12000);
   const { text } = await generateText({
-    model: env.aiSummaryModel,
+    model,
     instructions:
       'Eres un asistente de control parental. Resume en español de Chile, en 4-6 frases cálidas y concretas, de qué hablaron los niños, el tono general, ' +
       'y cualquier señal de riesgo (malas palabras, bullying, datos personales, contacto con extraños, estafas, autolesión). No inventes nada. No uses markdown.',

@@ -55,10 +55,15 @@ Proyecto independiente con *Root Directory* `apps/api`. Vercel detecta Hono y us
 
 ## Aprender: juegos de repaso con IA (opcional)
 
-Los adultos suben fotos/PDF/texto del colegio o de un libro y la API genera un pack de estudio con Claude
-(`src/services/study-ai.ts`, rutas en `src/routes/study.ts`). Variable: **`ANTHROPIC_API_KEY`** (opcional; la lee
-`new Anthropic()`, nunca se registra). Sin ella `POST /v1/parent/study-packs` responde 503 `ai_unavailable` y el resto
-(packs de demo, resultados, desafíos) funciona igual.
+Los adultos suben fotos/PDF/texto del colegio o de un libro y la API genera un pack de estudio con IA
+(`src/services/study-ai.ts`, rutas en `src/routes/study.ts`). El proveedor se elige con variables (`src/lib/ai.ts`):
+Claude (`ANTHROPIC_API_KEY`, por defecto), Gemini (`AI_PROVIDER=google` + `GEMINI_API_KEY`), OpenAI, DeepSeek, Qwen,
+Kimi, GLM, OpenRouter o cualquier endpoint compatible con OpenAI. Detalle en `.env.example`. Sin proveedor
+`POST /v1/parent/study-packs` responde 503 `ai_unavailable` y el resto (packs de demo, resultados, desafíos) funciona igual.
+El "Taller de juegos" usa el mismo proveedor (modelo rápido, `AI_MODEL_FAST`). El resumen semanal para padres envía
+mensajes de los peques al proveedor, así que solo se activa con `AI_SUMMARY_ENABLED=true`.
+
+Lo que sigue describe el comportamiento con Claude (el proveedor por defecto):
 
 - Una generación = **una** llamada en streaming a `claude-opus-5-5` (`effort: high`, `max_tokens` 32.000, salida JSON
   estructurada, respaldo `fallbacks: "default"` si un clasificador rechaza). Corre en segundo plano (`waitUntil` en Vercel;

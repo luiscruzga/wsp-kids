@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../src/create-app.js';
+import { setAiConfig } from '../src/lib/ai.js';
 import { getDb } from '../src/db/client.js';
 import { studyPacks } from '../src/db/schema.js';
 import { seed } from '../src/db/seed-data.js';
@@ -53,16 +54,21 @@ let sofia: string, emi: string, mati: string, jose: string;
 let sofiaId: string, emiId: string, valenId: string, joseId: string;
 
 beforeAll(async () => {
+  // Independent of any AI key in the developer's shell.
+  setAiConfig(null);
   await seed(await getDb());
   [luis, carla, pedro, andrea] = await Promise.all(['papa.luis@pandi.dev', 'mama.carla@pandi.dev', 'papa.pedro@pandi.dev', 'mama.andrea@pandi.dev'].map(login));
   [sofia, emi, mati, jose] = await Promise.all(['sofia', 'emi', 'mati', 'jose'].map(login));
   [sofiaId, emiId, joseId] = await Promise.all([sofia, emi, jose].map(meId));
   valenId = await meId(await login('valen'));
 });
-afterAll(() => setStudyGenerator(null));
+afterAll(() => {
+  setStudyGenerator(null);
+  setAiConfig(undefined);
+});
 
 describe('AI availability and media', () => {
-  it('responds 503 ai_unavailable without ANTHROPIC_API_KEY', async () => {
+  it('responds 503 ai_unavailable without an AI provider', async () => {
     const r = await call('/v1/parent/study-packs', { method: 'POST', token: luis, body: { title: 'X', subject: 'otro', kind: 'material', childIds: [sofiaId], text: 'hola' } });
     expect(r.status).toBe(503);
     expect(r.body.error).toMatchObject({ code: 'ai_unavailable', message: 'La creación de juegos con IA aún no está activada.' });

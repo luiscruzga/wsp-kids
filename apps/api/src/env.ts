@@ -41,10 +41,11 @@ export const env = {
   expoAccessToken: process.env.EXPO_ACCESS_TOKEN || '',
   blobToken: process.env.BLOB_READ_WRITE_TOKEN || '',
   aiGatewayKey: process.env.AI_GATEWAY_API_KEY || '',
+  /** Model for the summary when it goes through the Vercel AI Gateway (AI_GATEWAY_API_KEY). */
   aiSummaryModel: process.env.AI_SUMMARY_MODEL || 'anthropic/claude-haiku-5.5',
+  /** Opt-in: send the kids' recent messages to the configured AI provider for the parents' summary. */
+  aiSummaryEnabled: bool(process.env.AI_SUMMARY_ENABLED, false),
   tz: process.env.APP_TZ || process.env.TZ_APP || 'America/Santiago',
-  /** Claude API key for AI study packs (optional). Read by `new Anthropic()`; never logged. */
-  anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
   giphyApiKey: process.env.GIPHY_API_KEY || '',
   pushEnabled: bool(process.env.PUSH_ENABLED, true),
   /** Base URL of the Betel+ API (school portal bridge), without /v1. Empty = "Colegio" not available. */

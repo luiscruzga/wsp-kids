@@ -1,5 +1,6 @@
 /**
- * "Taller de juegos": turns a kid's idea into a mini-game SPEC with Claude (Anthropic SDK).
+ * "Taller de juegos": turns a kid's idea into a mini-game SPEC with the configured AI (Claude via the Anthropic SDK,
+ * any other provider via the AI SDK in `lib/ai.ts`).
  *
  * The model never writes code. It fills a small JSON description (mechanic, emojis, numbers, three
  * short messages) that the app's own engine plays. The output is constrained by a JSON schema
@@ -9,7 +10,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { env } from '../env.js';
+import { AiError, aiConfig, generateJson, type AiConfig, type AiFailure } from '../lib/ai.js';
 import { analyze } from '../moderation/index.js';
 
 export const CREATOR_MODEL = 'claude-opus-5-5';
@@ -165,12 +166,17 @@ export class GameGenerationError extends Error {
 }
 
 let override: GameGenerator | null = null;
-/** Test hook / alternative providers. Pass null to go back to the Claude generator. */
+/** Test hook. Pass null to go back to the configured provider. */
 export function setGameGenerator(g: GameGenerator | null) {
   override = g;
 }
-export const creatorAiAvailable = () => Boolean(override || env.anthropicApiKey);
-export const getGameGenerator = (): GameGenerator | null => override ?? (env.anthropicApiKey ? claudeGameGenerator : null);
+export const creatorAiAvailable = () => Boolean(override || aiConfig());
+export function getGameGenerator(): GameGenerator | null {
+  if (override) return override;
+  const cfg = aiConfig();
+  if (!cfg) return null;
+  return cfg.provider === 'anthropic' ? claudeGameGenerator : sdkGameGenerator;
+}
 
 export const CREATOR_SYSTEM_PROMPT = `You design tiny mini-games for "Pandi", a safe app for children in Chile (around 6 to 12 years old). A child describes a game idea in a sentence, or asks for a change to a game they already made, and you answer with a small JSON description of the game. The app has its own game engine that plays that description; you never write code, only the JSON.
 
@@ -254,12 +260,23 @@ function extractJson(message: Anthropic.Beta.BetaMessage): unknown {
 }
 
 let client: Anthropic | null = null;
-const getClient = () => (client ??= new Anthropic({ maxRetries: 1, timeout: 60_000 }));
+let clientKey = '';
+function getClient(cfg: AiConfig) {
+  if (!client || clientKey !== cfg.apiKey) {
+    client = new Anthropic({ apiKey: cfg.apiKey, ...(cfg.baseURL ? { baseURL: cfg.baseURL } : {}), maxRetries: 1, timeout: 60_000 });
+    clientKey = cfg.apiKey;
+  }
+  return client;
+}
 
-/** Default generator: one Claude Opus 5.5 call with structured outputs (same request style as study packs). */
+/** Claude generator: one call with structured outputs (same request style as study packs). */
 export const claudeGameGenerator: GameGenerator = async (input) => {
-  const stream = getClient().beta.messages.stream({
-    model: CREATOR_MODEL,
+  const cfg = aiConfig();
+  if (!cfg) throw new GameGenerationError('No pudimos conectarnos con la IA. Prueba de nuevo.', 'no ai config');
+  // Same model as study packs (low effort keeps it quick); AI_MODEL overrides it.
+  const model = cfg.model || CREATOR_MODEL;
+  const stream = getClient(cfg).beta.messages.stream({
+    model,
     max_tokens: MAX_TOKENS,
     // Thinking is always on for this model; effort controls depth. A kid is waiting, and the output is tiny: low effort.
     output_config: { effort: 'low', format: { type: 'json_schema', schema: gameOutputSchema() } },
@@ -284,5 +301,36 @@ export const claudeGameGenerator: GameGenerator = async (input) => {
   }
   if (message.stop_reason === 'refusal') throw new GameGenerationError('Con esa idea no pudimos armar un juego. ¡Prueba con otra!', 'refusal');
   if (message.stop_reason === 'max_tokens') throw new GameGenerationError('La IA se enredó un poquito. ¡Prueba de nuevo!', 'max_tokens');
-  return { output: extractJson(message), model: message.model || CREATOR_MODEL };
+  return { output: extractJson(message), model: message.model || model };
+};
+
+const FAILURE_MESSAGE: Record<AiFailure, string> = {
+  too_large: 'Esa idea es muy larga. Cuéntala más corta.',
+  busy: 'La IA está muy ocupada ahora. Prueba en un ratito.',
+  rejected: 'No pudimos crear el juego con esa idea. Prueba con otras palabras.',
+  network: 'No pudimos conectarnos con la IA. Prueba de nuevo.',
+  refusal: 'Con esa idea no pudimos armar un juego. ¡Prueba con otra!',
+  truncated: 'La IA se enredó un poquito. ¡Prueba de nuevo!',
+  unparseable: 'La IA se enredó un poquito. ¡Prueba de nuevo!',
+};
+
+/** Generator for every non-Claude provider: the quick model, since a kid is waiting. */
+export const sdkGameGenerator: GameGenerator = async (input) => {
+  const cfg = aiConfig();
+  if (!cfg) throw new GameGenerationError('No pudimos conectarnos con la IA. Prueba de nuevo.', 'no ai config');
+  try {
+    return await generateJson({
+      cfg,
+      tier: 'fast',
+      system: CREATOR_SYSTEM_PROMPT,
+      content: buildGameUserText(input),
+      schema: gameOutputSchema(),
+      maxOutputTokens: MAX_TOKENS,
+      timeoutMs: 60_000,
+      tag: 'creator-ai',
+    });
+  } catch (e) {
+    if (e instanceof AiError) throw new GameGenerationError(FAILURE_MESSAGE[e.reason], e.message);
+    throw e;
+  }
 };

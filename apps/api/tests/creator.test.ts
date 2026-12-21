@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from '../src/create-app.js';
+import { setAiConfig } from '../src/lib/ai.js';
 import { getDb } from '../src/db/client.js';
 import { auditLog } from '../src/db/schema.js';
 import { seed } from '../src/db/seed-data.js';
@@ -59,11 +60,16 @@ let sofia: string, emi: string, luis: string;
 let emiId: string;
 
 beforeAll(async () => {
+  // Independent of any AI key in the developer's shell.
+  setAiConfig(null);
   await seed(await getDb());
   [sofia, emi, luis] = await Promise.all(['sofia', 'emi', 'papa.luis@pandi.dev'].map(login));
   emiId = await meId(emi);
 });
-afterAll(() => setGameGenerator(null));
+afterAll(() => {
+  setGameGenerator(null);
+  setAiConfig(undefined);
+});
 
 describe('POST /v1/creator/games/generate', () => {
   it('requires a session and the child role', async () => {

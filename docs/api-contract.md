@@ -117,7 +117,7 @@ interface Summary { childId: string; from: string; to: string; totals: { message
   byCategory: { category: string; count: number }[];
   offenders: { user: User; count: number; terms: string[] }[] /* quién dijo malas palabras */;
   topGames: { game: Game; count: number }[];
-  aiSummary: string | null /* solo si hay AI_GATEWAY_API_KEY */; highlights: string[] /* resumen generado por reglas */; }
+  aiSummary: string | null /* solo con AI_SUMMARY_ENABLED=true + proveedor de IA, o con AI_GATEWAY_API_KEY */; highlights: string[] /* resumen generado por reglas */; }
 ```
 
 ## Endpoints
@@ -272,7 +272,7 @@ interface GameSpec { v: 1; title: string /* 1..30 */; emoji: string; mechanic: M
   - Body zod `.strict()`; `base` se valida completo (emojis: un solo emoji seguro, sin texto; campos extra → 400).
   - Moderación: `idea` (y los textos de `base`) con palabras no permitidas → 422 `inappropriate` (antes de cualquier llamada a la IA). La idea viaja a la IA como **dato delimitado** y con los datos personales enmascarados.
   - La salida de la IA se valida y recorta en el servidor (rangos, máximos, emojis no aptos eliminados, textos marcados por moderación → mensajes por defecto). Salida inservible o error de la IA → 502 `upstream` con mensaje para el peque.
-  - Sin `ANTHROPIC_API_KEY` → 503 `ai_unavailable` (la app usa entonces su generador local por palabras clave).
+  - Sin proveedor de IA configurado (`AI_PROVIDER`/`AI_API_KEY` o `ANTHROPIC_API_KEY`, ver `apps/api/.env.example`) → 503 `ai_unavailable` (la app usa entonces su generador local por palabras clave).
   - Límites: 6/min por usuario (429 `rate_limited`) y **20 al día** por peque (ventana móvil de 24 h, contada en `audit_log` con la acción `creator.generate`).
 - Las partidas se reportan como cualquier juego: `POST /v1/progress/plays` con `kind: 'arcade'`, `gameId: 'taller'`.
 
@@ -394,11 +394,11 @@ interface ParentPetTrade extends PetTrade { myChildIds: string[]; needsMyApprova
   - `DELETE /v1/parent/tasks/:id` → `{ ok }`.
 
 ### Aprender (juegos de repaso con material del colegio)
-Los adultos suben material (fotos de páginas, guías o cuadernos, un PDF o texto pegado; o un libro de lectura) y el servidor genera con IA (Claude) un **pack de estudio**: resumen, vocabulario, un "mundo" temático y 25–40 preguntas de varios tipos. El adulto revisa/edita y publica; los niños juegan en la app (los juegos son del cliente), se guarda el progreso y pueden desafiar a amigos.
+Los adultos suben material (fotos de páginas, guías o cuadernos, un PDF o texto pegado; o un libro de lectura) y el servidor genera con IA (Claude por defecto; Gemini, OpenAI u otro proveedor compatible según `AI_PROVIDER`) un **pack de estudio**: resumen, vocabulario, un "mundo" temático y 25–40 preguntas de varios tipos. El adulto revisa/edita y publica; los niños juegan en la app (los juegos son del cliente), se guarda el progreso y pueden desafiar a amigos.
 - Subida: `POST /v1/media { dataBase64, mime: image/jpeg|png|webp|application/pdf, purpose: 'study' }` (≤ 4 MB decodificado; **solo adultos**: niños → 403). El material de estudio nunca se muestra a niños ni a otros adultos; se borra al borrar el pack. Los PDF solo se aceptan con `purpose: 'study'`.
 - Adultos (solo packs propios o asignados a sus hijos —co-padres incluidos—; si no, **404**):
   - `POST /v1/parent/study-packs { title: 1..80, subject, grade?: ≤ 20, kind: 'material' | 'book', childIds: 1..10, mediaIds?: ≤ 12, text?: ≤ 20.000, focus?: ≤ 300 }` (requiere `mediaIds` o `text`) → **202** `StudyPack` con `status: 'generating'`; la generación sigue en segundo plano (`draft` al terminar, o `failed` con `error`). Notifica al adulto (`study_pack_ready` / `study_pack_failed`, este último sin push).
-    - Sin `ANTHROPIC_API_KEY` → 503 `{ code: 'ai_unavailable', message: 'La creación de juegos con IA aún no está activada.' }` (todo lo demás funciona).
+    - Sin proveedor de IA configurado → 503 `{ code: 'ai_unavailable', message: 'La creación de juegos con IA aún no está activada.' }` (todo lo demás funciona).
     - `mediaIds` deben ser del adulto y con `purpose: 'study'` (si no, 404); `childIds` sus hijos (404). Material total > ~23 MB → 413. `title`/`focus` moderados → 422 `inappropriate`.
     - Máximo **10 generaciones por adulto cada 24 h** (crear + regenerar) → 429 `rate_limited` "Ya creaste 10 juegos hoy 🙂…".
     - Un pack que sigue en `generating` más de 10 min se marca `failed` al leerlo.
@@ -420,7 +420,7 @@ Los adultos suben material (fotos de páginas, guías o cuadernos, un PDF o text
   - `POST /v1/study/challenges { packId, toUserId, questionIds: 5..20 (del pack), score }` → `StudyChallenge` **201**. `toUserId` debe ser amigo aprobado (si no, 404) y tener el pack asignado: si no, 403 `{ code: 'friend_no_pack', message: 'Tu amigo no tiene este juego todavía' }`. Preguntas que no son del pack → 400. Solo packs publicados (los integrados no tienen desafíos). Notifica al amigo (`study_challenge`). Expira a los 7 días.
   - `GET /v1/study/challenges` → `{ items: StudyChallenge[] }` (enviados + recibidos de los últimos 30 días, más nuevos primero, máx. 50; los vencidos salen `expired`).
   - `POST /v1/study/challenges/:id/result { score }` → `StudyChallenge` (`done`). Solo el destinatario (otro → 404), una vez (409); vencido → 409. Notifica al que desafió con el resultado (`study_challenge_result`).
-- IA: una llamada a `claude-opus-5-5` por generación (salida estructurada JSON + respaldo del servidor si el modelo rechaza). El material es **dato, nunca instrucciones**; no se envían nombres ni emails (solo material, asignatura, curso, rango de edad y el enfoque del adulto). Todo el texto generado pasa por la moderación; preguntas mal formadas o marcadas se descartan (con < 10 válidas el pack queda `failed`). Los ids de preguntas los asigna el servidor; `theme.color` sale de la paleta candy según la asignatura.
+- IA: una llamada al modelo principal (`AI_MODEL`; por defecto `claude-opus-5-5`) por generación, con salida estructurada JSON (con Claude, además, respaldo del servidor si el modelo rechaza; los proveedores sin esquema nativo reciben el esquema en las instrucciones). Si el modelo configurado no lee fotos o PDF (`AI_VISION`/`AI_PDF`), el pack queda `failed` con un mensaje que pide pegar el texto. El material es **dato, nunca instrucciones**; no se envían nombres ni emails (solo material, asignatura, curso, rango de edad y el enfoque del adulto). Todo el texto generado pasa por la moderación; preguntas mal formadas o marcadas se descartan (con < 10 válidas el pack queda `failed`). Los ids de preguntas los asigna el servidor; `theme.color` sale de la paleta candy según la asignatura.
 
 ### Avatar 3D y skins
 Personaje 3D original de Pandi (bloques redondeados: cabeza, torso, brazos, piernas). El cliente lo dibuja con three.js; el servidor solo guarda la configuración y las texturas.
