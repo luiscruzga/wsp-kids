@@ -6,7 +6,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type HostInstance } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -21,8 +20,6 @@ import { ThumbBob } from '../char-common';
 import {
   BR,
   carve,
-  COLS,
-  CW,
   FPS,
   game,
   groundAt,
@@ -33,6 +30,11 @@ import {
   muzzle,
   MAPS,
   MAX_HP,
+  OBJ_DEF,
+  objAt,
+  RETREAT_MS,
+  RETREAT_STAMINA,
+  STAMINA,
   teamHat,
   teamHp,
   W,
@@ -41,8 +43,11 @@ import {
   type BatallaAction,
   type BatallaState,
   type Bicho,
+  type BoomKind,
+  type Obj,
   type WeaponId,
 } from './logic';
+import { Backdrop, Deco, ObjSprite, Terrain, Water } from './scenery';
 import { hush, sayFunny } from './voice';
 
 type S = BatallaState;
@@ -53,7 +58,7 @@ const lookFor = (team: number, color: string): CritterLook => ({ body: 'bean', c
 /** Critter size in world units. */
 const SIZE = 32;
 
-const BOOM_STYLE: Record<WeaponId, { color: string; bits: string[]; sfx: SfxName }> = {
+const BOOM_STYLE: Record<BoomKind, { color: string; bits: string[]; sfx: SfxName }> = {
   globo: { color: palette.sky, bits: ['💧', '💦'], sfx: 'splash' },
   sandia: { color: palette.bubblegum, bits: ['🍉', '🟢', '⚫'], sfx: 'chomp' },
   pastel: { color: palette.cream, bits: ['🍰', '☁️'], sfx: 'pop' },
@@ -62,12 +67,18 @@ const BOOM_STYLE: Record<WeaponId, { color: string; bits: string[]; sfx: SfxName
   calcetines: { color: palette.mint, bits: ['🧦', '💨'], sfx: 'pop' },
   martillo: { color: palette.sunshine, bits: ['💥', '⭐'], sfx: 'bump' },
   puerta: { color: palette.grape, bits: ['✨', '🌀'], sfx: 'sparkle' },
+  tablon: { color: palette.sunshine, bits: ['✨', '🔨'], sfx: 'bump' },
+  pico: { color: '#C98B5B', bits: ['🪨', '💨'], sfx: 'bump' },
+  tambor: { color: palette.tangerine, bits: ['💥', '🔥', '⭐'], sfx: 'hit' },
 };
+/** Booms that don't dig the ground. */
+const NO_CARVE = new Set<BoomKind>(['martillo', 'puerta', 'tablon']);
 
 interface Play {
   key: number;
   start: number;
   prev: Bicho[];
+  prevObjs: Obj[];
   booms: number;
   says: number;
   dmg: number;
@@ -75,7 +86,7 @@ interface Play {
   done: boolean;
 }
 interface Fxs {
-  booms: { at: number; x: number; y: number; r: number; k: WeaponId }[];
+  booms: { at: number; x: number; y: number; r: number; k: BoomKind }[];
   pops: { at: number; id: number; v: number }[];
   bubbles: { at: number; id: number; s: string }[];
   splashes: { at: number; x: number }[];
@@ -96,22 +107,6 @@ function pathPoint(pts: number[], f: number): [number, number] {
 }
 
 // ───────────────────────── pieces ─────────────────────────
-
-const Terrain = memo(function Terrain({ top, k, ground, grass, ver }: { top: number[]; k: number; ground: string; grass: string; ver: number }) {
-  void ver;
-  let d = `M0 ${H + 40} L0 ${top[0]}`;
-  for (let i = 0; i < COLS; i++) d += ` L${((i + 0.5) * CW).toFixed(1)} ${top[i]}`;
-  d += ` L${W} ${top[COLS - 1]} L${W} ${H + 40} Z`;
-  let edge = `M0 ${top[0]}`;
-  for (let i = 0; i < COLS; i++) edge += ` L${((i + 0.5) * CW).toFixed(1)} ${top[i]}`;
-  return (
-    <Svg width={W * k} height={(H + 40) * k} viewBox={`0 0 ${W} ${H + 40}`} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
-      <Path d={d} fill={ground} stroke={palette.ink} strokeWidth={2.5} strokeLinejoin="round" />
-      <Path d={edge} fill="none" stroke={grass} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />
-      <Path d={edge} fill="none" stroke={palette.ink} strokeWidth={1.2} strokeLinejoin="round" opacity={0.35} transform="translate(0 4)" />
-    </Svg>
-  );
-});
 
 const BichoSprite = memo(function BichoSprite({ look, size, mood, face }: { look: CritterLook; size: number; mood: Mood; face: 1 | -1 }) {
   return (
@@ -216,7 +211,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
     lastKeyAt.current = Date.now();
     const show = state.show;
     if (show && show.key !== playRef.current?.key) {
-      playRef.current = { key: show.key, start: Date.now(), prev: prev === state ? state.bichos : prev.bichos, booms: 0, says: 0, dmg: 0, splash: 0, done: false };
+      playRef.current = { key: show.key, start: Date.now(), prev: prev === state ? state.bichos : prev.bichos, prevObjs: prev === state ? state.objs : prev.objs, booms: 0, says: 0, dmg: 0, splash: 0, done: false };
       topRef.current = (prev === state ? state.top : prev.top).slice();
       setTopVer((v) => v + 1);
       if (show.shots.length) fx.play('whoosh', { pitch: 0.9 });
@@ -275,7 +270,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
     const f = ((t - p.start) / 1000) * FPS;
     while (p.booms < show.booms.length && show.booms[p.booms].t <= f) {
       const b = show.booms[p.booms++];
-      if (b.k !== 'martillo' && b.k !== 'puerta') {
+      if (!NO_CARVE.has(b.k)) {
         carve(topRef.current, b.x, b.y, b.r);
         setTopVer((v) => v + 1);
       }
@@ -328,6 +323,8 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
   const positions = state.bichos.map((b) => ({ b, ...posOf(b) }));
   if (play) for (const p of positions) disp.current[p.b.id] = { x: p.x, y: p.y };
   moving.current = positions.some((p) => Math.abs(p.x - p.b.x) > 0.5 || Math.abs(p.y - p.b.y) > 0.5);
+  // buildings: while a shot plays, the old ones until each is knocked down
+  const objs = play && state.show ? play.prevObjs.filter((o) => !state.show!.gone.some((g) => g.id === o.id && g.t <= frame)) : state.objs;
   const shots = play && state.show ? state.show.shots.map((s) => ({ e: s.e, f: frame - s.t0, pts: s.pts })).filter((s) => s.f >= 0 && s.f < s.pts.length / 2) : [];
 
   // ── camera ──
@@ -364,7 +361,9 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.active, state.turnTeam, state.turns]);
   const wdef = WEAPONS[weapon];
-  const myTurn = canAct && state.phase === 'aim' && !play;
+  const retreat = state.phase === 'retreat';
+  const myTurn = canAct && (state.phase === 'aim' || retreat) && !play;
+  const canThrow = myTurn && !retreat;
   const usable = (w: WeaponId) => (ammo?.[w] ?? 0) !== 0;
   useEffect(() => {
     if (!usable(weapon)) setWeapon('globo');
@@ -390,13 +389,13 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
     setAim({ a, p });
     if ((dx >= 0 ? 1 : -1) !== me.face) dispatch({ t: 'face', dir: dx >= 0 ? 1 : -1 });
   };
-  const live = useRef({ myTurn, aimAt });
-  live.current = { myTurn, aimAt };
+  const live = useRef({ canThrow, aimAt });
+  live.current = { canThrow, aimAt };
   const pan = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => live.current.myTurn,
-        onMoveShouldSetPanResponder: () => live.current.myTurn,
+        onStartShouldSetPanResponder: () => live.current.canThrow,
+        onMoveShouldSetPanResponder: () => live.current.canThrow,
         onPanResponderGrant: (e) => {
           measure();
           live.current.aimAt(e);
@@ -408,7 +407,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
   );
 
   const fire = () => {
-    if (!myTurn || !usable(weapon)) return;
+    if (!canThrow || !usable(weapon)) return;
     if (wdef.aim === 'target') {
       if (!target) {
         juice.banner('Toca el mapa para elegir dónde 👆', { color: palette.sky });
@@ -429,6 +428,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
   // keyboard on web
   const keys = useRef({ fire, nudge, dispatch, myTurn });
   keys.current = { fire, nudge, dispatch, myTurn };
+  // ↑ fire() itself ignores the retreat phase
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
@@ -444,6 +444,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
         ' ': () => kk.fire(),
         Enter: () => kk.fire(),
         j: () => kk.dispatch({ t: 'jump' }),
+        b: () => kk.dispatch({ t: 'jump', back: true }),
       };
       const fn = map[e.key];
       if (fn) {
@@ -457,7 +458,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
 
   // trajectory preview (first moments of the flight)
   const preview = useMemo(() => {
-    if (!myTurn || !me || wdef.aim !== 'throw') return [];
+    if (!canThrow || !me || wdef.aim !== 'throw') return [];
     const v = launch(aim.a, aim.p, wdef);
     let { x, y } = muzzle(me, aim.a);
     let { vx, vy } = v;
@@ -468,15 +469,15 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
       vx += state.wind * wdef.wind * (1 / 60);
       x += vx / 60;
       y += vy / 60;
-      if (y >= groundAt(state.top, x)) break;
+      if (y >= groundAt(state.top, x) || objAt(state.objs, x, y, 2)) break;
       if (i % 4 === 0) pts.push({ x, y });
     }
     return pts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myTurn, aim.a, aim.p, weapon, me?.x, me?.y, state.wind, state.key, difficulty]);
+  }, [canThrow, aim.a, aim.p, weapon, me?.x, me?.y, state.wind, state.key, difficulty]);
 
   // ── HUD bits ──
-  const remaining = Math.max(0, Math.ceil((IDLE_MS - (now - lastKeyAt.current)) / 1000));
+  const remaining = Math.max(0, Math.ceil(((retreat ? RETREAT_MS : IDLE_MS) - (now - lastKeyAt.current)) / 1000));
   const team = players[state.turnTeam];
   const turnText =
     state.phase === 'over'
@@ -485,6 +486,10 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
         : `¡Ganó ${players[state.winner]?.name ?? 'un equipo'}! 🎉`
       : play || state.phase === 'show'
         ? '¡Miren eso! 👀'
+        : retreat
+          ? canAct
+            ? '¡Escapa! 🏃 Muévete o salta antes que se acabe el tiempo'
+            : `${me?.name ?? 'El bicho'} sale corriendo 🏃`
         : canAct
           ? `¡Te toca con ${me?.name ?? 'tu bicho'}!`
           : team?.cpu
@@ -539,7 +544,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
         <Text variant="bodyBold" style={{ flex: 1 }} numberOfLines={1}>
           {turnText}
         </Text>
-        {state.phase === 'aim' && !play && remaining <= 15 && (
+        {(retreat || state.phase === 'aim') && !play && remaining <= 15 && (
           <Text variant="bodyBold" color={remaining <= 5 ? palette.danger : undefined}>
             ⏰ {remaining}
           </Text>
@@ -559,34 +564,24 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
         {...pan.panHandlers}
         style={{ flex: 1, minHeight: 220, borderRadius: radius.lg, borderWidth: 2, borderColor: c.border, overflow: 'hidden', userSelect: 'none' }}
       >
-        <Svg width="100%" height="100%" style={{ position: 'absolute' }} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={map.sky[0]} />
-              <Stop offset="1" stopColor={map.sky[1]} />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill="url(#sky)" />
-        </Svg>
+        {stage.ready && <Backdrop map={map} seed={state.seed % 9973} camX={Math.round(camX)} k={k} width={stage.width} height={stage.height} />}
         {stage.ready && (
           <View pointerEvents="none" style={{ position: 'absolute', left: -camX * k, top: -camY * k, width: W * k, height: (H + 40) * k }}>
-            {/* props behind */}
+            {/* little props behind */}
             {state.props.map((p, i) => {
               const gy = groundAt(topRef.current, p.x);
               if (gy >= state.water - 4) return null;
-              const fs = 24 * k;
-              return (
-                <Text key={i} style={{ position: 'absolute', left: p.x * k - fs / 2, top: gy * k - fs * 1.05, fontSize: fs, lineHeight: fs * 1.2 }}>
-                  {p.e}
-                </Text>
-              );
+              return <Deco key={i} i={i} x={p.x} y={gy} k={k} map={map} />;
             })}
-            <Terrain top={topRef.current} k={k} ground={map.ground} grass={map.grass} ver={topVer} />
+            <Terrain top={topRef.current} k={k} map={map} water={state.water} ver={topVer} />
+            {objs.map((o) => (
+              <ObjSprite key={o.id} o={o} k={k} map={map} />
+            ))}
             {/* crates */}
             {state.crates.map((cr) => {
               const fs = 20 * k;
               return (
-                <Animated.View key={cr.id} entering={reducedMotion ? undefined : ZoomIn} style={{ position: 'absolute', left: cr.x * k - fs / 2, top: groundAt(topRef.current, cr.x) * k - fs * 1.15 }}>
+                <Animated.View key={cr.id} entering={reducedMotion ? undefined : ZoomIn} style={{ position: 'absolute', left: cr.x * k - fs / 2, top: cr.y * k - fs * 1.15 }}>
                   <Text style={{ fontSize: fs, lineHeight: fs * 1.2 }}>{cr.kind === 'vida' ? '💖' : '🎁'}</Text>
                 </Animated.View>
               );
@@ -595,7 +590,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
             {preview.map((p, i) => (
               <View key={i} style={{ position: 'absolute', left: p.x * k - 3, top: p.y * k - 3, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.cream, borderWidth: 1.5, borderColor: palette.ink, opacity: 1 - i / (preview.length + 2) }} />
             ))}
-            {myTurn && me && wdef.aim === 'throw' && (() => {
+            {canThrow && me && wdef.aim === 'throw' && (() => {
               const rad = (aim.a * Math.PI) / 180;
               const d = 34 + aim.p * 0.55;
               const o = muzzle(me, aim.a);
@@ -610,8 +605,11 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
                 </>
               );
             })()}
-            {myTurn && target && wdef.aim === 'target' && (
+            {canThrow && target && wdef.aim === 'target' && weapon !== 'tablon' && (
               <Text style={{ position: 'absolute', left: target.x * k - 14, top: target.y * k - 18, fontSize: 26, lineHeight: 32 }}>{weapon === 'puerta' ? '🌀' : '🎯'}</Text>
+            )}
+            {canThrow && target && weapon === 'tablon' && (
+              <View style={{ position: 'absolute', left: (target.x - OBJ_DEF.tablon.w / 2) * k, top: target.y * k, width: OBJ_DEF.tablon.w * k, height: OBJ_DEF.tablon.h * k, borderRadius: 3, borderWidth: 2, borderStyle: 'dashed', borderColor: palette.ink, backgroundColor: 'rgba(201,139,91,0.5)' }} />
             )}
             {/* critters */}
             {positions.map(({ b, x, y, air }) => {
@@ -620,7 +618,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
               const size = SIZE * k;
               const napping = b.st === 'nap' && (!play || frame > (state.show?.len ?? 0) - FPS);
               const hurt = now - (F.hurtAt[b.id] ?? 0) < 1100;
-              const isActive = b.id === state.active && state.phase === 'aim';
+              const isActive = b.id === state.active && (state.phase === 'aim' || retreat);
               const mood: Mood = napping ? 'sleepy' : state.phase === 'over' && b.team === state.winner ? 'love' : hurt ? 'dizzy' : air ? 'wow' : isActive ? 'brave' : 'happy';
               const p = players[b.team];
               return (
@@ -637,7 +635,8 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
                     <BichoSprite look={looks[b.team] ?? lookFor(b.team, palette.tangerine)} size={size} mood={mood} face={b.face} />
                   </View>
                   {napping && <Text style={{ position: 'absolute', top: -10, right: -6, fontSize: 14, lineHeight: 18 }}>💤</Text>}
-                  {isActive && myTurn && weapon === 'martillo' && <Text style={{ position: 'absolute', top: size * 0.25, left: b.face > 0 ? size * 0.85 : -size * 0.35, fontSize: 18, lineHeight: 22 }}>🔨</Text>}
+                  {isActive && canThrow && weapon === 'pico' && <Text style={{ position: 'absolute', top: size * 0.35, left: b.face > 0 ? size * 0.85 : -size * 0.35, fontSize: 18, lineHeight: 22 }}>⛏️</Text>}
+                  {isActive && canThrow && weapon === 'martillo' && <Text style={{ position: 'absolute', top: size * 0.25, left: b.face > 0 ? size * 0.85 : -size * 0.35, fontSize: 18, lineHeight: 22 }}>🔨</Text>}
                 </View>
               );
             })}
@@ -695,9 +694,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
           </View>
         )}
         {/* water (screen-wide, in front) */}
-        {stage.ready && (
-          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: sy(state.water), bottom: 0, backgroundColor: map.water, opacity: 0.85, borderTopWidth: 3, borderColor: palette.ink }} />
-        )}
+        {stage.ready && <Water y={sy(state.water)} width={stage.width} height={stage.height} color={map.water} lava={state.map === 'volcan'} t={now} camX={camX} k={k} />}
         {/* speech bubbles (screen space, on top of the water) */}
         {stage.ready &&
           F.bubbles.map((b, i) => {
@@ -722,7 +719,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
           );
         })}
         {/* look around */}
-        {stage.ready && viewW < W && state.phase === 'aim' && !play && (
+        {stage.ready && viewW < W && (state.phase === 'aim' || retreat) && !play && (
           <View style={{ position: 'absolute', right: 6, top: 6, flexDirection: 'row', gap: 6 }}>
             <Pressable accessibilityLabel="Mirar a la izquierda" onPress={() => setPanX((x) => clamp((x ?? active?.x ?? W / 2) - viewW * 0.6, 0, W))} style={{ padding: 4, borderRadius: radius.sm, backgroundColor: 'rgba(255,247,236,0.85)', borderWidth: 1.5, borderColor: palette.ink }}>
               <Text style={{ fontSize: 14, lineHeight: 18 }}>👈</Text>
@@ -732,7 +729,7 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
             </Pressable>
           </View>
         )}
-        {myTurn && wdef.aim !== 'melee' && (
+        {canThrow && wdef.aim !== 'melee' && (
           <View pointerEvents="none" style={{ position: 'absolute', left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(30,27,46,0.7)' }}>
             <Text variant="tiny" color={palette.cream}>
               {wdef.aim === 'throw' ? `👆 Arrastra para apuntar · ${normAngle(aim.a)}° · fuerza ${aim.p}` : '👆 Toca el mapa para elegir el lugar'}
@@ -744,6 +741,14 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
       {/* Controls */}
       {state.phase !== 'over' && (
         <View style={{ gap: 6, opacity: myTurn ? 1 : 0.55 }} pointerEvents={myTurn ? 'auto' : 'none'}>
+          {retreat ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.sunshine }}>
+              <Text style={{ fontSize: 20, lineHeight: 24 }}>🏃</Text>
+              <Text variant="small" color={palette.ink} style={{ flex: 1, fontWeight: '800' }}>
+                ¡A esconderse! Camina, salta o haz un salto mortal antes de que vuelvan a disparar.
+              </Text>
+            </View>
+          ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 8 }}>
             {WEAPON_IDS.map((w) => {
               const left = ammo?.[w] ?? 0;
@@ -781,14 +786,18 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
               );
             })}
           </ScrollView>
-          <Text variant="tiny" muted numberOfLines={1}>
-            {wdef.emoji} {wdef.name}: {wdef.hint}
-          </Text>
+          )}
+          {!retreat && (
+            <Text variant="tiny" muted numberOfLines={1}>
+              {wdef.emoji} {wdef.name}: {wdef.hint}
+            </Text>
+          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <HoldButton label="◀" onFire={() => dispatch({ t: 'walk', dir: -1, n: 2 })} />
             <HoldButton label="⤴" onFire={() => dispatch({ t: 'jump' })} />
+            <HoldButton label="🤸" onFire={() => dispatch({ t: 'jump', back: true })} />
             <HoldButton label="▶" onFire={() => dispatch({ t: 'walk', dir: 1, n: 2 })} />
-            {wdef.aim === 'throw' && (
+            {wdef.aim === 'throw' && !retreat && (
               <>
                 <HoldButton label="↺" onFire={() => nudge(2, 0)} color={palette.sky} />
                 <HoldButton label="↻" onFire={() => nudge(-2, 0)} color={palette.sky} />
@@ -797,11 +806,22 @@ export function Board({ state, dispatch, players, canAct, fx, reducedMotion, pau
               </>
             )}
             <View style={{ flex: 1, minWidth: 8 }} />
-            <Button label="Pasar" variant="ghost" size="sm" onPress={() => dispatch({ t: 'pass' })} />
-            <Button label={`¡Lanzar! ${wdef.emoji}`} size="md" onPress={fire} disabled={!myTurn || !usable(weapon)} />
+            {retreat ? (
+              <Button label="¡Listo!" variant="mint" size="md" onPress={() => dispatch({ t: 'pass' })} />
+            ) : (
+              <>
+                <Button label="Pasar" variant="ghost" size="sm" onPress={() => dispatch({ t: 'pass' })} />
+                <Button label={`${wdef.tool ? 'Usar' : '¡Lanzar!'} ${wdef.emoji}`} size="md" onPress={fire} disabled={!canThrow || !usable(weapon)} />
+              </>
+            )}
           </View>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>
-            <View style={{ width: `${state.stamina}%`, height: '100%', backgroundColor: palette.mint }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text variant="tiny" muted>
+              🦶 Pasos
+            </Text>
+            <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.border, overflow: 'hidden' }}>
+              <View style={{ width: `${Math.round((state.stamina / (retreat ? RETREAT_STAMINA : STAMINA)) * 100)}%`, height: '100%', backgroundColor: retreat ? palette.sunshine : palette.mint }} />
+            </View>
           </View>
         </View>
       )}
@@ -846,7 +866,10 @@ export const def: GameDef = {
     default: 'sorpresa',
   },
   rules: [
-    'Cada equipo tiene bichitos. Por turnos, mueve a tu bicho y lanza algo divertido.',
+    'Cada equipo tiene bichitos. Por turnos, mueve a tu bicho (los pasos son limitados 🦶) y lanza algo divertido.',
+    'Salta ⤴ o haz un salto mortal 🤸 para subirte a techos, muros y puentes. ¡Escóndete detrás de las casas!',
+    'Después de lanzar tienes unos segunditos para escapar 🏃.',
+    'Los tambores rojos explotan si les pegas 💥. El tablón 🪵 y el pico ⛏️ sirven para armar escondites.',
     'Arrastra el dedo en el mapa para apuntar: más lejos = más fuerza. Luego toca "¡Lanzar!".',
     'Ojo con el viento 💨: mueve los globos y las cosas livianas.',
     'Los cráteres cambian el mapa. ¡Si un bicho cae al agua, se va a nadar!',

@@ -20,6 +20,7 @@ import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import type { Difficulty, Fx, GameProps, GameResult, GameSetup, PlayerProfile } from '../types';
+import { pickBotWinner, QuickFinish } from '../ui/QuickFinish';
 
 export interface TurnOptions {
   difficulty: Difficulty;
@@ -59,6 +60,8 @@ export interface TurnBasedGame<S, A> {
   viewFor?(state: S, player: number): S;
   /** CPU "thinking" delay in ms (default 650). */
   cpuDelayMs?: number;
+  /** True when `player` was knocked out but the others keep playing (offers "Terminar ya" vs bots). */
+  isOut?(state: S, player: number): boolean;
 }
 
 export interface TurnBoardProps<S, A> {
@@ -161,12 +164,27 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
+  // Every human is out but bots keep playing: offer to end now with a random bot winner.
+  const humanIdx = setup.players.map((p, i) => (p.cpu ? -1 : i)).filter((i) => i >= 0);
+  const isOut = game.isOut;
+  const humansOut = !!isOut && !outcome && humanIdx.length > 0 && setup.players.some((p) => p.cpu) && humanIdx.every((i) => isOut(state, i));
+  const finishNow = () => {
+    if (finished.current || !isOut) return;
+    finished.current = true;
+    const n = setup.players.length;
+    const stillIn = Array.from({ length: n }, (_, i) => i).filter((i) => setup.players[i].cpu && !isOut(state, i));
+    const order = [...stillIn, ...Array.from({ length: n }, (_, i) => i).filter((i) => !stillIn.includes(i))];
+    const { winner, ranking } = pickBotWinner(order, stillIn);
+    if (savable) onSave(null);
+    onFinish(resultFrom({ winners: [winner], ranking, summary: `${setup.players[winner].emoji} ${setup.players[winner].name} ganó por sorteo 🎲` }, setup));
+  };
+
   if (needsPass) {
     return <PassDevice player={setup.players[current]} onReady={() => setHolder(current)} />;
   }
 
   const viewer = game.hiddenInfo ? (curIsHuman ? current : holder) : undefined;
-  return (
+  const board = (
     <Board
       state={state}
       dispatch={dispatch}
@@ -178,6 +196,13 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
       reducedMotion={reducedMotion}
       paused={paused}
     />
+  );
+  if (!humansOut) return board;
+  return (
+    <View style={{ flex: 1 }}>
+      {board}
+      <QuickFinish onFinish={finishNow} reducedMotion={reducedMotion} />
+    </View>
   );
 }
 

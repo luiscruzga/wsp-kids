@@ -23,6 +23,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { juice } from '../fx/juice';
 import { cpuPlayer } from '../players';
+import { pickBotWinner, QuickFinish } from '../ui/QuickFinish';
 import type { Difficulty, Fx, GameProps, GameResult, PlayerProfile } from '../types';
 
 export const WORLD = 100;
@@ -91,6 +92,8 @@ export interface RealtimeGame<S> {
   isOver(state: S): boolean;
   /** Player indices from 1st place. */
   ranking(state: S): number[];
+  /** True when `player` is knocked out of the round (offers "Terminar ya" when only bots are left). */
+  isOut?(state: S, player: number): boolean;
   hud(state: S): ArenaHud;
   /** Returns and clears the events produced since the last call (for haptics/sound). */
   drainEvents(state: S): ArenaEvent[];
@@ -584,6 +587,17 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const scale = side / WORLD;
   const shake = useAnimatedStyle(() => ({ transform: [{ translateX: (frame.value[0] ?? 0) * scale }, { translateY: (frame.value[1] ?? 0) * scale }] }));
 
+  // The kid is out and only bots are left: offer to end the whole match with a random bot winner.
+  const isOut = game.isOut;
+  const humansOut = !!isOut && !teams && phase === 'play' && humanSlots.length > 0 && players.some((p) => p.cpu) && humanSlots.every((i) => isOut(stateRef.current, i));
+  const finishNow = () => {
+    if (!isOut) return;
+    const s = stateRef.current;
+    const stillIn = players.map((_, i) => i).filter((i) => players[i].cpu && !isOut(s, i));
+    const { winner, ranking } = pickBotWinner(game.ranking(s), stillIn);
+    onFinish({ ranking, won: false, score: humanSlots.length === 1 ? tally[humanSlots[0]] : undefined, summary: `${players[winner].emoji} ${players[winner].name} ganó por sorteo 🎲` });
+  };
+
   const Scene = game.Scene;
   const cluster = (k: number, mirror = false) => {
     const i = humanSlots[k];
@@ -689,6 +703,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
           </View>
         </View>
       )}
+      {humansOut && <QuickFinish onFinish={finishNow} reducedMotion={reducedMotion} />}
     </View>
   );
 }

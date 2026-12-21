@@ -36,6 +36,7 @@ export const game: RealtimeGame<sim.EmpState> = {
   bot: sim.bot,
   isOver: sim.isOver,
   ranking: sim.ranking,
+  isOut: (s, i) => !s.alive[i],
   hud: sim.hud,
   drainEvents: sim.drainEvents,
   pack: sim.pack,

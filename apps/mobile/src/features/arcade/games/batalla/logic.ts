@@ -28,7 +28,11 @@ const DT = 1 / 60;
 export const FPS = 20;
 const SAMPLE = 60 / FPS;
 const MAX_STEPS = 60 * 14;
-const STAMINA = 100;
+export const STAMINA = 60;
+/** Steps left to run away after throwing (like a short retreat). */
+export const RETREAT_STAMINA = 24;
+export const RETREAT_MS = 4000;
+const JUMP_COST = 8;
 const STEP = 4;
 const CLIMB = 9;
 const WATER0 = 528;
@@ -50,23 +54,27 @@ export interface MapTheme {
   props: string[];
   gravity: number;
   wind: number;
+  /** Which buildings and obstacles show up (repeat a kind to make it more common). */
+  objs: ObjKind[];
+  /** Colors for the obstacles. */
+  deco: { wall: string; roof: string; leaf: string; trunk: string; rock: string };
 }
 
 export const MAPS: Record<MapId, MapTheme> = {
-  isla: { id: 'isla', name: 'Isla Tropical', emoji: '🏝️', sky: ['#8FD3FF', '#FFF2C9'], ground: '#E0A96D', grass: '#2EC4A6', water: '#4DA8FF', props: ['🌴', '🌺', '🥥', '🦀'], gravity: 300, wind: 70 },
-  montanas: { id: 'montanas', name: 'Montañas Nevadas', emoji: '🏔️', sky: ['#B9D9FF', '#F4F8FF'], ground: '#9AA5B8', grass: '#FFFFFF', water: '#6FB7E8', props: ['🌲', '⛄', '❄️', '🐧'], gravity: 300, wind: 90 },
-  dulces: { id: 'dulces', name: 'Mundo de Dulces', emoji: '🍭', sky: ['#FFC6E0', '#FFF0F6'], ground: '#C98B5B', grass: '#FF7AA8', water: '#B98BFF', props: ['🍭', '🍬', '🧁', '🍩'], gravity: 290, wind: 60 },
-  luna: { id: 'luna', name: 'La Luna', emoji: '🌙', sky: ['#1E1B2E', '#3A3360'], ground: '#B7B4C8', grass: '#DCDAE8', water: '#2A2545', props: ['🚀', '👽', '🛰️', '⭐'], gravity: 140, wind: 0 },
-  bosque: { id: 'bosque', name: 'Bosque Encantado', emoji: '🍄', sky: ['#9BE7C4', '#EFFFF6'], ground: '#8A6A4F', grass: '#3FB26B', water: '#3D9BD6', props: ['🍄', '🌳', '🦉', '🌼'], gravity: 300, wind: 50 },
-  volcan: { id: 'volcan', name: 'Volcán Burbujeante', emoji: '🌋', sky: ['#FFB38A', '#FFE7C2'], ground: '#6E4E46', grass: '#4A3B3A', water: '#FF6B3D', props: ['🌋', '🪨', '🦎', '🔥'], gravity: 310, wind: 80 },
-  desierto: { id: 'desierto', name: 'Desierto Ventoso', emoji: '🌵', sky: ['#FFD98A', '#FFF5DC'], ground: '#E8B964', grass: '#D99A3B', water: '#4DA8FF', props: ['🌵', '🐫', '🦂', '☀️'], gravity: 300, wind: 130 },
-  archipielago: { id: 'archipielago', name: 'Archipiélago', emoji: '🐚', sky: ['#7CC8FF', '#E6F6FF'], ground: '#D9B382', grass: '#7AD36B', water: '#2F8FE0', props: ['🐚', '🌴', '🐢', '⛵'], gravity: 300, wind: 80 },
+  isla: { id: 'isla', name: 'Isla Tropical', emoji: '🏝️', sky: ['#8FD3FF', '#FFF2C9'], ground: '#E0A96D', grass: '#2EC4A6', water: '#4DA8FF', props: ['🌴', '🌺', '🥥', '🦀'], gravity: 300, wind: 70, objs: ['casa', 'arbol', 'arbol', 'tambor', 'tambor', 'roca', 'muro', 'puente'], deco: { wall: '#FFE2B0', roof: '#C9773B', leaf: '#3FB26B', trunk: '#8A5A3B', rock: '#A69B8F' } },
+  montanas: { id: 'montanas', name: 'Montañas Nevadas', emoji: '🏔️', sky: ['#B9D9FF', '#F4F8FF'], ground: '#9AA5B8', grass: '#FFFFFF', water: '#6FB7E8', props: ['🌲', '⛄', '❄️', '🐧'], gravity: 300, wind: 90, objs: ['casa', 'casa', 'arbol', 'arbol', 'tambor', 'roca', 'roca', 'muro', 'puente'], deco: { wall: '#F4F8FF', roof: '#4DA8FF', leaf: '#2E8B57', trunk: '#6E4E3A', rock: '#7D8799' } },
+  dulces: { id: 'dulces', name: 'Mundo de Dulces', emoji: '🍭', sky: ['#FFC6E0', '#FFF0F6'], ground: '#C98B5B', grass: '#FF7AA8', water: '#B98BFF', props: ['🍭', '🍬', '🧁', '🍩'], gravity: 290, wind: 60, objs: ['casa', 'casa', 'arbol', 'tambor', 'tambor', 'roca', 'muro', 'puente'], deco: { wall: '#FFF0F6', roof: '#FF7AA8', leaf: '#FFC83D', trunk: '#C98B5B', rock: '#B98BFF' } },
+  luna: { id: 'luna', name: 'La Luna', emoji: '🌙', sky: ['#1E1B2E', '#3A3360'], ground: '#B7B4C8', grass: '#DCDAE8', water: '#2A2545', props: ['🚀', '👽', '🛰️', '⭐'], gravity: 140, wind: 0, objs: ['casa', 'tambor', 'tambor', 'roca', 'roca', 'muro', 'puente'], deco: { wall: '#DCDAE8', roof: '#7C5CFF', leaf: '#A6E22E', trunk: '#8C88A3', rock: '#8C88A3' } },
+  bosque: { id: 'bosque', name: 'Bosque Encantado', emoji: '🍄', sky: ['#9BE7C4', '#EFFFF6'], ground: '#8A6A4F', grass: '#3FB26B', water: '#3D9BD6', props: ['🍄', '🌳', '🦉', '🌼'], gravity: 300, wind: 50, objs: ['casa', 'arbol', 'arbol', 'arbol', 'tambor', 'roca', 'muro', 'puente'], deco: { wall: '#FFF7EC', roof: '#F2384B', leaf: '#2E9E55', trunk: '#6B4A33', rock: '#8E8A80' } },
+  volcan: { id: 'volcan', name: 'Volcán Burbujeante', emoji: '🌋', sky: ['#FFB38A', '#FFE7C2'], ground: '#6E4E46', grass: '#4A3B3A', water: '#FF6B3D', props: ['🌋', '🪨', '🦎', '🔥'], gravity: 310, wind: 80, objs: ['casa', 'tambor', 'tambor', 'tambor', 'roca', 'roca', 'muro', 'puente'], deco: { wall: '#D8C3B6', roof: '#4A3B3A', leaf: '#6E8B3D', trunk: '#4A3B3A', rock: '#5B4A47' } },
+  desierto: { id: 'desierto', name: 'Desierto Ventoso', emoji: '🌵', sky: ['#FFD98A', '#FFF5DC'], ground: '#E8B964', grass: '#D99A3B', water: '#4DA8FF', props: ['🌵', '🐫', '🦂', '☀️'], gravity: 300, wind: 130, objs: ['casa', 'casa', 'arbol', 'tambor', 'tambor', 'roca', 'muro', 'muro'], deco: { wall: '#F6DDA8', roof: '#D97B3B', leaf: '#5DAE5B', trunk: '#8A6A4F', rock: '#C9A36B' } },
+  archipielago: { id: 'archipielago', name: 'Archipiélago', emoji: '🐚', sky: ['#7CC8FF', '#E6F6FF'], ground: '#D9B382', grass: '#7AD36B', water: '#2F8FE0', props: ['🐚', '🌴', '🐢', '⛵'], gravity: 300, wind: 80, objs: ['casa', 'arbol', 'arbol', 'tambor', 'roca', 'muro', 'puente', 'puente'], deco: { wall: '#FFFFFF', roof: '#2F8FE0', leaf: '#3FB26B', trunk: '#8A5A3B', rock: '#A69B8F' } },
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 
 // ───────────────────────── gadgets ─────────────────────────
 
-export type WeaponId = 'globo' | 'sandia' | 'pastel' | 'pelota' | 'cohete' | 'calcetines' | 'martillo' | 'puerta';
+export type WeaponId = 'globo' | 'sandia' | 'pastel' | 'pelota' | 'cohete' | 'calcetines' | 'martillo' | 'puerta' | 'tablon' | 'pico';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -77,6 +85,8 @@ export interface WeaponDef {
   ammo: number;
   /** How the shot is aimed: angle + power, a point on the map, or close range. */
   aim: 'throw' | 'target' | 'melee';
+  /** Tools (plank, pick) don't hurt anyone and don't give retreat time. */
+  tool?: boolean;
   wind: number;
   gravity: number;
   blast: number;
@@ -95,13 +105,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   cohete: { id: 'cohete', name: 'Cohete de confeti', emoji: '🚀', hint: 'Vuela casi derechito y rápido.', ammo: 2, aim: 'throw', wind: 0.2, gravity: 0.3, blast: 32, damage: 32, knock: 1.2, speed: 1.25 },
   calcetines: { id: 'calcetines', name: 'Lluvia de calcetines', emoji: '🧦', hint: 'Toca el mapa: caen 5 calcetines olorosos.', ammo: 1, aim: 'target', wind: 0.5, gravity: 1, blast: 20, damage: 16, knock: 0.8 },
   martillo: { id: 'martillo', name: 'Martillo de goma', emoji: '🔨', hint: 'De cerquita: ¡manda a volar al de al lado!', ammo: 2, aim: 'melee', wind: 0, gravity: 1, blast: 0, damage: 22, knock: 2.2 },
-  puerta: { id: 'puerta', name: 'Puerta mágica', emoji: '🌀', hint: 'Toca el mapa para aparecer allá.', ammo: 1, aim: 'target', wind: 0, gravity: 1, blast: 0, damage: 0, knock: 0 },
+  puerta: { id: 'puerta', name: 'Puerta mágica', emoji: '🌀', hint: 'Toca el mapa para aparecer allá.', ammo: 1, aim: 'target', wind: 0, gravity: 1, blast: 0, damage: 0, knock: 0, tool: true },
+  tablon: { id: 'tablon', name: 'Tablón', emoji: '🪵', hint: 'Toca el mapa: pone una tabla para subirte o taparte.', ammo: 2, aim: 'target', wind: 0, gravity: 1, blast: 0, damage: 0, knock: 0, tool: true },
+  pico: { id: 'pico', name: 'Pico cavador', emoji: '⛏️', hint: 'Cava un hoyo al lado para esconderte.', ammo: 2, aim: 'melee', wind: 0, gravity: 1, blast: 22, damage: 0, knock: 0, tool: true },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
 // ───────────────────────── funny lines ─────────────────────────
 
-export type LineKind = 'turn' | 'fire' | 'hit' | 'self' | 'miss' | 'fly' | 'swim' | 'nap' | 'win' | 'crate';
+export type LineKind = 'turn' | 'fire' | 'hit' | 'self' | 'miss' | 'fly' | 'swim' | 'nap' | 'win' | 'crate' | 'run' | 'hide' | 'boom';
 
 export const LINES: Record<LineKind, string[]> = {
   turn: [
@@ -122,9 +134,14 @@ export const LINES: Record<LineKind, string[]> = {
   nap: ['¡Me voy a dormir una siesta!', '¡Hasta la vista, bichito!', '¡Volveré… mañana!', '¡Zzzz… cinco minutitos más!'],
   win: ['¡Ganamos, ganamos!', '¡Somos los mejores bichos!', '¡Bailecito de la victoria!', '¡Gracias, gracias, no aplaudan tanto!'],
   crate: ['¡Regalito!', '¡Ñami, ñami!', '¡Qué suerte la mía!'],
+  run: ['¡Patitas, pa’ qué las quiero!', '¡Me voy, me voy!', '¡Corre, corre!', '¡Ni me vieron!'],
+  hide: ['¡Aquí no me encuentran!', '¡Shhh, estoy escondido!', '¡Mi casita, mi refugio!'],
+  boom: ['¡Ese tambor no era de juguete!', '¡Kabuuum!', '¡Uy, qué ruido!'],
 };
 
 const BICHO_NAMES = ['Pepa', 'Lolo', 'Chispa', 'Tito', 'Muni', 'Coco', 'Fifí', 'Bombón', 'Rulo', 'Tuti', 'Pipo', 'Nacho', 'Kiwi', 'Mota', 'Luli', 'Tobi', 'Cuchi', 'Pancho', 'Nena', 'Pulga'];
+
+export type BoomKind = WeaponId | 'tambor';
 
 // ───────────────────────── state ─────────────────────────
 
@@ -148,13 +165,36 @@ export interface Crate {
   w?: WeaponId;
 }
 
+/** Buildings and obstacles: solid boxes that block shots and critters (x = center, y = top). */
+export type ObjKind = 'casa' | 'arbol' | 'tambor' | 'roca' | 'muro' | 'puente' | 'tablon';
+export interface Obj {
+  id: number;
+  k: ObjKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+}
+export const OBJ_DEF: Record<ObjKind, { w: number; h: number; hp: number; name: string; floats?: boolean; explodes?: { r: number; dmg: number } }> = {
+  casa: { w: 48, h: 40, hp: 80, name: 'casita' },
+  arbol: { w: 30, h: 60, hp: 50, name: 'árbol' },
+  tambor: { w: 18, h: 24, hp: 8, name: 'tambor', explodes: { r: 46, dmg: 30 } },
+  roca: { w: 36, h: 26, hp: 140, name: 'roca' },
+  muro: { w: 14, h: 46, hp: 90, name: 'muro' },
+  puente: { w: 96, h: 9, hp: 70, name: 'puente', floats: true },
+  tablon: { w: 72, h: 9, hp: 50, name: 'tablón', floats: true },
+};
+
 /** Animation script of one shot (world units, rounded). */
 export interface Show {
   key: number;
   /** Critter paths: frames of [x, y] at FPS from `t0` (frame index). */
   paths: { id: number; t0: number; pts: number[] }[];
   shots: { e: string; t0: number; pts: number[] }[];
-  booms: { t: number; x: number; y: number; r: number; k: WeaponId }[];
+  booms: { t: number; x: number; y: number; r: number; k: BoomKind }[];
+  /** Obstacles destroyed (frame, id). */
+  gone: { t: number; id: number }[];
   dmg: { t: number; id: number; v: number }[];
   says: { t: number; id: number; s: string }[];
   splash: { t: number; x: number }[];
@@ -168,6 +208,7 @@ export interface BatallaState {
   top: number[];
   water: number;
   props: { x: number; e: string }[];
+  objs: Obj[];
   bichos: Bicho[];
   crates: Crate[];
   ammo: Record<WeaponId, number>[];
@@ -179,7 +220,10 @@ export interface BatallaState {
   wind: number;
   round: number;
   turns: number;
-  phase: 'aim' | 'show' | 'over';
+  /** 'retreat': a few steps to run away after throwing. */
+  phase: 'aim' | 'show' | 'retreat' | 'over';
+  /** 0 = nothing thrown yet this turn, 1 = thrown (retreat pending), 2 = retreat used. */
+  fired: 0 | 1 | 2;
   show: Show | null;
   /** Line said at the start of the turn (shown as a bubble). */
   say: { id: number; s: string; key: number } | null;
@@ -193,7 +237,7 @@ export interface BatallaState {
 
 export type BatallaAction =
   | { t: 'walk'; dir: 1 | -1; n?: number }
-  | { t: 'jump' }
+  | { t: 'jump'; back?: boolean }
   | { t: 'face'; dir: 1 | -1 }
   | { t: 'fire'; w: WeaponId; a: number; p: number; tx?: number; ty?: number }
   | { t: 'pass' }
@@ -269,6 +313,60 @@ export function carve(top: number[], cx: number, cy: number, r: number) {
 export const colOf = (x: number) => Math.max(0, Math.min(COLS - 1, Math.floor(x / CW)));
 export const groundAt = (top: number[], x: number) => (x < 0 || x >= W ? H + 100 : top[colOf(x)]);
 
+/** Obstacle containing the point (with a little padding), if any. */
+export function objAt(objs: Obj[], x: number, y: number, pad = 0): Obj | undefined {
+  for (const o of objs) if (Math.abs(x - o.x) <= o.w / 2 + pad && y >= o.y - pad && y <= o.y + o.h + pad) return o;
+  return undefined;
+}
+
+/** First solid surface (terrain or the top of an obstacle) at or below `fromY`. */
+export function floorAt(top: number[], objs: Obj[], x: number, fromY: number): number {
+  let f = groundAt(top, x);
+  for (const o of objs) if (Math.abs(x - o.x) <= o.w / 2 && o.y >= fromY - 1 && o.y < f) f = o.y;
+  return f;
+}
+
+/** Puts an obstacle on the ground (its base is buried a little so it never floats). */
+function seat(top: number[], o: Obj): Obj {
+  if (OBJ_DEF[o.k].floats) return o;
+  let low = 0;
+  for (let x = o.x - o.w / 2; x <= o.x + o.w / 2; x += CW) low = Math.max(low, groundAt(top, x));
+  return { ...o, y: Math.round(low + 4 - o.h) };
+}
+
+function placeObjects(map: MapId, top: number[], r: Rng): Obj[] {
+  const kinds = MAPS[map].objs;
+  const objs: Obj[] = [];
+  const n = 8 + r.int(4);
+  const free = (x: number, w: number) => objs.every((o) => Math.abs(o.x - x) > (o.w + w) / 2 + 22);
+  for (let tries = 0; objs.length < n && tries < 160; tries++) {
+    const k = tries < 6 && !objs.some((o) => o.k === 'tambor') ? 'tambor' : r.pick(kinds);
+    const d = OBJ_DEF[k];
+    const c = 10 + r.int(COLS - 20);
+    const x = Math.round((c + 0.5) * CW);
+    if (!free(x, d.w)) continue;
+    if (d.floats) {
+      // bridges go over a dip, at the height of its rims
+      const l = groundAt(top, x - d.w / 2);
+      const rr = groundAt(top, x + d.w / 2);
+      const y = Math.min(l, rr) - 3;
+      if (groundAt(top, x) - y < 34 || Math.abs(l - rr) > 26 || y > WATER0 - 40) continue;
+      objs.push({ id: objs.length, k, x, y, w: d.w, h: d.h, hp: d.hp });
+      continue;
+    }
+    const l = groundAt(top, x - d.w / 2);
+    const rr = groundAt(top, x + d.w / 2);
+    if (Math.abs(l - rr) > 22 || Math.max(l, rr) > WATER0 - 34) continue;
+    objs.push(seat(top, { id: objs.length, k, x, y: 0, w: d.w, h: d.h, hp: d.hp }));
+    // barrels like company
+    if (k === 'tambor' && r.next() < 0.6) {
+      const x2 = x + (r.next() < 0.5 ? -1 : 1) * (d.w + 2);
+      if (free(x2, d.w) && Math.abs(groundAt(top, x2) - l) < 12) objs.push(seat(top, { id: objs.length, k, x: x2, y: 0, w: d.w, h: d.h, hp: d.hp }));
+    }
+  }
+  return objs;
+}
+
 // ───────────────────────── setup ─────────────────────────
 
 const TEAM_HAT: ('hat' | 'bow' | 'crown' | 'glasses')[] = ['hat', 'bow', 'crown', 'glasses'];
@@ -287,14 +385,16 @@ export function initialState(players: PlayerProfile[], seed: number, opts: TurnO
   const r = new Rng(seed || 1);
   const map: MapId = opts.variant && opts.variant in MAPS ? (opts.variant as MapId) : r.pick(MAP_IDS);
   const top = genTerrain(map, r);
+  const objs = placeObjects(map, top, r);
   const teams = Math.max(2, Math.min(4, players.length));
   const per = teams === 2 ? 3 : 2;
   const names = r.shuffle(BICHO_NAMES);
   // Spawn spots on dry land, spread out, teams interleaved.
   const dry = Array.from({ length: COLS }, (_, i) => i).filter((i) => top[i] < WATER0 - 30 && i > 6 && i < COLS - 7);
+  const clear = dry.filter((i) => !objs.some((o) => !OBJ_DEF[o.k].floats && Math.abs((i + 0.5) * CW - o.x) < o.w / 2 + 12));
   const total = teams * per;
   const slots: number[] = [];
-  const order = r.shuffle(dry);
+  const order = r.shuffle(clear.length >= 8 ? clear : dry);
   for (const c of order) {
     if (slots.length >= total) break;
     if (slots.every((s) => Math.abs(s - c) > 9)) slots.push(c);
@@ -308,7 +408,7 @@ export function initialState(players: PlayerProfile[], seed: number, opts: TurnO
   });
   const propsList = MAPS[map].props;
   const props: { x: number; e: string }[] = [];
-  for (let k = 0; k < 9; k++) {
+  for (let k = 0; k < 6; k++) {
     const c = dry[r.int(Math.max(1, dry.length))] ?? 10;
     props.push({ x: Math.round((c + 0.5) * CW), e: propsList[k % propsList.length] });
   }
@@ -322,6 +422,7 @@ export function initialState(players: PlayerProfile[], seed: number, opts: TurnO
     top,
     water: WATER0,
     props,
+    objs,
     bichos,
     crates: [],
     ammo: Array.from({ length: teams }, startAmmo),
@@ -333,6 +434,7 @@ export function initialState(players: PlayerProfile[], seed: number, opts: TurnO
     round: 1,
     turns: 0,
     phase: 'aim',
+    fired: 0,
     show: null,
     say: null,
     winner: null,
@@ -401,8 +503,10 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
   const top = s0.top.slice();
   const bichos = s0.bichos.map((b) => ({ ...b }));
   let crates = s0.crates.map((c) => ({ ...c }));
+  let objs = s0.objs.map((o) => ({ ...o }));
+  const pending: { at: number; x: number; y: number; r: number; dmg: number }[] = [];
   const me = bichos[s0.active];
-  const show: Show = { key: s0.key + 1, paths: [], shots: [], booms: [], dmg: [], says: [], splash: [], len: 0 };
+  const show: Show = { key: s0.key + 1, paths: [], shots: [], booms: [], dmg: [], says: [], splash: [], gone: [], len: 0 };
   const dealt: Record<number, number> = {};
   const say = (t: number, id: number, kind: LineKind) => {
     if (show.says.some((x) => x.id === id && Math.abs(x.t - t) < FPS * 1.2)) return;
@@ -447,10 +551,26 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
     say(frame() + 2, b.id, b.id === me.id ? 'self' : 'hit');
   };
 
-  const boom = (x: number, y: number, rad: number, dmg: number, knock: number, k: WeaponId) => {
+  const boom = (x: number, y: number, rad: number, dmg: number, knock: number, k: BoomKind) => {
     show.booms.push({ t: frame(), x: rnd(x), y: rnd(y), r: rad, k });
     carve(top, x, y, rad);
     crates = crates.filter((c) => Math.hypot(c.x - x, c.y - 8 - y) > rad + 8);
+    // buildings and barrels take damage too; barrels go KABOOM a moment later
+    if (dmg > 0) {
+      for (const o of objs) {
+        const cx = Math.max(o.x - o.w / 2, Math.min(o.x + o.w / 2, x));
+        const cy = Math.max(o.y, Math.min(o.y + o.h, y));
+        const d = Math.hypot(cx - x, cy - y);
+        if (d >= rad + 2) continue;
+        o.hp -= Math.max(1, Math.round(dmg * (0.5 + 0.5 * (1 - d / (rad + 2)))));
+        if (o.hp <= 0) {
+          show.gone.push({ t: frame(), id: o.id });
+          const ex = OBJ_DEF[o.k].explodes;
+          if (ex) pending.push({ at: step + 8, x: o.x, y: o.y + o.h / 2, r: ex.r, dmg: ex.dmg });
+        }
+      }
+      objs = objs.filter((o) => o.hp > 0);
+    }
     for (const b of bichos) {
       if (b.st !== 'ok') continue;
       const fb = flying.get(b.id);
@@ -475,7 +595,8 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
 
   // ── fire ──
   me.face = act.t === 'fire' && w.aim === 'throw' ? (Math.cos((act.a * Math.PI) / 180) >= 0 ? 1 : -1) : act.tx !== undefined ? (act.tx >= me.x ? 1 : -1) : me.face;
-  show.says.push({ t: 0, id: me.id, s: r.pick(LINES.fire) });
+  if (!w.tool) show.says.push({ t: 0, id: me.id, s: r.pick(LINES.fire) });
+  else if (act.w === 'pico') show.says.push({ t: 0, id: me.id, s: r.pick(LINES.hide) });
   if (w.aim === 'throw') {
     const v = launch(act.a, act.p, w);
     const o = muzzle(me, act.a);
@@ -496,6 +617,19 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
         pushBicho(b, me.face * 330 * (w.knock / 2.2), -300);
       }
     }
+  } else if (act.w === 'pico') {
+    step = 2 * SAMPLE;
+    boom(me.x + me.face * 12, me.y + 6, w.blast, 0, 0, 'pico');
+  } else if (act.w === 'tablon') {
+    const d = OBJ_DEF.tablon;
+    const tx = Math.max(d.w / 2, Math.min(W - d.w / 2, act.tx ?? me.x));
+    let ty = Math.max(60, Math.min(act.ty ?? 0, groundAt(top, tx) - 12));
+    // never on top of a critter's head
+    for (const b of bichos) if (b.st === 'ok' && Math.abs(b.x - tx) < d.w / 2 + BR && ty > b.y - BR * 2 - d.h - 2 && ty < b.y + 4) ty = b.y - BR * 2 - d.h - 2;
+    const id = objs.reduce((m, o) => Math.max(m, o.id), -1) + 1;
+    objs.push({ id, k: 'tablon', x: Math.round(tx), y: Math.round(ty), w: d.w, h: d.h, hp: d.hp });
+    show.booms.push({ t: 1, x: rnd(tx), y: rnd(ty), r: 10, k: 'tablon' });
+    step = 4 * SAMPLE;
   } else if (act.w === 'puerta') {
     const tx = Math.max(12, Math.min(W - 12, act.tx ?? me.x));
     const ty = Math.min(act.ty ?? 0, groundAt(top, tx));
@@ -510,18 +644,31 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
 
   // ── run ──
   const g = theme.gravity;
+  let saidBoom = false;
   while (step < MAX_STEPS) {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const pe = pending[i];
+      if (pe.at > step) continue;
+      pending.splice(i, 1);
+      boom(pe.x, pe.y, pe.r, pe.dmg, 1.3, 'tambor');
+      if (!saidBoom) {
+        saidBoom = true;
+        say(frame() + 1, me.id, 'boom');
+      }
+    }
     const live = bodies.filter((b) => !b.done);
-    // critters standing where the ground was dug start falling
+    // critters standing where the ground was dug (or a building was) start falling
     for (const b of bichos) {
       if (b.st !== 'ok' || (flying.get(b.id) && !flying.get(b.id)!.done)) continue;
-      if (groundAt(top, b.x) > b.y + 1) pushBicho(b, 0, 0);
+      if (floorAt(top, objs, b.x, b.y - 1) > b.y + 1) pushBicho(b, 0, 0);
     }
-    if (!live.length && !bodies.some((b) => !b.done)) break;
+    if (!live.length && !pending.length) break;
     for (const b of bodies) {
       if (b.done) continue;
       if (b.kind === 'shot') {
         const wd = WEAPONS[b.w ?? act.w];
+        const px = b.x;
+        const py = b.y;
         b.vy += g * wd.gravity * DT;
         b.vx += s0.wind * wd.wind * DT;
         b.x += b.vx * DT;
@@ -541,14 +688,25 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
             b.vx *= 0.75;
             if (Math.abs(b.vy) < 25) b.vy = 0;
           }
+          const ob = objAt(objs, b.x, b.y, 2);
+          if (ob) {
+            if (py < ob.y - 1) {
+              b.y = ob.y - 3;
+              b.vy = -Math.abs(b.vy) * 0.55;
+              if (Math.abs(b.vy) < 25) b.vy = 0;
+            } else {
+              b.x = px;
+              b.vx = -b.vx * 0.6;
+            }
+          }
           if (b.fuse <= 0) {
             finishBody(b);
             boom(b.x, b.y, wd.blast, wd.damage, wd.knock, b.w ?? act.w);
           }
           continue;
         }
-        // contact: ground or a critter
-        let hit = b.y >= groundAt(top, b.x) && b.y > 0;
+        // contact: ground, a building or a critter (thin planks: also check halfway)
+        let hit = (b.y >= groundAt(top, b.x) && b.y > 0) || !!objAt(objs, b.x, b.y, 2) || !!objAt(objs, (b.x + px) / 2, (b.y + py) / 2, 2);
         if (!hit) {
           for (const c of bichos) {
             if (c.st !== 'ok') continue;
@@ -573,10 +731,17 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
         }
       } else {
         const crit = bichos.find((c) => c.id === b.id)!;
+        const px = b.x;
+        const py = b.y;
         b.vy += g * DT;
         b.vx *= 0.995;
         b.x += b.vx * DT;
         b.y += b.vy * DT;
+        const wall = objAt(objs, b.x, b.y - BR, 0);
+        if (wall && py > wall.y + 2) {
+          b.x = px;
+          b.vx = -b.vx * 0.3;
+        }
         if (b.x < 4) {
           b.x = 4;
           b.vx = Math.abs(b.vx) * 0.3;
@@ -595,7 +760,7 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
           finishBody(b);
           continue;
         }
-        const gy = groundAt(top, b.x);
+        const gy = floorAt(top, objs, b.x, py);
         if (b.y >= gy && b.vy >= 0) {
           // land (slide down small steps)
           const fall = b.vy;
@@ -619,8 +784,31 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
     }
     finishBody(b);
   }
+  // buildings whose ground was blown away drop down (or sink)
+  objs = objs
+    .map((o) => {
+      if (OBJ_DEF[o.k].floats) return o;
+      const seated = seat(top, o);
+      return seated.y > o.y + 4 ? seated : o;
+    })
+    .filter((o) => {
+      const sunk = o.y + o.h - 6 > s0.water;
+      if (sunk) show.gone.push({ t: frame(), id: o.id });
+      return !sunk;
+    });
+  for (const b of bichos) {
+    if (b.st !== 'ok') continue;
+    const f = floorAt(top, objs, b.x, b.y - 1);
+    if (f > b.y + 1) {
+      b.y = Math.min(f, s0.water);
+      if (f >= s0.water) {
+        b.st = 'swim';
+        say(frame(), b.id, 'swim');
+      }
+    }
+  }
   // crates settle on the new ground (or sink)
-  crates = crates.map((c) => ({ ...c, y: groundAt(top, c.x) })).filter((c) => c.y < s0.water);
+  crates = crates.map((c) => ({ ...c, y: floorAt(top, objs, c.x, c.y - 4) })).filter((c) => c.y < s0.water);
   // crates picked up by whoever ends next to them
   const ammo = s0.ammo.map((a) => ({ ...a }));
   for (const b of bichos) {
@@ -641,7 +829,7 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
     }
   }
   const hitSomeone = Object.keys(dealt).some((id) => Number(id) !== me.id);
-  if (!hitSomeone && !dealt[me.id] && act.w !== 'puerta') say(frame() + 2, me.id, 'miss');
+  if (!hitSomeone && !dealt[me.id] && !w.tool && !show.gone.length) say(frame() + 2, me.id, 'miss');
   // round positions
   for (const b of bichos) {
     b.x = Math.round(b.x * 10) / 10;
@@ -652,7 +840,7 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
   show.len = Math.max(frame(), lastSay + FPS) + Math.round(FPS * 0.9);
   show.says.sort((a, b) => a.t - b.t);
   return {
-    state: { ...s0, seed: r.seed, top, bichos, crates, ammo, phase: 'show', show, say: null, key: s0.key + 1, log: null },
+    state: { ...s0, seed: r.seed, top, objs, bichos, crates, ammo, phase: 'show', fired: w.tool ? 2 : 1, show, say: null, key: s0.key + 1, log: null },
     dealt,
   };
 }
@@ -711,7 +899,7 @@ function advance(s: BatallaState): BatallaState {
   let crates = s.crates;
   if (crates.length < 3 && r.next() < 0.4) {
     const c = 8 + r.int(COLS - 16);
-    const gy = s.top[c];
+    const gy = floorAt(s.top, s.objs, (c + 0.5) * CW, -50);
     if (gy < water - 10) {
       const kind = r.next() < 0.4 ? 'vida' : 'arma';
       const pool: WeaponId[] = ['sandia', 'pastel', 'pelota', 'cohete', 'calcetines', 'martillo', 'puerta'];
@@ -733,6 +921,7 @@ function advance(s: BatallaState): BatallaState {
     turns,
     round,
     phase: 'aim',
+    fired: 0,
     show: null,
     key: s.key + 1,
     log,
@@ -748,8 +937,10 @@ function walk(s: BatallaState, dir: 1 | -1, n: number): BatallaState {
   for (let k = 0; k < n && stamina > 0; k++) {
     const nx = x + dir * STEP;
     if (nx < 6 || nx > W - 6) break;
-    const gy = groundAt(s.top, nx);
-    if (gy < y - CLIMB) break;
+    if (groundAt(s.top, nx) < y - CLIMB) break;
+    // a building in the way (too tall to step on): jump over it!
+    if (s.objs.some((o) => Math.abs(nx - o.x) <= o.w / 2 + 2 && o.y < y - CLIMB && o.y + o.h > y - BR * 2)) break;
+    const gy = floorAt(s.top, s.objs, nx, y - CLIMB);
     x = nx;
     y = gy;
     stamina -= 1;
@@ -777,7 +968,7 @@ function walk(s: BatallaState, dir: 1 | -1, n: number): BatallaState {
   if (st === 'swim') {
     bichos = bichos.map((d, i) => (i === s.active ? { ...d, st: 'swim' as const } : d));
     const r = new Rng(seed);
-    return { ...s, seed: r.seed, bichos, crates, ammo, stamina, phase: 'show', key: s.key + 1, say: null, show: swimShow(s, b, x, r) };
+    return { ...s, seed: r.seed, bichos, crates, ammo, stamina, phase: 'show', fired: 2, key: s.key + 1, say: null, show: swimShow(s, b, x, r) };
   }
   return { ...s, bichos, crates, ammo, stamina, seed, say, key: s.key + 1 };
 }
@@ -791,21 +982,26 @@ function swimShow(s: BatallaState, b: Bicho, x: number, r: Rng): Show {
     dmg: [],
     says: [{ t: 1, id: b.id, s: r.pick(LINES.swim) }],
     splash: [{ t: 1, x: Math.round(x) }],
+    gone: [],
     len: FPS * 2,
   };
 }
 
-function jump(s: BatallaState): BatallaState {
-  if (s.stamina < 12) return s;
+function jump(s: BatallaState, back: boolean): BatallaState {
+  const cost = back ? JUMP_COST + 4 : JUMP_COST;
+  if (s.stamina < cost) return s;
   const b = s.bichos[s.active];
   const g = MAPS[s.map].gravity;
   let x = b.x;
   let y = b.y - 1;
-  let vx = b.face * 110;
-  let vy = -190;
+  // forward hop, or a high backflip (to climb onto roofs and walls)
+  let vx = back ? -b.face * 30 : b.face * 110;
+  let vy = back ? -265 : -190;
   const pts: number[] = [];
   let step = 0;
   for (; step < 240; step++) {
+    const px = x;
+    const py = y;
     vy += g * DT;
     x += vx * DT;
     y += vy * DT;
@@ -813,9 +1009,14 @@ function jump(s: BatallaState): BatallaState {
       x = Math.max(6, Math.min(W - 6, x));
       vx = 0;
     }
+    const wall = objAt(s.objs, x, y - BR, 0);
+    if ((wall && py > wall.y + 2) || groundAt(s.top, x) < y - BR * 2) {
+      x = px;
+      vx = 0;
+    }
     if (step % SAMPLE === 0) pts.push(Math.round(x), Math.round(y));
     if (y > s.water) break;
-    const gy = groundAt(s.top, x);
+    const gy = floorAt(s.top, s.objs, x, py);
     if (vy > 0 && y >= gy) {
       y = gy;
       break;
@@ -834,24 +1035,39 @@ function jump(s: BatallaState): BatallaState {
     dmg: [],
     says: swim ? [{ t: len - 2, id: b.id, s: r.pick(LINES.swim) }] : [],
     splash: swim ? [{ t: len - 2, x: Math.round(x) }] : [],
+    gone: [],
     len: swim ? len + FPS * 2 : len,
   };
-  // A hop keeps the turn (short animation that the board plays while staying in 'aim'), unless it ends in the water.
-  return { ...s, seed: r.seed, bichos, stamina: s.stamina - 12, key: s.key + 1, show, phase: swim ? 'show' : 'aim', say: swim ? null : s.say };
+  // A hop keeps the turn (short animation the board plays while staying in 'aim'/'retreat'), unless it ends in the water.
+  return { ...s, seed: r.seed, bichos, stamina: s.stamina - cost, key: s.key + 1, show, phase: swim ? 'show' : s.phase, fired: swim ? 2 : s.fired, say: swim ? null : s.say };
+}
+
+/** After a throw: a few seconds to run away (like the real thing), unless the game is decided. */
+function afterShow(s: BatallaState): BatallaState {
+  const me = s.bichos[s.active];
+  if (s.fired !== 1 || !me || !alive(me) || teamsAlive(s).length < 2) return advance(s);
+  const r = new Rng(s.seed);
+  const say = r.next() < 0.5 ? { id: me.id, s: r.pick(LINES.run), key: s.key + 1 } : s.say;
+  return { ...s, seed: r.seed, phase: 'retreat', fired: 2, stamina: RETREAT_STAMINA, show: null, key: s.key + 1, say, log: null };
 }
 
 export function reduce(s: BatallaState, a: BatallaAction, by: number): BatallaState {
   if (s.phase === 'over') return s;
   if (a.t === 'next') {
     if (by !== -1) return s;
-    if (s.phase === 'show') return advance(s);
+    if (s.phase === 'show') return afterShow(s);
+    if (s.phase === 'retreat') return advance(s);
     // idle timeout: the turn passes to the next team
     if (s.phase === 'aim') return { ...advance(s), log: '¡Se acabó el tiempo! ⏰' };
     return s;
   }
-  if (s.phase !== 'aim' || by !== s.turnTeam) return s;
+  if ((s.phase !== 'aim' && s.phase !== 'retreat') || by !== s.turnTeam) return s;
   const me = s.bichos[s.active];
   if (!me || !alive(me)) return s;
+  if (s.phase === 'retreat') {
+    if (a.t === 'pass') return advance(s);
+    if (a.t === 'fire') return s;
+  }
   switch (a.t) {
     case 'walk':
       if (a.dir !== 1 && a.dir !== -1) return s;
@@ -860,9 +1076,9 @@ export function reduce(s: BatallaState, a: BatallaAction, by: number): BatallaSt
       if ((a.dir !== 1 && a.dir !== -1) || me.face === a.dir) return s;
       return { ...s, bichos: s.bichos.map((b, i) => (i === s.active ? { ...b, face: a.dir } : b)), key: s.key + 1 };
     case 'jump':
-      return jump(s);
+      return jump(s, !!a.back);
     case 'pass':
-      return { ...s, phase: 'show', show: { key: s.key + 1, paths: [], shots: [], booms: [], dmg: [], says: [], splash: [], len: 4 }, key: s.key + 1, say: null };
+      return { ...s, phase: 'show', fired: 2, show: { key: s.key + 1, paths: [], shots: [], booms: [], dmg: [], says: [], splash: [], gone: [], len: 4 }, key: s.key + 1, say: null };
     case 'fire': {
       const w = WEAPONS[a.w];
       if (!w) return s;
@@ -913,7 +1129,7 @@ export function predictImpact(s: BatallaState, w: WeaponId, a: number, p: number
       if (fuse <= 0) return { x, y };
       continue;
     }
-    if (y >= gy && y > 0) return { x, y };
+    if ((y >= gy && y > 0) || objAt(s.objs, x, y, 2)) return { x, y };
     if (step > 12) {
       for (const b of s.bichos) {
         if (b.st === 'ok' && Math.hypot(b.x - x, b.y - BR - y) < BR + 4) return { x, y };
@@ -938,7 +1154,21 @@ function scoreShot(s: BatallaState, act: Extract<BatallaAction, { t: 'fire' }>):
   return score;
 }
 
+function cpuRetreat(s: BatallaState): BatallaAction {
+  const me = s.bichos[s.active];
+  const rivals = s.bichos.filter((b) => alive(b) && b.team !== me.team);
+  if (s.stamina < RETREAT_STAMINA || !rivals.length) return { t: 'pass' };
+  const near = rivals.reduce((a, b) => (Math.abs(b.x - me.x) < Math.abs(a.x - me.x) ? b : a));
+  if (Math.abs(near.x - me.x) > 170) return { t: 'pass' };
+  const dir: 1 | -1 = near.x > me.x ? -1 : 1;
+  const moved = walk(s, dir, 6);
+  const after = moved.bichos[s.active];
+  if (moved === s || after.st !== 'ok' || groundAt(s.top, after.x + dir * 20) > s.water - 20) return { t: 'pass' };
+  return { t: 'walk', dir, n: 6 };
+}
+
 export function cpuMove(s: BatallaState, difficulty: Difficulty, seed: number): BatallaAction | null {
+  if (s.phase === 'retreat') return cpuRetreat(s);
   if (s.phase !== 'aim') return null;
   const r = new Rng(seed);
   const me = s.bichos[s.active];
@@ -983,6 +1213,21 @@ export function cpuMove(s: BatallaState, difficulty: Difficulty, seed: number): 
   // 2) full simulation of the best few (knockback, water, friendly fire)
   for (const c of cands.slice(0, difficulty === 'dificil' ? 10 : 6)) consider(c.act);
   const pick = best as { act: Extract<BatallaAction, { t: 'fire' }>; score: number } | null;
+  // Nothing good from here (a wall in the way, too far…): walk or hop closer first.
+  if ((!pick || pick.score < 6) && s.stamina >= 20) {
+    const near = rivals.reduce((a, b) => (Math.abs(b.x - me.x) < Math.abs(a.x - me.x) ? b : a));
+    const dir: 1 | -1 = near.x > me.x ? 1 : -1;
+    if (Math.abs(near.x - me.x) > 60) {
+      const moved = walk(s, dir, 6);
+      const after = moved.bichos[s.active];
+      const safe = (x: number) => groundAt(s.top, x + dir * 16) < s.water - 20;
+      if (moved !== s && after.st === 'ok' && Math.abs(after.x - me.x) > 2 && safe(after.x)) return { t: 'walk', dir, n: 6 };
+      if (me.face !== dir) return { t: 'face', dir };
+      const hop = jump(s, false);
+      const landed = hop.bichos[s.active];
+      if (hop !== s && landed.st === 'ok' && Math.abs(landed.x - me.x) > 4) return { t: 'jump' };
+    }
+  }
   if (!pick) return { t: 'fire', w: 'globo', a: me.face > 0 ? 45 : 135, p: 60 };
   const act = { ...pick.act };
   if (act.w !== 'calcetines') {
@@ -1002,7 +1247,8 @@ export const game: TurnBasedGame<BatallaState, BatallaAction> = {
   maxPlayers: 4,
   initialState,
   reduce,
-  currentPlayer: (s) => (s.phase === 'aim' ? s.turnTeam : -1),
+  currentPlayer: (s) => (s.phase === 'aim' || s.phase === 'retreat' ? s.turnTeam : -1),
+  isOut: (s, p) => !s.bichos.some((b) => b.team === p && alive(b)),
   legalMoves: (s) =>
     s.phase !== 'aim'
       ? []
@@ -1010,6 +1256,7 @@ export const game: TurnBasedGame<BatallaState, BatallaAction> = {
           { t: 'walk', dir: 1 },
           { t: 'walk', dir: -1 },
           { t: 'jump' },
+          { t: 'jump', back: true },
           { t: 'pass' },
           ...WEAPON_IDS.filter((w) => s.ammo[s.turnTeam][w] !== 0 && WEAPONS[w].aim === 'throw').map((w) => ({ t: 'fire' as const, w, a: 45, p: 60 })),
         ],
@@ -1024,6 +1271,7 @@ export const game: TurnBasedGame<BatallaState, BatallaAction> = {
   autoStep(s) {
     if (s.phase === 'show' && s.show) return { action: { t: 'next' }, delayMs: Math.round((s.show.len / FPS) * 1000) + 350 };
     if (s.phase === 'aim') return { action: { t: 'next' }, delayMs: IDLE_MS };
+    if (s.phase === 'retreat') return { action: { t: 'next' }, delayMs: s.stamina <= 0 ? 500 : RETREAT_MS };
     return null;
   },
   cpuDelayMs: 1100,
