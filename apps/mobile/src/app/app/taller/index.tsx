@@ -1,12 +1,18 @@
 import { router, type Href } from 'expo-router';
 import { Copy, Pencil, Play, Plus, Sparkles, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
-import { Button, Card, EmptyState, IconButton, Screen, SectionTitle, SkeletonList, Text, useDialog, useToast } from '@/components/ui';
+import { Button, Card, EmptyState, IconButton, Screen, SectionTitle, Segmented, SkeletonList, Text, useDialog, useToast } from '@/components/ui';
+import { FriendsCreations } from '@/features/creations/FriendsCreations';
+import { ShareSwitch } from '@/features/creations/ShareSwitch';
+import { fetchRemix, forgetLocal, rememberRemix, shareGame, syncChanged } from '@/features/creations/sync';
+import { useMe } from '@/hooks/queries';
+import { errorMessage } from '@/lib/api';
+import type { Creation } from '@/lib/api-types';
 import { IdeaModal, GamePreview } from '@/features/taller/parts';
-import { defaultSpec, goalLabel, MECHANIC_INFO, type GameSpec } from '@/features/taller/spec';
+import { cleanText, defaultSpec, goalLabel, LIMITS, MECHANIC_INFO, normalizeSpec, type GameSpec } from '@/features/taller/spec';
 import { deleteGame, duplicateGame, MAX_GAMES, saveGame, useTaller, type GameSource, type SavedGame } from '@/features/taller/store';
 import { TEMPLATES } from '@/features/taller/templates';
 import { formatNumber } from '@/lib/format';
@@ -21,6 +27,35 @@ export default function TallerHub() {
   const toast = useToast();
   const reduced = useReducedMotion();
   const [ideaOpen, setIdeaOpen] = useState(false);
+  const isKid = useMe().data?.role === 'child';
+  const [tab, setTab] = useState<'mine' | 'friends'>('mine');
+  const [remixing, setRemixing] = useState<string | null>(null);
+
+  // shared games that changed on this device go up again (silent; retried next time when offline)
+  useEffect(() => {
+    if (isKid && store.loaded) void syncChanged({ games: store.games });
+  }, [isKid, store.loaded, store.games]);
+
+  /** "Hacer mi versión": copies a friend's game into this kid's library and opens the editor. */
+  const remix = async (c: Creation) => {
+    if (remixing) return;
+    setRemixing(c.id);
+    try {
+      const r = await fetchRemix(c.id);
+      const spec = normalizeSpec(r.data);
+      const suffix = ' (mi versión)';
+      const g = create({ ...spec, title: cleanText(`${spec.title.slice(0, LIMITS.title - suffix.length).trim()}${suffix}`, LIMITS.title, spec.title) }, 'manual');
+      if (g) {
+        rememberRemix(g.id, r.remixOfId);
+        toast.success('¡Copia lista!', 'Ahora cámbiala como quieras.');
+        edit(g.id);
+      }
+    } catch (e) {
+      toast.error('No se pudo copiar', errorMessage(e));
+    } finally {
+      setRemixing(null);
+    }
+  };
 
   /** Saves a new game in the library, or explains why it can't. */
   const create = (spec: GameSpec, source: GameSource): SavedGame | null => {
@@ -32,6 +67,7 @@ export default function TallerHub() {
   const remove = async (g: SavedGame) => {
     if (!(await dialog.confirm({ title: `¿Borrar "${g.spec.title}"?`, message: 'No se puede recuperar después.', confirmLabel: 'Borrar', cancelLabel: 'No, dejarlo', tone: 'danger' }))) return;
     deleteGame(g.id);
+    forgetLocal('game', g.id);
     toast.success('Juego borrado');
   };
 
@@ -77,8 +113,20 @@ export default function TallerHub() {
         </Card>
       </Animated.View>
 
-      <SectionTitle title="Mis juegos" subtitle={store.games.length ? `${store.games.length} de ${MAX_GAMES}` : undefined} />
-      {!store.loaded ? (
+      {isKid && (
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'mine', label: 'Mis juegos' },
+            { value: 'friends', label: 'De mis amigos' },
+          ]}
+        />
+      )}
+      {tab === 'friends' && <FriendsCreations kind="game" remixing={remixing} onRemix={(c) => void remix(c)} onOpen={(c) => router.push(`/app/taller/jugar?creacion=${c.id}` as Href)} />}
+
+      {tab === 'mine' && <SectionTitle title="Mis juegos" subtitle={store.games.length ? `${store.games.length} de ${MAX_GAMES}` : undefined} />}
+      {tab !== 'mine' ? null : !store.loaded ? (
         <SkeletonList count={2} />
       ) : store.games.length === 0 ? (
         <EmptyState emoji="🛠️" title="Todavía no hay juegos" message="Crea el primero con IA, desde cero o partiendo de una plantilla de abajo." />
@@ -116,14 +164,19 @@ export default function TallerHub() {
                     </View>
                   </View>
                 </View>
+                {isKid && (
+                  <View style={{ marginTop: 10 }}>
+                    <ShareSwitch kind="game" localId={g.id} share={() => shareGame(g)} />
+                  </View>
+                )}
               </Card>
             </Animated.View>
           ))}
         </View>
       )}
 
-      <SectionTitle title="Plantillas" subtitle="Juégalas o úsalas para partir tu propio juego" />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingBottom: 8 }}>
+      {tab === 'mine' && <SectionTitle title="Plantillas" subtitle="Juégalas o úsalas para partir tu propio juego" />}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingBottom: 8, display: tab === 'mine' ? 'flex' : 'none' }}>
         {TEMPLATES.map((t, i) => (
           <Animated.View key={t.title} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 45).springify().damping(16)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
             <Card lift={3}>

@@ -8,8 +8,20 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "lib": ["ES2023", "DOM"],
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
     "verbatimModuleSyntax": false
   },
-  "include": ["src", "scripts", "tests", "drizzle.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "scripts",
+    "tests",
+    "drizzle.config.ts",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "tests/*.parity.test.ts"
+  ]
 }

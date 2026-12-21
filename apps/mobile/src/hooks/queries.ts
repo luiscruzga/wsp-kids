@@ -550,4 +550,130 @@ export function useGenerateGame() {
   });
 }
 
+// ───────────────────────── shared creations (Taller games + Mundo Pandi worlds) ─────────────────────────
+type Creation = import('@/lib/api-types').Creation;
+type CreationKind = import('@/lib/api-types').CreationKind;
+
+export const creationKeys = {
+  all: ['creations'] as const,
+  list: (scope: string, kind: string, page: number) => ['creations', 'list', scope, kind, page] as const,
+  one: (id: string) => ['creations', 'one', id] as const,
+  child: (childId: string, page: number) => ['creations', 'child', childId, page] as const,
+};
+
+export function useCreations(scope: 'mine' | 'friends', kind: CreationKind, page = 1, pageSize = 24, enabled = true) {
+  return useQuery({
+    queryKey: creationKeys.list(scope, kind, page),
+    queryFn: () => get<Paginated<Creation>>('/v1/creations', { scope, kind, page, pageSize }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useCreation(id: string | undefined) {
+  return useQuery({ queryKey: creationKeys.one(id ?? ''), queryFn: () => get<Creation>(`/v1/creations/${id}`), enabled: !!id, retry: false });
+}
+
+export function useChildCreations(childId: string, page = 1) {
+  return useQuery({
+    queryKey: creationKeys.child(childId, page),
+    queryFn: () => get<Paginated<Creation>>(`/v1/parent/children/${childId}/creations`, { page, pageSize: 12 }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Like / unlike with an optimistic update on every cached list and on the detail. */
+export function useLikeCreation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, like }: { id: string; like: boolean }) =>
+      like ? post<import('@/lib/api-types').CreationLikeResult>(`/v1/creations/${id}/like`) : del<import('@/lib/api-types').CreationLikeResult>(`/v1/creations/${id}/like`),
+    onMutate: ({ id, like }) => {
+      const bump = (c: Creation): Creation => (c.id === id && c.liked !== like ? { ...c, liked: like, likeCount: Math.max(0, c.likeCount + (like ? 1 : -1)) } : c);
+      qc.setQueriesData<Paginated<Creation>>({ queryKey: ['creations', 'list'] }, (old) => (old ? { ...old, items: old.items.map(bump) } : old));
+      qc.setQueryData<Creation>(creationKeys.one(id), (old) => (old ? bump(old) : old));
+    },
+    onError: () => qc.invalidateQueries({ queryKey: creationKeys.all }),
+  });
+}
+
+// ───────────────────────── Desfile de skins ─────────────────────────
+export const paradeKeys = {
+  all: ['parade'] as const,
+  today: ['parade', 'today'] as const,
+  entries: (day: string, page: number) => ['parade', 'entries', day, page] as const,
+};
+
+export function useParadeToday(enabled = true) {
+  return useQuery({ queryKey: paradeKeys.today, queryFn: () => get<import('@/lib/api-types').ParadeToday>('/v1/parade/today'), enabled, staleTime: 30_000 });
+}
+
+/** Looks of my circle for a day ('' = today). */
+export function useParadeEntries(day: string, page = 1, enabled = true) {
+  return useQuery({
+    queryKey: paradeKeys.entries(day, page),
+    queryFn: () => get<import('@/lib/api-types').ParadeEntries>(`/v1/parade/entries?page=${page}&pageSize=50&order=asc${day ? `&day=${day}` : ''}`),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useEnterParade() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => post<import('@/lib/api-types').ParadeEnterResult>('/v1/parade/entries', {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: paradeKeys.all }),
+  });
+}
+
+export function useVoteParade() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; stars: number }) => put<import('@/lib/api-types').ParadeVoteResult>(`/v1/parade/entries/${v.id}/vote`, { stars: v.stars }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: paradeKeys.all }),
+  });
+}
+
+// ───────────────────────── clubs ─────────────────────────
+export const clubKeys = {
+  all: ['clubs'] as const,
+  me: ['clubs', 'me'] as const,
+  board: (page: number) => ['clubs', 'board', page] as const,
+  child: (childId: string) => ['clubs', 'child', childId] as const,
+};
+
+export function useMyClub(enabled = true) {
+  return useQuery({ queryKey: clubKeys.me, queryFn: () => get<import('@/lib/api-types').MyClub>('/v1/clubs/me'), enabled, staleTime: 20_000 });
+}
+
+export function useClubLeaderboard(page = 1, enabled = true) {
+  return useQuery({
+    queryKey: clubKeys.board(page),
+    queryFn: () => get<import('@/lib/api-types').ClubLeaderboard>('/v1/clubs/leaderboard', { page, pageSize: 20 }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useChildClub(childId: string) {
+  return useQuery({ queryKey: clubKeys.child(childId), queryFn: () => get<import('@/lib/api-types').ChildClub>(`/v1/parent/children/${childId}/club`) });
+}
+
+export function useClubMutations() {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: clubKeys.all });
+  type Detail = import('@/lib/api-types').ClubDetail;
+  type Input = import('@/lib/api-types').ClubInput;
+  return {
+    create: useMutation({ mutationFn: (input: Input) => post<Detail>('/v1/clubs', input), onSuccess: done }),
+    update: useMutation({ mutationFn: ({ id, ...input }: Partial<Input> & { id: string }) => patch<Detail>(`/v1/clubs/${id}`, input), onSuccess: done }),
+    remove: useMutation({ mutationFn: (id: string) => del<void>(`/v1/clubs/${id}`), onSuccess: done }),
+    invite: useMutation({ mutationFn: ({ id, userId }: { id: string; userId: string }) => post<Detail>(`/v1/clubs/${id}/invite`, { userId }), onSuccess: done }),
+    accept: useMutation({ mutationFn: (id: string) => post<Detail>(`/v1/clubs/${id}/accept`), onSuccess: done }),
+    decline: useMutation({ mutationFn: (id: string) => post<{ ok: boolean }>(`/v1/clubs/${id}/decline`), onSuccess: done }),
+    leave: useMutation({ mutationFn: (id: string) => post<{ ok: boolean }>(`/v1/clubs/${id}/leave`), onSuccess: done }),
+    kick: useMutation({ mutationFn: ({ id, userId }: { id: string; userId: string }) => del<Detail>(`/v1/clubs/${id}/members/${userId}`), onSuccess: done }),
+  };
+}
+
 export { del, get, patch, post, put };

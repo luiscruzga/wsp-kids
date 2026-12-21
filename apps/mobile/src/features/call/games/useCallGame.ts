@@ -1,5 +1,7 @@
 /**
  * Call mini-games over LiveKit data messages (topic `pandi-game`, reliable).
+ * Live arena games ("Fiesta en vivo") also use `pandi-rt`: small binary packets sent unreliable
+ * (frames, joystick), exposed raw through `api.rt` and decoded by `ui/FiestaStage.tsx`.
  * The protocol (host authority, per-recipient views, late-join sync, host takeover) lives in
  * `net.ts`; this hook only plugs a LiveKit room into it and drives the host clock.
  */
@@ -15,6 +17,14 @@ import type { GameId, GameSession, GameWire } from './types';
 import { isObserverId, utf8Decode, utf8Encode } from './util';
 
 export const GAME_TOPIC = 'pandi-game';
+export const RT_TOPIC = 'pandi-rt';
+
+export interface RtChannel {
+  /** Lossy by default (frames and inputs are resent all the time). Hidden observers never send. */
+  send: (bytes: Uint8Array<ArrayBuffer>, opts?: { to?: string[]; reliable?: boolean }) => void;
+  /** Raw packets of the live topic with the sender's identity. Returns the unsubscribe. */
+  subscribe: (fn: (from: string, bytes: Uint8Array) => void) => () => void;
+}
 const TICK_MS = 250;
 
 export interface CallGameApi {
@@ -34,6 +44,8 @@ export interface CallGameApi {
   /** The host can replay with the same options. */
   canRestart: boolean;
   join: () => void;
+  /** Fast lane for live arena games. */
+  rt: RtChannel;
 }
 
 export function presentIds(room: Room | null, hidden: boolean): string[] {
@@ -60,10 +72,30 @@ export function useCallGame(room: Room | null, hidden: boolean): CallGameApi {
   const [session, setSession] = useState<GameSession | null>(null);
   const net = useMemo(() => (room ? new GameNet(roomTransport(room, hidden), setSession) : null), [room, hidden]);
   const me = room && !hidden ? room.localParticipant.identity || null : null;
+  const rtListeners = useRef(new Set<(from: string, bytes: Uint8Array) => void>());
+  const rt = useMemo<RtChannel>(
+    () => ({
+      send: (bytes, opts) => {
+        if (!room || hidden || room.state !== 'connected') return;
+        room.localParticipant.publishData(bytes, { reliable: !!opts?.reliable, topic: RT_TOPIC, destinationIdentities: opts?.to }).catch(() => {});
+      },
+      subscribe: (fn) => {
+        rtListeners.current.add(fn);
+        return () => {
+          rtListeners.current.delete(fn);
+        };
+      },
+    }),
+    [room, hidden],
+  );
 
   useEffect(() => {
     if (!room || !net) return;
     const onData = (payload: Uint8Array, participant?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      if (topic === RT_TOPIC && participant) {
+        for (const fn of rtListeners.current) fn(participant.identity, payload);
+        return;
+      }
       if (topic !== GAME_TOPIC || !participant) return;
       let wire: GameWire;
       try {
@@ -93,9 +125,11 @@ export function useCallGame(room: Room | null, hidden: boolean): CallGameApi {
   useEffect(() => {
     if (!session?.over || !me || !session.players.includes(me) || tracked.current.has(session.sid)) return;
     tracked.current.add(session.sid);
+    // live arena games count as party games, under the arcade game's own id
+    const rtId = session.game === 'fiesta' ? (session.data as { rt?: unknown }).rt : null;
     trackPlay({
-      kind: 'call',
-      gameId: session.game,
+      kind: typeof rtId === 'string' ? 'party' : 'call',
+      gameId: typeof rtId === 'string' ? rtId : session.game,
       score: session.scores[me],
       won: session.winners.includes(me),
       durationSec: Math.round((Date.now() - session.startedAt) / 1000),
@@ -130,5 +164,6 @@ export function useCallGame(room: Room | null, hidden: boolean): CallGameApi {
     restart,
     canRestart: isHost && !!net?.canRestart(session),
     join,
+    rt,
   };
 }

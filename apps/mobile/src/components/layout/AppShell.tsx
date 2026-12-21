@@ -14,7 +14,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { breakpoints, motion, radius } from '@/theme/tokens';
 import { isActive, navFor, type NavItem } from './nav';
 
-const FULL_SCREEN = [/^\/app\/chats\/[^/]+$/, /^\/app\/call\//, /^\/app\/parent\/watch\//, /^\/app\/quick-share/, /^\/app\/arcade\/[^/]+$/, /^\/app\/mundo\/[^/]+$/, /^\/app\/learn\/play\//, /^\/app\/taller\/jugar/];
+const FULL_SCREEN = [/^\/app\/chats\/[^/]+$/, /^\/app\/call\//, /^\/app\/parent\/watch\//, /^\/app\/quick-share/, /^\/app\/arcade\/[^/]+$/, /^\/app\/mundo\/(?!explorar$)[^/]+$/, /^\/app\/learn\/play\//, /^\/app\/taller\/jugar/];
 
 export function ThemeToggle({ size = 42 }: { size?: number }) {
   const { name, toggleTheme, theme } = useTheme();

@@ -196,9 +196,9 @@ function Stat({ label, value, count }: { label: string; value: string; count?: n
   );
 }
 
-/** Arena games always have 4 critters (bots fill empty seats); mirror ArenaHost's list. */
+/** Arena games always have 4 critters (team games up to 8) (bots fill empty seats); mirror ArenaHost's list. */
 function arenaList(players: PlayerProfile[], result: GameResult): PlayerProfile[] {
-  return (result.ranking?.length ?? 0) > players.length ? arenaPlayers(players) : players;
+  return (result.ranking?.length ?? 0) > players.length ? arenaPlayers(players, result.ranking!.length) : players;
 }
 
 function RecordSound() {

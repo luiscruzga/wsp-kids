@@ -90,6 +90,7 @@ export function SetupSheet({
   const [mode, setMode] = useState<GameMode>(def.modes[0]);
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [variant, setVariant] = useState<string | undefined>(def.variants?.default);
+  const [extra, setExtra] = useState<Record<string, string>>(() => Object.fromEntries((def.options ?? []).map((o) => [o.id, o.default])));
   const [count, setCount] = useState(2);
   const [people, setPeople] = useState<PlayerProfile[]>(() => defaultPlayers());
   const [loaded, setLoaded] = useState(false);
@@ -108,6 +109,10 @@ export function SetupSheet({
       if (DIFFS.some((d) => d.value === last.difficulty)) setDifficulty(last.difficulty as Difficulty);
       if (last.variant && def.variants?.options.some((o) => o.value === last.variant)) setVariant(last.variant);
       if (last.count) setCount(last.count);
+      if (last.extra && def.options) {
+        const saved = last.extra;
+        setExtra((cur) => ({ ...cur, ...Object.fromEntries(def.options!.filter((o) => o.options.some((x) => x.value === saved[o.id])).map((o) => [o.id, saved[o.id]])) }));
+      }
     });
   }, [store.loaded, store.players, loaded, me.data, def]);
 
@@ -135,8 +140,8 @@ export function SetupSheet({
       ];
     }
     savePlayers(people);
-    saveLast(def.id, { mode, difficulty, variant, count: n });
-    onStart({ mode, players, difficulty, variant, seed: newSeed() });
+    saveLast(def.id, { mode, difficulty, variant, count: n, extra: def.options ? extra : undefined });
+    onStart({ mode, players, difficulty, variant, extra: def.options ? extra : undefined, seed: newSeed() });
   };
 
   return (
@@ -177,7 +182,12 @@ export function SetupSheet({
         {people.slice(0, humans).map((p, i) => (
           <PlayerRow key={i} index={i} player={p} onChange={(np) => setPeople((list) => list.map((x, j) => (j === i ? np : x)))} />
         ))}
-        {mode === 'local-multi' && humans < 4 && (
+        {mode === 'local-multi' && def.options && (
+          <Text variant="small" muted>
+            Los puestos que falten los juegan bots 🤖
+          </Text>
+        )}
+        {mode === 'local-multi' && !def.options && humans < 4 && (
           <Text variant="small" muted>
             + {4 - humans} {4 - humans === 1 ? 'bot' : 'bots'} 🤖 para completar la fiesta
           </Text>
@@ -190,6 +200,22 @@ export function SetupSheet({
           <Segmented options={DIFFS} value={difficulty} onChange={setDifficulty} />
         </View>
       )}
+
+      {def.options?.map((opt) => (
+        <View key={opt.id} style={{ gap: 6 }}>
+          <Text variant="small">{opt.label}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            {opt.options.map((o) => (
+              <Chip key={o.value} label={o.label} selected={extra[opt.id] === o.value} onPress={() => setExtra((e) => ({ ...e, [opt.id]: o.value }))} color={extra[opt.id] === o.value ? palette.sunshine : undefined} />
+            ))}
+          </View>
+          {opt.hint ? (
+            <Text variant="small" muted>
+              {opt.hint}
+            </Text>
+          ) : null}
+        </View>
+      ))}
 
       {def.variants && (
         <View style={{ gap: 6 }}>

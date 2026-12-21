@@ -17,7 +17,7 @@ const INK = 0x1e1b2e;
 const S = 0.1; // world size of one layout unit
 
 /** Rounded box whose 6 faces map to the part's rects in the atlas. */
-function partGeometry(part: PartId, w: number, h: number, d: number, roundness = 0.22) {
+export function partGeometry(part: PartId, w: number, h: number, d: number, roundness = 0.22) {
   const seg = 8;
   const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg);
   const pos = g.attributes.position as THREE.BufferAttribute;

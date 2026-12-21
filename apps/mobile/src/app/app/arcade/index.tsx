@@ -17,6 +17,19 @@ const CREATE = [
   { href: '/app/mundo', emoji: '🧱', title: 'Mundo Pandi', text: 'Construye con bloques y desbloquea castillos, chozas y más', color: palette.mint },
 ];
 
+/** Things to do with friends: collections, clubs and worlds to explore. */
+const SOCIAL = [
+  { href: '/app/mundo/explorar', emoji: '🚩', title: 'Explorar mundos', text: 'Pasea por los mundos de tus amigos y conquista sus banderas', color: palette.sky },
+  { href: '/app/club', emoji: '🛡️', title: 'Mi club', text: 'Arma un equipo con tus amigos y suban juntos en la liga', color: palette.tangerine },
+  { href: '/app/desfile', emoji: '🪩', title: 'Desfile de skins', text: 'Muestra tu look del tema de hoy y vota los de tus amigos', color: palette.bubblegum },
+  { href: '/app/mascotas', emoji: '🥚', title: 'Mascotas', text: 'Abre huevos con tus estrellas de Aprender y completa el álbum', color: palette.sunshine },
+  { href: '/app/tiendita', emoji: '🏪', title: 'Mi tiendita', text: 'Hazla crecer con las monedas de tus tareas y deberes', color: palette.mint },
+];
+const SECTIONS = [
+  { title: 'Crea lo tuyo ✨', items: CREATE },
+  { title: 'Con tus amigos 🤝', items: SOCIAL },
+];
+
 const open = (id: string, resume = false) => router.push(`/app/arcade/${id}${resume ? '?continue=1' : ''}` as Href);
 
 export default function ArcadeHub() {
@@ -64,33 +77,35 @@ export default function ArcadeHub() {
         </Card>
       </Animated.View>
 
-      <View style={{ gap: 8 }}>
-        <Text variant="h3">Crea lo tuyo ✨</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          {CREATE.map((it, i) => (
-            <Animated.View key={it.href} entering={reduced ? undefined : FadeInDown.delay(80 + i * 70).springify().damping(14)} style={{ flexGrow: 1, flexBasis: 260 }}>
-              <Card tint={it.color} lift={4} padded={false} onPress={() => router.push(it.href as Href)} accessibilityLabel={`${it.title}: ${it.text}`}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
-                  <View style={{ width: 60, height: 60, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: i % 2 ? '4deg' : '-4deg' }] }}>
-                    <Text style={{ fontSize: 34, lineHeight: 42 }}>{it.emoji}</Text>
+      {SECTIONS.map((sec) => (
+        <View key={sec.title} style={{ gap: 8 }}>
+          <Text variant="h3">{sec.title}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {sec.items.map((it, i) => (
+              <Animated.View key={it.href} entering={reduced ? undefined : FadeInDown.delay(80 + i * 70).springify().damping(14)} style={{ flexGrow: 1, flexBasis: 260 }}>
+                <Card tint={it.color} lift={4} padded={false} onPress={() => router.push(it.href as Href)} accessibilityLabel={`${it.title}: ${it.text}`}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
+                    <View style={{ width: 60, height: 60, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: i % 2 ? '4deg' : '-4deg' }] }}>
+                      <Text style={{ fontSize: 34, lineHeight: 42 }}>{it.emoji}</Text>
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="tiny" color={palette.ink}>
+                        NUEVO
+                      </Text>
+                      <Text variant="h3" color={palette.ink}>
+                        {it.title}
+                      </Text>
+                      <Text variant="small" color={palette.ink} numberOfLines={2}>
+                        {it.text}
+                      </Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text variant="tiny" color={palette.ink}>
-                      NUEVO
-                    </Text>
-                    <Text variant="h3" color={palette.ink}>
-                      {it.title}
-                    </Text>
-                    <Text variant="small" color={palette.ink} numberOfLines={2}>
-                      {it.text}
-                    </Text>
-                  </View>
-                </View>
-              </Card>
-            </Animated.View>
-          ))}
+                </Card>
+              </Animated.View>
+            ))}
+          </View>
         </View>
-      </View>
+      ))}
 
       {savedGames.length > 0 && (
         <View style={{ gap: 8 }}>

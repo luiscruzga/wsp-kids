@@ -923,7 +923,12 @@ export const xpEvents = pgTable(
     week: date({ mode: 'string' }).notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index('xp_events_user_week_idx').on(t.userId, t.week), index('xp_events_user_day_idx').on(t.userId, t.day, t.source)],
+  (t) => [
+    index('xp_events_user_week_idx').on(t.userId, t.week),
+    index('xp_events_user_day_idx').on(t.userId, t.day, t.source),
+    /** One-time rewards (skin parade): a second concurrent grant is a no-op. */
+    uniqueIndex('xp_events_once_uq').on(t.userId, t.refId).where(sql`ref_id like 'parade%'`),
+  ],
 );
 
 /** Per-game stats: best score and mastery ("trofeos", 0..3). */
@@ -981,7 +986,11 @@ export const chests = pgTable(
     openedAt: ts(),
     createdAt: createdAt(),
   },
-  (t) => [index('chests_user_idx').on(t.userId, t.openedAt)],
+  (t) => [
+    index('chests_user_idx').on(t.userId, t.openedAt),
+    /** The weekly club chest: once per kid and week, whatever club they're in. */
+    uniqueIndex('chests_club_week_uq').on(t.userId, t.source).where(sql`source like 'club:%'`),
+  ],
 );
 
 /** Cosmetics unlocked outside the level road (chests). */
@@ -1041,3 +1050,178 @@ export type ChallengeRow = typeof challenges.$inferSelect;
 export type ChestRow = typeof chests.$inferSelect;
 export type AchievementRow = typeof achievements.$inferSelect;
 export type WallPostRow = typeof wallPosts.$inferSelect;
+
+// ───────────────────────── creations (Taller games + Mundo Pandi worlds), clubs, parade, pets, tycoon ─────────────────────────
+
+/** A kid's saved creation: a Taller game spec or a Mundo Pandi world. `shared` = visible to approved friends. */
+export const creations = pgTable(
+  'creations',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text({ enum: ['game', 'world'] }).notNull(),
+    /** Moderated, ≤ 40. */
+    title: text().notNull(),
+    emoji: text(),
+    /** Validated payload: GameSpec (game) or the compact world serialization (world). Size-capped by the route. */
+    data: jsonb().$type<unknown>().notNull(),
+    /** Optional cover picture (own PNG/JPEG media). */
+    thumbMediaId: text().references(() => media.id, { onDelete: 'set null' }),
+    shared: boolean().notNull().default(false),
+    /** The creation this one was remixed from (kept even if the original is deleted: plain id, no FK). */
+    remixOfId: text(),
+    likeCount: integer().notNull().default(0),
+    playCount: integer().notNull().default(0),
+    /** Feature-specific extras (e.g. world conquest challenge: { stars: n }). */
+    meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index('creations_owner_idx').on(t.ownerId, t.kind, t.createdAt), index('creations_shared_idx').on(t.shared, t.kind, t.ownerId)],
+);
+
+export const creationLikes = pgTable(
+  'creation_likes',
+  {
+    creationId: text().notNull().references(() => creations.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.creationId, t.userId] })],
+);
+
+/** One row per (creation, visitor): plays/visits and the visitor's best result (world conquest time, game score). */
+export const creationVisits = pgTable(
+  'creation_visits',
+  {
+    creationId: text().notNull().references(() => creations.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    count: integer().notNull().default(1),
+    /** Best conquest time in ms (worlds), lower is better. */
+    bestTimeMs: integer(),
+    /** Best score (games), higher is better. */
+    bestScore: integer(),
+    meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.creationId, t.userId] }), index('creation_visits_user_idx').on(t.userId, t.updatedAt)],
+);
+
+/** Clubs: small teams of approved friends that add up weekly XP. */
+export const clubs = pgTable('clubs', {
+  id: text().primaryKey(),
+  /** Moderated, ≤ 30. */
+  name: text().notNull(),
+  emoji: text().notNull().default('🐼'),
+  /** Palette token name (tangerine, sky…). */
+  color: text().notNull().default('tangerine'),
+  ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+  meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+export const clubMembers = pgTable(
+  'club_members',
+  {
+    clubId: text().notNull().references(() => clubs.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    role: text({ enum: ['owner', 'member'] }).notNull().default('member'),
+    /** invited = waiting for the kid to accept. A kid has at most one `active` membership (unique index). */
+    status: text({ enum: ['invited', 'active'] }).notNull().default('invited'),
+    invitedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    joinedAt: ts(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clubId, t.userId] }),
+    index('club_members_user_idx').on(t.userId, t.status),
+    uniqueIndex('club_members_one_active_uq').on(t.userId).where(sql`status = 'active'`),
+  ],
+);
+
+/** "Desfile de skins": one look per kid and day (America/Santiago), voted by friends. */
+export const paradeEntries = pgTable(
+  'parade_entries',
+  {
+    id: text().primaryKey(),
+    /** YYYY-MM-DD in the app time zone. */
+    day: date({ mode: 'string' }).notNull(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    themeId: text().notNull(),
+    /** Snapshot of the look: { config: AvatarConfig, skinId?: string | null, builtinSkin?: string | null }. */
+    look: jsonb().$type<Record<string, unknown>>().notNull(),
+    /** Optional rendered picture (own media). */
+    mediaId: text().references(() => media.id, { onDelete: 'set null' }),
+    starsTotal: integer().notNull().default(0),
+    votes: integer().notNull().default(0),
+    /** Set when the day was settled (podium + rewards given). */
+    settledAt: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('parade_entries_day_user_uq').on(t.day, t.userId), index('parade_entries_day_idx').on(t.day)],
+);
+
+export const paradeVotes = pgTable(
+  'parade_votes',
+  {
+    entryId: text().notNull().references(() => paradeEntries.id, { onDelete: 'cascade' }),
+    voterId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 1–5 */
+    stars: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.voterId] })],
+);
+
+/** Spendable balances are derived (earned − spent); this row only keeps what was spent plus small per-feature state. */
+export const userEconomy = pgTable('user_economy', {
+  userId: text().primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** Learn stars spent on pet eggs. */
+  starsSpent: integer().notNull().default(0),
+  /** Tycoon coins spent on upgrades. */
+  coinsSpent: integer().notNull().default(0),
+  /** Tycoon state: { shop: string, upgrades: Record<string, number>, … }. */
+  tycoon: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  /** Pets extras: { eggsOpened: number, equipped?: petId, … }. */
+  pets: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: ts().notNull().defaultNow(),
+});
+
+export const pets = pgTable(
+  'pets',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Species id of the app catalog (client + server share the list). */
+    species: text().notNull(),
+    rarity: text({ enum: ['comun', 'especial', 'raro', 'legendario'] }).notNull().default('comun'),
+    /** Optional nickname (moderated, ≤ 20). */
+    name: text(),
+    level: integer().notNull().default(1),
+    source: text({ enum: ['egg', 'trade', 'gift'] }).notNull().default('egg'),
+    meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index('pets_owner_idx').on(t.ownerId, t.createdAt), uniqueIndex('pets_owner_species_uq').on(t.ownerId, t.species)],
+);
+
+/** Pet swap between two friends. It only happens after the other kid accepts AND a parent of each kid approves. */
+export const petTrades = pgTable(
+  'pet_trades',
+  {
+    id: text().primaryKey(),
+    fromUserId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    toUserId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    offerPetId: text().notNull().references(() => pets.id, { onDelete: 'cascade' }),
+    wantPetId: text().notNull().references(() => pets.id, { onDelete: 'cascade' }),
+    status: text({ enum: ['pending', 'done', 'rejected', 'cancelled'] }).notNull().default('pending'),
+    toKidOk: boolean().notNull().default(false),
+    fromParentOk: boolean().notNull().default(false),
+    toParentOk: boolean().notNull().default(false),
+    meta: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index('pet_trades_from_idx').on(t.fromUserId, t.status), index('pet_trades_to_idx').on(t.toUserId, t.status)],
+);

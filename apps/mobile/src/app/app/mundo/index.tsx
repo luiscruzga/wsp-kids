@@ -1,15 +1,20 @@
 import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
-import { Lock, Pencil, Plus, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { Compass, Footprints, Lock, Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
-import { AppModal, Button, Card, EmptyState, IconButton, Screen, SkeletonCard, Text, TextField, useDialog, useToast } from '@/components/ui';
+import { AppModal, Button, Card, EmptyState, IconButton, Screen, Segmented, SkeletonCard, Text, TextField, useDialog, useToast } from '@/components/ui';
+import { FriendsCreations } from '@/features/creations/FriendsCreations';
+import { ShareSwitch } from '@/features/creations/ShareSwitch';
+import { forgetLocal, shareWorld, syncChanged } from '@/features/creations/sync';
+import { useRemixWorld } from '@/features/creations/remix-world';
 import { BLOCKS, isUnlocked } from '@/features/mundo/blocks';
 import { BLUEPRINTS } from '@/features/mundo/blueprints';
 import { cleanName, createWorld, deleteWorld, MAX_NAME, MAX_WORLDS, renameWorld, useMundo, type WorldMeta } from '@/features/mundo/store';
 import { HOW_TO_LEVEL_UP, useMundoLevel } from '@/features/mundo/useMundoLevel';
+import { useMe } from '@/hooks/queries';
 import { formatDate, formatNumber } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { candy, palette, radius } from '@/theme/tokens';
@@ -26,6 +31,14 @@ export default function MundoHub() {
   const reduced = useReducedMotion();
   const [gridW, setGridW] = useState(0);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const isKid = useMe().data?.role === 'child';
+  const [tab, setTab] = useState<'mine' | 'friends'>('mine');
+  const remix = useRemixWorld();
+
+  // shared worlds that changed on this device go up again (silent; retried next time when offline)
+  useEffect(() => {
+    if (isKid && store.loaded) void syncChanged({ worlds: store.worlds, thumbs: store.thumbs });
+  }, [isKid, store.loaded, store.worlds, store.thumbs]);
 
   const cols = gridW < 520 ? 2 : gridW < 820 ? 3 : 4;
   const gap = 14;
@@ -59,11 +72,17 @@ export default function MundoHub() {
     const ok = await dialog.confirm({ title: `¿Borrar "${w.name}"?`, message: 'Se borran todos sus bloques y no se puede recuperar.', confirmLabel: 'Sí, borrar', cancelLabel: 'No, dejarlo', tone: 'danger' });
     if (!ok) return;
     deleteWorld(w.id);
+    forgetLocal('world', w.id);
     toast.show({ title: 'Mundo borrado' });
   };
 
   return (
-    <Screen title="Mundo Pandi" subtitle="Construye lo que imagines 🧱" back maxWidth={1100} actions={<Button label="Nuevo mundo" icon={Plus} size="sm" onPress={startNew} />}>
+    <Screen title="Mundo Pandi" subtitle="Construye lo que imagines 🧱" back maxWidth={1100} actions={
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {isKid && <Button label="Explorar" icon={Compass} size="sm" variant="mint" onPress={() => router.push('/app/mundo/explorar' as Href)} />}
+          <Button label="Nuevo mundo" icon={Plus} size="sm" onPress={startNew} />
+        </View>
+      }>
       <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
         <Card tint={palette.sunshine} lift={5}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -88,7 +107,19 @@ export default function MundoHub() {
         </Card>
       </Animated.View>
 
-      <View onLayout={(e) => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
+      {isKid && (
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'mine', label: 'Mis mundos' },
+            { value: 'friends', label: 'De mis amigos' },
+          ]}
+        />
+      )}
+      {tab === 'friends' && <FriendsCreations kind="world" remixing={remix.busy} onRemix={(c) => void remix.run(c.id)} onOpen={(c) => router.push(`/app/mundo/ver?id=${c.id}` as Href)} />}
+
+      <View onLayout={(e) => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap, display: tab === 'mine' ? 'flex' : 'none' }}>
         {!store.loaded && cardW > 0 && [0, 1].map((i) => <View key={i} style={{ width: cardW }}><SkeletonCard height={cardW * 0.9} /></View>)}
         {store.loaded &&
           cardW > 0 &&
@@ -110,14 +141,20 @@ export default function MundoHub() {
                 </Pressable>
                 <View style={{ flexDirection: 'row', gap: 6, padding: 10 }}>
                   <Button label="Abrir" size="sm" onPress={() => open(w.id)} style={{ flex: 1 }} />
+                  <IconButton icon={Footprints} label={`Pasear por ${w.name} y juntar estrellas`} size={36} onPress={() => router.push(`/app/mundo/pasear?id=${w.id}` as Href)} />
                   <IconButton icon={Pencil} label={`Cambiar el nombre de ${w.name}`} size={36} onPress={() => setNaming({ id: w.id, name: w.name })} />
                   <IconButton icon={Trash2} label={`Borrar ${w.name}`} size={36} color={theme.colors.danger} onPress={() => void remove(w)} />
                 </View>
+                {isKid && w.blocks > 0 && (
+                  <View style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
+                    <ShareSwitch kind="world" localId={w.id} compact={cardW < 290} share={() => shareWorld(w, store.thumbs[w.id])} />
+                  </View>
+                )}
               </Card>
             </Animated.View>
           ))}
       </View>
-      {store.loaded && !store.worlds.length && <EmptyState emoji="🏝️" title="Tu primer mundo te espera" message="Pon bloques de colores, arma castillos y casas, y guárdalos aquí." action={<Button label="Crear mi primer mundo" icon={Plus} onPress={startNew} />} />}
+      {tab === 'mine' && store.loaded && !store.worlds.length && <EmptyState emoji="🏝️" title="Tu primer mundo te espera" message="Pon bloques de colores, arma castillos y casas, y guárdalos aquí." action={<Button label="Crear mi primer mundo" icon={Plus} onPress={startNew} />} />}
 
       <View style={{ gap: 8 }}>
         <Text variant="h3">Planos para construir rápido</Text>

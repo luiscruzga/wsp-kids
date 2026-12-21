@@ -71,6 +71,20 @@
       "when": 1797816649506,
       "tag": "0009_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797824031449,
+      "tag": "0010_social_worlds",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797855133551,
+      "tag": "0011_race_guards",
+      "breakpoints": true
     }
   ]
 }

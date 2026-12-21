@@ -62,6 +62,16 @@ export interface SceneProps {
 export interface RealtimeOptions {
   difficulty: Difficulty;
   variant?: string;
+  /** Extra setup choices (`GameSetup.extra`). */
+  extra?: Record<string, string>;
+  /** Team of each seat (team games; see `RealtimeGame.arrange`). */
+  teams?: number[];
+}
+
+export interface TeamInfo {
+  name: string;
+  emoji: string;
+  color: string;
 }
 
 export interface RealtimeGame<S> {
@@ -69,7 +79,12 @@ export interface RealtimeGame<S> {
   /** Label + emoji for the action button ("Empujar", "💨"). */
   action: { label: string; emoji: string };
   /** Team games (2 vs 2…): which team each seat plays for. Critters take the team color and rounds are won by the whole team. */
-  teams?: { of(player: number): number; list: { name: string; emoji: string; color: string }[] };
+  teams?: { list: TeamInfo[] };
+  /**
+   * How many seats this setup uses (default 4) and, for team games, the team of each seat.
+   * `humans` take the first seats; bots fill the rest.
+   */
+  arrange?(humans: number, opts: RealtimeOptions): { seats: number; teams?: number[] };
   init(players: PlayerProfile[], seed: number, opts: RealtimeOptions): S;
   step(state: S, inputs: PlayerInput[], dt: number): S;
   bot(state: S, player: number, difficulty: Difficulty): PlayerInput;
@@ -361,12 +376,12 @@ function ControlCluster({ player, bank, slot, compact, action, mirror }: { playe
 
 type Phase = 'countdown' | 'play' | 'roundEnd';
 
-/** Fills empty seats with CPU bots so arenas always have 4 critters. */
-export function arenaPlayers(players: PlayerProfile[]): PlayerProfile[] {
+/** Fills empty seats with CPU bots so arenas always have `seats` critters (4 unless the game asks for more). */
+export function arenaPlayers(players: PlayerProfile[], seats = 4): PlayerProfile[] {
   const used = new Set(players.map((p) => p.color));
-  const out = players.slice(0, 4);
+  const out = players.slice(0, seats);
   let i = 0;
-  while (out.length < 4) {
+  while (out.length < seats) {
     const bot = cpuPlayer(i);
     const color = [palette.tangerine, palette.sky, palette.mint, palette.bubblegum, palette.grape, palette.sunshine].find((c) => !used.has(c)) ?? bot.color;
     used.add(color);
@@ -380,8 +395,12 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const { setup, paused, fx, onFinish, reducedMotion } = props;
   const { theme } = useTheme();
   const { width: winW, height: winH } = useWindowDimensions();
-  const teams = game.teams;
-  const players = useRef(arenaPlayers(setup.players).map((p, i) => (teams ? { ...p, color: teams.list[teams.of(i)]?.color ?? p.color } : p))).current;
+  const baseOpts: RealtimeOptions = { difficulty: setup.difficulty, variant: setup.variant, extra: setup.extra };
+  const layout = useRef(game.arrange?.(Math.min(4, setup.players.filter((p) => !p.cpu).length), baseOpts) ?? { seats: 4 }).current;
+  const opts: RealtimeOptions = { ...baseOpts, teams: layout.teams };
+  const teamOf = layout.teams;
+  const teams = game.teams && teamOf ? { list: game.teams.list, of: (i: number) => teamOf[i] ?? 0 } : undefined;
+  const players = useRef(arenaPlayers(setup.players, layout.seats).map((p, i) => (teams ? { ...p, color: teams.list[teams.of(i)]?.color ?? p.color } : p))).current;
   const humanSlots = players.map((p, i) => (p.cpu ? -1 : i)).filter((i) => i >= 0);
   const rounds = setup.variant === '1' ? 1 : setup.variant === '5' ? 5 : 3;
   /** "Fácil" runs the whole arena a bit slower for the youngest kids. */
@@ -392,7 +411,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const [count, setCount] = useState(3);
   const [roundWinner, setRoundWinner] = useState<number | null>(null);
   const [tally, setTally] = useState<number[]>(() => players.map(() => 0));
-  const stateRef = useRef<S>(game.init(players, setup.seed, { difficulty: setup.difficulty, variant: setup.variant }));
+  const stateRef = useRef<S>(game.init(players, setup.seed, opts));
   const bank = useRef<InputBank>(players.map(() => ({ ...NO_INPUT }))).current;
   const readKeys = useKeyboardInputs(humanSlots.length);
   const buf = useRef<number[]>(new Array(BUFFER_HEADER + game.slots * SPRITE_STRIDE).fill(0)).current;
@@ -539,7 +558,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         onFinish(result);
         return;
       }
-      stateRef.current = game.init(players, setup.seed + round * 101, { difficulty: setup.difficulty, variant: setup.variant });
+      stateRef.current = game.init(players, setup.seed + round * 101, opts);
       setHud(game.hud(stateRef.current));
       setRound((r) => r + 1);
       setCount(3);
@@ -576,7 +595,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
     <View style={{ height: hudH, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'nowrap' }}>
       {(teams ? teams.list.map((_, t) => players.findIndex((_p, i) => teams.of(i) === t)).filter((i) => i >= 0) : players.map((_, i) => i)).map((i) => ({ p: players[i], i })).map(({ p, i }) => (
         <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: p.color }}>
-          <Text style={{ fontSize: 15 }}>{teams ? players.filter((_p, k) => teams.of(k) === teams.of(i)).map((m) => m.emoji).join('') : p.emoji}</Text>
+          <Text style={{ fontSize: players.length > 6 ? 12 : 15 }}>{teams ? players.filter((_p, k) => teams.of(k) === teams.of(i)).map((m) => m.emoji).join('') : p.emoji}</Text>
           <Text variant="bodyBold" color={palette.ink}>
             {hud.scores[i]}
           </Text>

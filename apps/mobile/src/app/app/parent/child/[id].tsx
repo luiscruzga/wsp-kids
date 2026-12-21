@@ -15,7 +15,10 @@ import { formatChatStamp, formatCLP, formatDate, formatDateTime, formatDuration,
 import { mapsUrl } from '@/lib/location';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { ChildStudyCard } from '@/features/learn/ChildStudyCard';
+import { ChildCreationsCard } from '@/features/creations/ChildCreationsCard';
 import { ChildSkinsCard } from '@/features/skins/ChildSkinsCard';
+import { ChildTycoonCard } from '@/features/tiendita/ChildTycoonCard';
+import { ChildClubCard } from '@/features/club/ChildClubCard';
 import { ChildProgressCard } from '@/features/progress/ChildProgressCard';
 import { ChildProfilePanel } from '@/features/profile/ChildProfilePanel';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -373,7 +376,10 @@ export default function ChildDetail() {
       {tab === 'summary' && <SummaryTab child={child} />}
       {tab === 'summary' && <ChildStudyCard childId={child.id} childName={child.displayName} />}
       {tab === 'summary' && <ChildSkinsCard childId={child.id} childName={child.displayName} />}
+      {tab === 'summary' && <ChildTycoonCard childId={child.id} childName={child.displayName} />}
+      {tab === 'summary' && <ChildCreationsCard childId={child.id} childName={child.displayName} />}
       {tab === 'summary' && <ChildProgressCard childId={child.id} childName={child.displayName} />}
+      {tab === 'summary' && <ChildClubCard childId={child.id} childName={child.displayName} />}
       {tab === 'rooms' && <RoomsTab child={child} />}
       {tab === 'controls' && <ControlsTab child={child} />}
       {tab === 'profile' && <ProfileTab child={child} />}

@@ -840,3 +840,104 @@ export interface ChildProgress {
 export type { GameSpec } from '@/features/taller/spec';
 export interface GenerateGameInput { idea: string; base?: import('@/features/taller/spec').GameSpec }
 export interface GenerateGameResult { spec: import('@/features/taller/spec').GameSpec; source: 'ai' }
+
+// ───────────────────────── shared creations (Taller games + Mundo Pandi worlds) ─────────────────────────
+export type CreationKind = 'game' | 'world';
+/** Compact voxel text of `features/mundo/logic.ts` (`serialize`). */
+export interface WorldData { v: 1; blocks: string }
+export interface Creation {
+  id: string; kind: CreationKind; owner: User | null; title: string; emoji: string | null; thumbUrl: string | null;
+  shared: boolean; mine: boolean; liked: boolean; likeCount: number; playCount: number; remixOfId: string | null;
+  /** worlds */ blocks: number | null; /** games */ mechanic: string | null; createdAt: string; updatedAt: string;
+  /** Only in detail / create / update answers. */
+  data?: import('@/features/taller/spec').GameSpec | WorldData;
+}
+export interface CreationInput { kind: CreationKind; title: string; emoji?: string; data: unknown; shared?: boolean; thumbMediaId?: string | null; remixOfId?: string }
+export interface CreationPatch { title?: string; emoji?: string | null; data?: unknown; shared?: boolean; thumbMediaId?: string | null }
+export interface CreationRemix { remixOfId: string; kind: CreationKind; title: string; emoji: string | null; data: unknown }
+export interface CreationLikeResult { liked: boolean; likeCount: number }
+
+// ───────────────────────── Desfile de skins ─────────────────────────
+export interface ParadeTheme { id: string; title: string; emoji: string; hint: string }
+export interface ParadeEntry {
+  id: string;
+  day: string;
+  themeId: string;
+  user: User | null;
+  config: AvatarConfig;
+  skin: { id: string; name: string; textureUrl: string } | null;
+  mine: boolean;
+  myVote: number | null;
+  /** null = hidden: the day is open and I haven't voted this look yet. */
+  votes: number | null;
+  starsTotal: number | null;
+  createdAt: string;
+}
+export interface ParadePodium { day: string; theme: ParadeTheme; total: number; podium: { rank: number; entry: ParadeEntry }[]; myRank: number | null; iWon: boolean }
+export interface ParadeToday {
+  day: string;
+  theme: ParadeTheme;
+  closesAt: string;
+  myEntry: ParadeEntry | null;
+  friendEntries: number;
+  pendingVotes: number;
+  rewards: { enter: number; votes: number; votesNeeded: number; win: number };
+  yesterday: ParadePodium | null;
+  xp: XpResult | null;
+}
+export interface ParadeEntries extends Paginated<ParadeEntry> { day: string; theme: ParadeTheme; open: boolean }
+export interface ParadeEnterResult { entry: ParadeEntry; xp: XpResult | null }
+export interface ParadeVoteResult { entry: ParadeEntry; votesCast: number; xp: XpResult | null }
+
+// ───────────────────────── Mi tiendita (tycoon) ─────────────────────────
+export type TycoonCategory = 'ampliacion' | 'puesto' | 'maquina' | 'deco' | 'ayudante';
+export interface TycoonItem { id: string; name: string; emoji: string; category: TycoonCategory; cost: number; /** min stage 0–4 */ stage: number; pop: number; needsItems?: number }
+export interface TycoonShop { id: string; name: string; emoji: string; /** palette token */ color: string; products: string[] }
+export interface TycoonStage { stage: number; name: string; emoji: string }
+export interface TycoonEarn { source: 'chore' | 'homework' | 'learn' | 'challenge'; label: string; emoji: string; coins: number; hint: string }
+export interface TycoonCatalog { shops: TycoonShop[]; stages: TycoonStage[]; items: TycoonItem[]; earn: TycoonEarn[]; welcome: number }
+export interface TycoonCoinSource { source: 'welcome' | 'chore' | 'homework' | 'learn' | 'challenge'; label: string; emoji: string; count: number; coins: number }
+export interface TycoonCoins { earned: number; spent: number; balance: number; breakdown: TycoonCoinSource[] }
+export interface TycoonState {
+  userId: string; shop: string; name: string | null; stage: number; stageName: string; owned: string[]; hidden: string[]; popularity: number; total: number;
+  /** null when looking at a friend's shop. */
+  coins: TycoonCoins | null;
+  /** Only in GET /v1/users/:id/tycoon. */
+  owner?: User;
+}
+export interface TycoonBuyResult { item: TycoonItem; stageUp: boolean; state: TycoonState }
+export interface TycoonPatch { shop?: string; name?: string | null; layout?: { hidden: string[] } }
+
+// ───────────────────────── clubs (teams of friends + league of clubs) ─────────────────────────
+export type ClubColor = 'tangerine' | 'sunshine' | 'mint' | 'sky' | 'bubblegum' | 'grape' | 'lime';
+export interface ClubUser { id: string; displayName: string; avatarUrl: string | null }
+export interface Club { id: string; name: string; emoji: string; color: ClubColor; ownerId: string; memberCount: number; weekXp: number; createdAt: string }
+export interface ClubMember { user: ClubUser; role: 'owner' | 'member'; status: 'active' | 'invited'; level: number; weekXp: number; me: boolean; joinedAt: string }
+export interface ClubDetail extends Club { members: ClubMember[]; invited: ClubMember[]; rank: number | null; clubsInLeague: number; isOwner: boolean }
+export interface ClubInvite { club: Club; invitedBy: ClubUser | null; createdAt: string }
+export interface MyClub { club: ClubDetail | null; invites: ClubInvite[]; week: string; resetsAt: string; maxMembers: number; lastWeek: { week: string; rank: number; rewarded: boolean } | null }
+export interface ClubRank { rank: number; club: Club; friends: ClubUser[]; mine: boolean }
+export interface ClubLeaderboard extends Paginated<ClubRank> { week: string; resetsAt: string; myRank: number | null; topXp: number }
+export interface ChildClub { club: ClubDetail | null; invites: ClubInvite[]; maxMembers: number }
+export interface ClubInput { name: string; emoji?: string; color?: ClubColor }
+
+// ───────────────────────── mascotas (eggs, collection, swaps approved by parents) ─────────────────────────
+export type PetRarity = 'comun' | 'especial' | 'raro' | 'legendario';
+export type EggId = 'brote' | 'brillante' | 'cometa';
+export interface Pet { id: string; ownerId: string; species: string; speciesName: string; emoji: string; rarity: PetRarity; name: string | null; level: number; favorite: boolean; source: 'egg' | 'trade' | 'gift'; createdAt: string }
+export interface EggDef { id: EggId; name: string; emoji: string; price: number; /** percent per rarity, adds up to 100 */ odds: Record<PetRarity, number> }
+export interface PetSummary { stars: { earned: number; spent: number; balance: number }; eggs: EggDef[]; openedToday: number; dailyEggs: number; maxLevel: number; owned: string[]; totalSpecies: number }
+export interface EggResult { pet: Pet; isNew: boolean; leveledUp: boolean; refunded: boolean; egg: EggId; summary: PetSummary }
+export type PetTradeStatus = 'pending' | 'done' | 'rejected' | 'cancelled';
+export interface PetTrade { id: string; from: User | null; to: User | null; offer: Pet | null; want: Pet | null; status: PetTradeStatus; toKidOk: boolean; fromParentOk: boolean; toParentOk: boolean; createdAt: string; updatedAt: string }
+export interface ParentPetTrade extends PetTrade { myChildIds: string[]; needsMyApproval: boolean }
+export interface ChildPets extends Paginated<Pet> { summary: PetSummary }
+
+// ───────────────────────── Conquista de mundos (Mundo Pandi) ─────────────────────────
+export interface FlagClub { id: string; name: string; emoji: string; color: string }
+/** `user` is null when the holder is not one of my friends (anonymous "otro peque"). */
+export interface WorldFlag { user: { id: string; displayName: string; avatarUrl: string | null } | null; club: FlagClub | null; timeMs: number; mine: boolean }
+export interface ConquestWorld extends Creation { flag: WorldFlag | null; myBestMs: number | null }
+export interface FlagState { flag: WorldFlag | null; top: WorldFlag[]; myBestMs: number | null }
+export interface ConquerResult extends FlagState { improved: boolean; conquered: boolean }
+export interface ConquestSummary { worlds: number; conquered: number; flags: number; club: FlagClub | null; clubFlags: number; clubs: { club: FlagClub; flags: number; mine: boolean }[] }

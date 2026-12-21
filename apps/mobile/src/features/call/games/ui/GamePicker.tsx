@@ -1,5 +1,5 @@
 /**
- * Game picker for calls, in sections: party games on the video tiles ("En la llamada"), arcade
+ * Game picker for calls, in sections: live arena games ("Fiesta en vivo"), party games on the video tiles ("En la llamada"), arcade
  * board games played by turns ("Juegos de mesa"), and school trivia from a study pack.
  */
 import { ChevronLeft } from 'lucide-react-native';
@@ -18,11 +18,13 @@ import type { StudyPackSummary, Subject } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { playableRounds, type ColeOpts } from '../logic/cole';
+import { TEAM_SIZES, type FiestaOpts } from '../logic/fiesta';
 import { planSeats, TABLETOP, TABLETOP_IDS, type MesaOpts } from '../logic/mesa';
 import { GAME_LIST } from '../registry';
+import { RT_GAMES, RT_IDS, rtLayout } from '../rt/sims';
 import type { GameId } from '../types';
 
-type Step = { k: 'list' } | { k: 'mesa'; tb: string } | { k: 'cole' };
+type Step = { k: 'list' } | { k: 'mesa'; tb: string } | { k: 'cole' } | { k: 'fiesta'; rt: string };
 
 interface Props {
   visible: boolean;
@@ -42,8 +44,8 @@ export function GamePicker({ visible, onClose, onPick, players, video, seatOrder
     if (!visible) setStep({ k: 'list' });
   }, [visible]);
 
-  const title = step.k === 'mesa' ? `${TURN_BASED_GAMES[step.tb].def.emoji} ${TURN_BASED_GAMES[step.tb].def.title}` : step.k === 'cole' ? '🎒 Trivia del colegio' : '🎲 Juegos en la llamada';
-  const subtitle = step.k === 'mesa' ? 'Arma la mesa y ¡a jugar!' : step.k === 'cole' ? 'Elige un tema y repasen juntos' : 'Elige uno y juega con tu pandilla';
+  const title = step.k === 'fiesta' ? `${RT_GAMES[step.rt].emoji} ${RT_GAMES[step.rt].title}` : step.k === 'mesa' ? `${TURN_BASED_GAMES[step.tb].def.emoji} ${TURN_BASED_GAMES[step.tb].def.title}` : step.k === 'cole' ? '🎒 Trivia del colegio' : '🎲 Juegos en la llamada';
+  const subtitle = step.k === 'fiesta' ? 'Todos a la vez, cada uno con su control' : step.k === 'mesa' ? 'Arma la mesa y ¡a jugar!' : step.k === 'cole' ? 'Elige un tema y repasen juntos' : 'Elige uno y juega con tu pandilla';
 
   return (
     <AppModal visible={visible} onClose={onClose} title={title} subtitle={subtitle} maxWidth={680}>
@@ -55,7 +57,8 @@ export function GamePicker({ visible, onClose, onPick, players, video, seatOrder
           </Text>
         </Pressable>
       )}
-      {step.k === 'list' && <GameList players={players} video={video} onPick={(id) => onPick(id)} onMesa={(tb) => setStep({ k: 'mesa', tb })} onCole={() => setStep({ k: 'cole' })} />}
+      {step.k === 'list' && <GameList players={players} video={video} onPick={(id) => onPick(id)} onMesa={(tb) => setStep({ k: 'mesa', tb })} onCole={() => setStep({ k: 'cole' })} onFiesta={(rt) => setStep({ k: 'fiesta', rt })} />}
+      {step.k === 'fiesta' && <FiestaSetup rt={step.rt} seatOrder={seatOrder} names={names} onStart={(o) => onPick('fiesta', o)} />}
       {step.k === 'mesa' && <MesaSetup tb={step.tb} seatOrder={seatOrder} names={names} onStart={(o) => onPick('mesa', o)} />}
       {step.k === 'cole' && <ColeSetup onStart={(o) => onPick('cole', o)} />}
     </AppModal>
@@ -114,7 +117,7 @@ function Icon({ emoji, color, size = 54 }: { emoji: string; color: string; size?
   );
 }
 
-function GameList({ players, video, onPick, onMesa, onCole }: { players: number; video: boolean; onPick: (id: GameId) => void; onMesa: (tb: string) => void; onCole: () => void }) {
+function GameList({ players, video, onPick, onMesa, onCole, onFiesta }: { players: number; video: boolean; onPick: (id: GameId) => void; onMesa: (tb: string) => void; onCole: () => void; onFiesta: (rt: string) => void }) {
   const [open, setOpen] = useState<GameId | null>(null);
   return (
     <View style={{ gap: 12 }}>
@@ -133,6 +136,28 @@ function GameList({ players, video, onPick, onMesa, onCole }: { players: number;
           </View>
         </StickerPress>
       </Animated.View>
+
+      <Section emoji="🕹️" title="Fiesta en vivo" hint="Acción todos a la vez, hasta 8 amigos. Cada uno mueve su personaje desde su teléfono." />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {RT_IDS.map((rt, i) => {
+          const g = RT_GAMES[rt];
+          return (
+            <Animated.View key={rt} entering={FadeInDown.delay(i * 35).springify()} style={{ flexGrow: 1, flexBasis: 200 }}>
+              <StickerPress onPress={() => onFiesta(rt)} label={g.title}>
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <Icon emoji={g.emoji} color={g.color} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="h3">{g.title}</Text>
+                    <Text variant="tiny" muted>
+                      {g.teams ? 'Por equipos · hasta 8' : 'Hasta 4 a la vez'}
+                    </Text>
+                  </View>
+                </View>
+              </StickerPress>
+            </Animated.View>
+          );
+        })}
+      </View>
 
       <Section emoji="🎲" title="Juegos de mesa" hint="Por turnos, cada uno desde su teléfono. Si faltan jugadores, juega Pandi Bot." />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -275,6 +300,82 @@ function MesaSetup({ tb, seatOrder, names, onStart }: { tb: string; seatOrder: s
         ))}
       </View>
       <Button label="¡A jugar! 🎲" size="lg" full onPress={() => onStart({ tb, bots: plan.bots, difficulty, variant, names, seat: seatOrder })} />
+    </Animated.View>
+  );
+}
+
+const ROUND_OPTIONS = [
+  { value: 1, label: '1 ronda' },
+  { value: 3, label: '3 rondas' },
+  { value: 5, label: '5 rondas' },
+];
+const SIZE_LABEL: Record<string, string> = { '2': '2 contra 2', '3': '3 contra 3', '4': '4 contra 4', '3x2': '3 equipos de 2' };
+
+function FiestaSetup({ rt, seatOrder, names, onStart }: { rt: string; seatOrder: string[]; names: Record<string, string>; onStart: (o: FiestaOpts) => void }) {
+  const g = RT_GAMES[rt];
+  const [rounds, setRounds] = useState(3);
+  const [difficulty, setDifficulty] = useState<Difficulty>('normal');
+  const [size, setSize] = useState('2');
+  const seated = seatOrder.slice(0, g.maxKids);
+  const watching = seatOrder.length - seated.length;
+  const layout = rtLayout(rt, seated.length, size);
+  const bots = layout.seats - seated.length;
+  return (
+    <Animated.View entering={FadeIn} style={{ gap: 14 }}>
+      <Text variant="small" muted>
+        {g.blurb}
+      </Text>
+      <View style={{ gap: 6 }}>
+        <Text variant="bodyBold">Juegan</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {seated.map((id, i) => (
+            <Chip key={id} label={i === 0 ? `🙋 ${names[id] ?? 'Tú'} (tú)` : `🙂 ${names[id] ?? 'Amigo'}`} color={palette.sunshine} />
+          ))}
+          {Array.from({ length: bots }, (_, i) => (
+            <Chip key={`bot-${i}`} label="🤖 Pandi Bot" color={palette.sky} />
+          ))}
+        </View>
+        {watching > 0 && (
+          <Text variant="small" muted>
+            👀 {watching === 1 ? '1 amigo mira' : `${watching} amigos miran`} (máximo {g.maxKids} a la vez).
+          </Text>
+        )}
+      </View>
+      {g.teams && (
+        <View style={{ gap: 6 }}>
+          <Text variant="bodyBold">Tamaño de los equipos</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {TEAM_SIZES.filter((v) => (v === '3x2' ? seated.length <= 6 : true)).map((v) => (
+              <Chip key={v} label={SIZE_LABEL[v]} selected={size === v} onPress={() => setSize(v)} />
+            ))}
+          </View>
+          <Text variant="small" muted>
+            Antes de partir, cada uno elige su equipo.
+          </Text>
+        </View>
+      )}
+      <View style={{ gap: 6 }}>
+        <Text variant="bodyBold">Rondas</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {ROUND_OPTIONS.map((o) => (
+            <Chip key={o.value} label={o.label} selected={rounds === o.value} onPress={() => setRounds(o.value)} />
+          ))}
+        </View>
+      </View>
+      {bots > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text variant="bodyBold">Pandi Bot juega…</Text>
+          <Segmented options={DIFFS} value={difficulty} onChange={setDifficulty} />
+        </View>
+      )}
+      <View style={{ gap: 4 }}>
+        {g.rules.map((r) => (
+          <Text key={r} variant="small" muted>
+            • {r}
+          </Text>
+        ))}
+      </View>
+      <Button label="¡A jugar! 🕹️" size="lg" full onPress={() => onStart({ rt, rounds, difficulty, size, seat: seatOrder })} />
     </Animated.View>
   );
 }

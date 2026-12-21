@@ -233,6 +233,26 @@ type StickerSound = 'boing' | 'pop' | 'tada' | 'risa' | 'redoble' | 'silbido' | 
 - Timeout 4 s por llamada, caché en memoria (búsqueda 10 min, tendencias 1 h, fichas 24 h).
 - Catálogo: `scripts/build-catalog.ts` genera `src/db/catalog.generated.json` (solo imágenes de CDNs oficiales) y `npm run db:seed` lo aplica de forma idempotente.
 
+### Desfile de skins (tema diario, looks y votos entre amigos)
+Solo rol `child` (otros → 403). Cada día (zona `APP_TZ`) hay un tema fijo del catálogo propio (`services/parade.ts`, ≥ 40 temas). Un look es visible para su dueño y sus amigos aprobados; lo demás → 404.
+```ts
+interface ParadeTheme { id: string; title: string /* 'Día de playa' */; emoji: string; hint: string; }
+interface ParadeEntry { id: string; day: string /* YYYY-MM-DD */; themeId: string; user: User | null;
+  config: AvatarConfig /* foto del look; skinId null si la skin ya no existe */; skin: { id: string; name: string; textureUrl: string } | null;
+  mine: boolean; myVote: number | null /* 1..5 */;
+  votes: number | null; starsTotal: number | null /* null = oculto: día abierto y aún no voto ese look (el mío siempre se ve) */; createdAt: string; }
+interface ParadePodium { day: string; theme: ParadeTheme; total: number; podium: { rank: number; entry: ParadeEntry }[] /* top 3 de mi círculo (yo + amigos) */;
+  myRank: number | null; iWon: boolean /* 1.er lugar con ≥ 2 looks y ≥ 1 voto */; }
+interface ParadeToday { day: string; theme: ParadeTheme; closesAt: string /* ISO, medianoche de la app */; myEntry: ParadeEntry | null;
+  friendEntries: number; pendingVotes: number; rewards: { enter: number; votes: number; votesNeeded: number; win: number } /* XP */;
+  yesterday: ParadePodium | null; xp: XpResult | null /* bono del ganador, la primera vez que mira el podio */; }
+```
+- `GET /v1/parade/today` → `ParadeToday`.
+- `GET /v1/parade/entries?day&page&pageSize (≤ 50)&sort=createdAt|stars&order` → paginado `ParadeEntry` + `{ day, theme, open }`. Solo mi círculo. `day` futuro → 400. Con el día abierto, `sort=stars` se ignora (no filtra puntajes ocultos).
+- `POST /v1/parade/entries {}` → **201** `{ entry: ParadeEntry, xp: XpResult | null }`. Toma el avatar guardado (`GET /v1/avatar`) con la skin puesta. Sin avatar 3D → 409; ya presentó hoy → 409; skin `source: 'image'` con `canImages` apagado → 403 `disabled`. XP por participar una vez al día.
+- `PUT /v1/parade/entries/:id/vote { stars: 1..5 }` → `{ entry: ParadeEntry, votesCast: number, xp: XpResult | null }`. Solo looks de amigos (ajeno → 404), no el propio (409), solo del día abierto (409). Se puede cambiar el voto. Bono de XP una vez al día al votar a `votesNeeded` amigos.
+- El XP del desfile se registra como evento `challenge` con `refId` `parade:<día>`, `parade-vote:<día>` o `parade-win:<día>` (una vez por peque y ref).
+
 ### Taller de juegos (minijuegos creados por los peques)
 Los juegos viven **en el dispositivo** (no se guardan en el servidor en esta versión). El servidor solo convierte una idea en una especificación validada; la IA **nunca genera código**.
 ```ts
@@ -254,6 +274,105 @@ interface GameSpec { v: 1; title: string /* 1..30 */; emoji: string; mechanic: M
   - Sin `ANTHROPIC_API_KEY` → 503 `ai_unavailable` (la app usa entonces su generador local por palabras clave).
   - Límites: 6/min por usuario (429 `rate_limited`) y **20 al día** por peque (ventana móvil de 24 h, contada en `audit_log` con la acción `creator.generate`).
 - Las partidas se reportan como cualquier juego: `POST /v1/progress/plays` con `kind: 'arcade'`, `gameId: 'taller'`.
+
+
+### Creaciones compartidas (juegos del Taller y mundos de Mundo Pandi)
+El dispositivo sigue siendo la fuente: el servidor guarda la copia **publicada**. Visibles para: dueño, sus padres/admin y amigos aprobados si `shared`. Si no, **404**.
+```ts
+type CreationKind = 'game' | 'world';
+interface WorldData { v: 1; blocks: string /* 'm1;clave.bloque[.largo],…' en base 36; grilla 24×16×24, bloque 1..64 */ }
+interface Creation { id: string; kind: CreationKind; owner: User | null; title: string /* ≤ 40, moderado */; emoji: string | null; thumbUrl: string | null;
+  shared: boolean; mine: boolean; liked: boolean; likeCount: number; playCount: number; remixOfId: string | null;
+  blocks: number | null /* mundos */; mechanic: string | null /* juegos */; createdAt: string; updatedAt: string;
+  data?: GameSpec | WorldData /* solo en detalle, POST y PATCH; los listados no lo traen */ }
+```
+- `GET /v1/creations?scope=mine|friends (def mine)&kind&q&page&pageSize (≤ 50)&sort=createdAt|updatedAt|likeCount|title&order` → paginado `Creation` (sin `data`). `friends`: creaciones con `shared` de amigos aprobados (adultos: vacío).
+- `POST /v1/creations { kind, title, emoji?, data, shared? (def true), thumbMediaId?, remixOfId? }` (solo `child`; otros 403) → `Creation` **201**. `data` validado estricto según `kind` (400) y ≤ 200 KB (cuerpo ≤ 256 KB → 413). Título y textos del juego moderados → 422 `inappropriate`. `thumbMediaId`: imagen propia subida con `avatar: true` (si no, 404). `remixOfId`: creación visible y del mismo `kind` (404 / 409). Máx. 60 por peque → 409.
+- `GET /v1/creations/:id` → `Creation` con `data`. `PATCH /v1/creations/:id { title?, emoji?, data?, shared?, thumbMediaId? }` → `Creation` (solo dueño; si no, 404; el `kind` no cambia). `DELETE /v1/creations/:id` → **204**.
+- `POST /v1/creations/:id/like` → `{ liked: true, likeCount }` (idempotente; solo `child`, 403; la propia → 409). `DELETE /v1/creations/:id/like` → `{ liked: false, likeCount }`.
+- `POST /v1/creations/:id/remix` → `{ remixOfId, kind, title, emoji, data }`: datos para copiar a la biblioteca local ("Hacer mi versión"). Al publicar la copia se envía `remixOfId`.
+- `POST /v1/creations/:id/play { score? }` → `{ playCount, count, bestScore }`: suma una partida/visita y guarda el mejor puntaje del visitante. Los adultos no cuentan.
+- Padres: `GET /v1/parent/children/:id/creations?kind&page&pageSize` → paginado `Creation` (todas las del hijo, compartidas o no; ajeno → 404).
+
+### Conquista de mundos (pasear por mundos compartidos y ganar su bandera)
+Un mundo compartido esconde 5 estrellas (el cliente las ubica de forma determinista). Quien las junta en menos tiempo tiene la **bandera**; las banderas también cuentan para el club del peque. Los tiempos viven en `creation_visits.bestTimeMs`.
+```ts
+interface FlagClub { id: string; name: string; emoji: string; color: string }
+interface WorldFlag { user: { id: string; displayName: string; avatarUrl: string | null } | null /* null si quien la tiene no es mi amigo */; club: FlagClub | null; timeMs: number; mine: boolean }
+interface ConquestWorld extends Creation { flag: WorldFlag | null; myBestMs: number | null }
+interface FlagState { flag: WorldFlag | null; top: WorldFlag[] /* 5 mejores */; myBestMs: number | null }
+```
+- `GET /v1/conquest/worlds?page&pageSize (≤ 50)&sort=updatedAt|likeCount|playCount|title&order` (solo `child`; otros 403) → paginado `ConquestWorld` (sin `data`): mundos con `shared` de amigos aprobados y los propios compartidos.
+- `GET /v1/conquest/summary` (solo `child`) → `{ worlds, conquered, flags, club: FlagClub | null, clubFlags, clubs: { club, flags, mine }[] /* top 10 */ }`, calculado sobre los mundos que el peque puede ver.
+- `GET /v1/creations/:id/flag` → `FlagState` (no visible → 404; un juego → 409).
+- `POST /v1/creations/:id/conquer/start` (solo `child`; no visible → 404; juego o mundo sin compartir → 409; mundo sin estrellas → 409; 30/min) → **201** `{ runId, stars }`. El servidor guarda la hora de inicio (`creation_visits.meta.run`); un nuevo inicio reemplaza al anterior.
+- `POST /v1/creations/:id/conquer { runId, timeMs /* entero, 1.500 a 1.800.000 */ }` (mismos permisos; 30/min) → `FlagState & { improved, conquered }`. El recorrido se consume siempre (un inicio, un resultado). **409** si el `runId` no es el vigente, si `timeMs` supera el tiempo real transcurrido desde el inicio (+1,5 s de margen) o si es menor que el mínimo físico (el recorrido en línea recta más corto entre las estrellas a la velocidad máxima de caminata; el servidor ubica las mismas estrellas que la app con `services/mundo-walk.ts`). Solo guarda el tiempo si mejora el propio. `conquered` es true cuando la bandera cambia de manos hacia mí; quien la tenía recibe la notificación `world_flag_lost` (`data.creationId`, sin push).
+- Empates: gana quien marcó primero su mejor tiempo (`creation_visits.meta.bestAt`).
+
+### Mi tiendita (tycoon que crece con tareas, deberes y Aprender)
+Sin dinero real, sin ingresos por tiempo ni temporizadores. Las monedas se **derivan** en el servidor de lo que ya registra el progreso; saldo = ganadas − `user_economy.coinsSpent`. Estado en `user_economy.tycoon` (`{ shop, name, owned[], hidden[] }`).
+```ts
+interface TycoonItem { id: string; name: string; emoji: string; category: 'ampliacion' | 'puesto' | 'maquina' | 'deco' | 'ayudante'; cost: number; stage: number /* etapa mínima 0–4 */; pop: number; needsItems?: number /* ampliaciones: cosas que debe tener la tienda */; }
+interface TycoonShop { id: string /* heladeria | panaderia | jugueteria | libreria | jugos | floreria */; name: string; emoji: string; color: string /* token de la paleta */; products: string[]; }
+interface TycoonCatalog { shops: TycoonShop[]; stages: { stage: number; name: string; emoji: string }[] /* Carrito, Puesto, Local, Tienda, Gran tienda */; items: TycoonItem[] /* 46 */; earn: { source: 'chore' | 'homework' | 'learn' | 'challenge'; label: string; emoji: string; coins: number; hint: string }[]; welcome: number; }
+interface TycoonCoins { earned: number; spent: number; balance: number; breakdown: { source: 'welcome' | 'chore' | 'homework' | 'learn' | 'challenge'; label: string; emoji: string; count: number; coins: number }[]; }
+interface TycoonState { userId: string; shop: string; name: string | null; stage: number /* = ampliaciones compradas */; stageName: string; owned: string[]; hidden: string[]; popularity: number; total: number; coins: TycoonCoins | null /* null al ver la de un amigo */; owner?: User; }
+```
+- **Conversión**: regalo de bienvenida 60 · tarea de casa aprobada (`xp_events.source = 'chore'`) 40 · deber del colegio (`homework`) 30 · desafío cobrado (`challenge`) 15 · partida de Aprender que dio XP (`plays.kind = 'learn'`, `xp > 0`) 5 + 5 por estrella. Jugar Arcade o pasar tiempo en la app **no** da monedas; los topes anti-trampa del progreso también limitan las monedas.
+- `GET /v1/tycoon/catalog` → `TycoonCatalog` (cualquier sesión).
+- `GET /v1/tycoon` → `TycoonState` con `coins` (solo `child`; adultos 403).
+- `POST /v1/tycoon/buy { itemId }` → `{ item, stageUp, state }`. Inexistente → 404 · ya comprado → 409 · etapa insuficiente, ampliación anterior faltante o pocas cosas para ampliar → 423 `locked` · sin saldo → 409 con `details.missing`. Máx. 30/min.
+- `PATCH /v1/tycoon { shop?, name? (≤ 30, moderado → 422; null lo borra), layout?: { hidden: string[] } }` → `TycoonState`. Cambiar de negocio es gratis; `hidden` solo acepta cosas propias (no ampliaciones).
+- `GET /v1/users/:id/tycoon` → `TycoonState` + `owner`, con `coins: null` (solo lectura). Visible para el dueño, amigos aprobados, sus padres y admin; si no, 404.
+- Padres: `GET /v1/parent/children/:id/tycoon` → `TycoonState` con `coins` (ajeno → 404).
+
+### Clubes (equipos de amigos y liga de clubes)
+Solo `child` (otros roles → 403). Un club activo por peque, máx. **8** integrantes. Solo el dueño invita, y solo a sus amigos aprobados. Entre integrantes se ve únicamente `ClubUser` (sin código de amistad).
+```ts
+type ClubColor = 'tangerine' | 'sunshine' | 'mint' | 'sky' | 'bubblegum' | 'grape' | 'lime';
+interface ClubUser { id: string; displayName: string; avatarUrl: string | null; }
+interface Club { id: string; name: string /* 2–30, moderado */; emoji: string; color: ClubColor; ownerId: string; memberCount: number; weekXp: number /* suma del XP semanal de los integrantes activos */; createdAt: string; }
+interface ClubMember { user: ClubUser; role: 'owner' | 'member'; status: 'active' | 'invited'; level: number; weekXp: number; me: boolean; joinedAt: string; }
+interface ClubDetail extends Club { members: ClubMember[] /* activos, mayor aporte primero */; invited: ClubMember[]; rank: number | null; clubsInLeague: number; isOwner: boolean; }
+interface ClubInvite { club: Club; invitedBy: ClubUser | null; createdAt: string; }
+interface MyClub { club: ClubDetail | null; invites: ClubInvite[] /* vacío si ya tengo club */; week: string; resetsAt: string; maxMembers: number;
+  lastWeek: { week: string; rank: number; rewarded: boolean } | null /* solo en la primera visita de la semana */; }
+interface ClubRank { rank: number; club: Club; friends: ClubUser[] /* solo yo y mis amigos aprobados */; mine: boolean; }
+```
+- `GET /v1/clubs/me` → `MyClub`. La primera visita de la semana liquida la anterior: si el club fue 1.º entre los clubes del círculo de sus integrantes (con XP y al menos un rival), cada integrante activo recibe un cofre (`source: 'club:<semana>'`).
+- `GET /v1/clubs/leaderboard?page&pageSize (≤ 50)` → paginado `ClubRank` + `{ week, resetsAt, myRank, topXp }`. Clubes donde estamos yo o mis amigos aprobados, por XP de la semana (misma semana y zona horaria que la liga individual).
+- `POST /v1/clubs { name, emoji?, color? }` → `ClubDetail` **201**. Nombre moderado → 422 `inappropriate`. Ya tengo club → 409.
+- `PATCH /v1/clubs/:id { name?, emoji?, color? }` → `ClubDetail` (solo dueño; integrante → 403; ajeno → 404). `DELETE /v1/clubs/:id` → **204** (solo dueño).
+- `POST /v1/clubs/:id/invite { userId }` → `ClubDetail` **201** (dueño). No es amigo aprobado → 404; ya invitado/integrante, club lleno o demasiadas invitaciones (12 cupos entre activos e invitados) → 409. Notificación `club_invite` con push.
+- `POST /v1/clubs/:id/accept` → `ClubDetail` (sin invitación → 404; ya tengo club o club lleno → 409; borra mis otras invitaciones). `POST /v1/clubs/:id/decline` → `{ ok }`.
+- `POST /v1/clubs/:id/leave` → `{ ok }`. Si sale el dueño, pasa al integrante más antiguo (se cancelan las invitaciones pendientes); si no queda nadie, el club se borra.
+- `DELETE /v1/clubs/:id/members/:userId` → `ClubDetail` (dueño: saca a un integrante o cancela una invitación; a sí mismo → 400).
+- Padres: `GET /v1/parent/children/:id/club` → `{ club: ClubDetail | null, invites: ClubInvite[], maxMembers }` (solo lectura; hijo ajeno → 404).
+
+### Mascotas (huevos con estrellas de Aprender, álbum e intercambios)
+Todo es cosmético: no hay dinero real, temporizadores ni rachas. Solo `role=child` (otros → 403), salvo las rutas `/v1/parent/…`.
+```ts
+type PetRarity = 'comun' | 'especial' | 'raro' | 'legendario';
+interface Pet { id: string; ownerId: string; species: string /* id del catálogo (40 especies; ids y rarezas duplicados en services/pets-catalog.ts y features/mascotas/catalog.ts) */; speciesName: string; emoji: string; rarity: PetRarity;
+  name: string | null /* apodo ≤ 20, moderado */; level: number /* 1..10 */; favorite: boolean; source: 'egg' | 'trade' | 'gift'; createdAt: string; }
+interface EggDef { id: 'brote' | 'brillante' | 'cometa'; name: string; emoji: string; price: number /* estrellas: 5 | 12 | 25 */; odds: Record<PetRarity, number> /* % visibles, suman 100 */; }
+interface PetSummary { stars: { earned: number /* suma de plays.stars con kind 'learn' */; spent: number; balance: number }; eggs: EggDef[]; openedToday: number; dailyEggs: number /* 8 */; maxLevel: number /* 10 */;
+  owned: string[] /* especies que tiene */; totalSpecies: number; }
+interface EggResult { pet: Pet; isNew: boolean; leveledUp: boolean /* repetida: sube de nivel la que ya tenía */; refunded: boolean /* ya estaba en nivel máximo: el huevo no costó */; egg: EggDef['id']; summary: PetSummary; }
+interface PetTrade { id: string; from: User | null; to: User | null; offer: Pet | null; want: Pet | null; status: 'pending' | 'done' | 'rejected' | 'cancelled'; toKidOk: boolean; fromParentOk: boolean; toParentOk: boolean; createdAt: string; updatedAt: string; }
+interface ParentPetTrade extends PetTrade { myChildIds: string[]; needsMyApproval: boolean; }
+```
+- `GET /v1/pets?page&pageSize (≤ 50, def 50)&sort=createdAt|level|rarity&order` → paginado `Pet` (las mías; una por especie).
+- `GET /v1/pets/summary` → `PetSummary`.
+- `POST /v1/pets/eggs/open { egg }` → **201** `EggResult`. El servidor decide la mascota. Sin estrellas suficientes → 409; tope diario (día de Chile) → 429 `rate_limited`.
+- `PATCH /v1/pets/:id { name?: string | null, favorite?: boolean }` → `Pet` (ajena → 404; nombre inapropiado → 422 `inappropriate`).
+- `GET /v1/users/:id/pets?…` → paginado `Pet` de un amigo aprobado (o yo); si no es amigo → 404.
+- `GET /v1/pets/trades?status&page&pageSize&order` → paginado `PetTrade` (propuestos por mí o para mí).
+- `POST /v1/pets/trades { toUserId, offerPetId, wantPetId }` → **201** `PetTrade`. Solo amigos aprobados (404), mascotas de cada dueño (404). 409 si: ya hay 3 propuestas mías abiertas, alguna mascota está en otro intercambio abierto, o alguno ya tiene esa especie. Aviso al otro peque.
+- `POST /v1/pets/trades/:id/accept` (solo quien lo recibe) → `PetTrade` con `toKidOk: true`; avisa a los padres de ambos (`pet_trade_request`). `…/reject` (quien lo recibe) y `…/cancel` (quien lo propuso) lo cierran. Cerrado → 409; no participante → 404.
+- Padres: `GET /v1/parent/pet-trades?status&page&pageSize&order` → paginado `ParentPetTrade` (intercambios donde participa algún hijo). `POST /v1/parent/pet-trades/:id/approve` → marca la aprobación del lado de sus hijos (si el otro peque aún no acepta → 409); cuando hay aceptación y aprobación de un adulto de **cada** peque, las mascotas cambian de dueño en una sola sentencia que revalida dueños y especies (si algo cambió → `cancelled`). `…/reject` → `rejected`. Ajeno → 404.
+- Padres: `GET /v1/parent/children/:id/pets?…` → paginado `Pet` + `{ summary: PetSummary }` (hijo ajeno → 404).
+- Notificaciones: `pet_trade`, `pet_trade_request` (padres), `pet_trade_done`, `pet_trade_cancelled`; `data: { tradeId }`.
 
 ### Tiempo de pantalla
 - Contabilidad: cada `GET /v1/sync` (la app lo consulta cada pocos segundos en primer plano) o `POST /v1/screen-time/heartbeat` de un niño suma `min(tiempo desde el tick anterior, 75 s)`, y solo si el tick anterior fue hace < 2 min (app cerrada = no suma). Día en `APP_TZ`.
@@ -447,6 +566,7 @@ interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y con
 Normaliza (minúsculas, sin acentos, leetspeak `4→a 3→e 1→i 0→o 5→s 7→t @→a $→s`, letras repetidas, separadores `p.u.t.a`), compara contra términos base (ES-CL + ES neutro + EN) y términos de la tabla `moderation_terms`. Categorías y severidad en `Alert`. Detecta además datos personales (teléfonos, emails, direcciones, "dónde vives"), contacto con extraños ("no le digas a tus papás", "agrégame en…"), estafas Roblox ("robux gratis", "dame tu contraseña"). Si `maskBadWords`, el `body` guardado se enmascara (`p***`) para los demás; el texto original queda en `bodyOriginal` visible sólo para padres del emisor y admin. Cada mensaje marcado crea `Alert` para **los padres de todos los niños de la sala** (con `senderName`), y envía push (Expo + Web Push) según `alertSensitivity`.
 
 ## Notas de implementación (desviaciones/añadidos respecto al borrador)
+- **Carreras (requests simultáneos)**: Neon por HTTP no tiene transacciones interactivas, así que las reglas de "una sola vez" las garantizan índices únicos (migración `0011_race_guards`): una mascota por especie y peque (`pets_owner_species_uq`), un club activo por peque (`club_members_one_active_uq`), un cofre de club por peque y semana (`chests_club_week_uq`) y premios del desfile de una sola vez (`xp_events_once_uq`). Abrir huevos usa el contador `eggsOpened` como versión (tope diario exacto); comprar en la tiendita exige que `coinsSpent` no haya cambiado. Los cupos de club se revisan después de escribir y se deshace el que sobra.
 
 - `Message.bodyOriginal?: string` aparece **solo** en vistas de padres (`/v1/parent/rooms/:id/messages`, `/v1/parent/messages`) cuando el emisor es su hijo/a (o para admin) y el mensaje fue enmascarado.
 - `Message.meta` puede incluir `callId` (mensajes `call`) y `clientId` (eco del `clientId` enviado, para reconciliar mensajes optimistas).

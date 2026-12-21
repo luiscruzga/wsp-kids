@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   ListChecks,
   MessageCircleHeart,
+  PawPrint,
   ScrollText,
   ShieldAlert,
   ShieldBan,
@@ -36,7 +37,7 @@ export function navFor(role: Role | undefined): NavItem[] {
     return [
       { href: '/app/chats', label: 'Chats', icon: MessageCircleHeart, primary: true, match: /^\/app\/chats/ },
       { href: '/app/learn', label: 'Aprender', icon: GraduationCap, primary: true },
-      { href: '/app/arcade', label: 'Arcade', icon: Joystick, primary: true, match: /^\/app\/(arcade|taller|mundo)/ },
+      { href: '/app/arcade', label: 'Arcade', icon: Joystick, primary: true, match: /^\/app\/(arcade|taller|mundo|club|desfile|mascotas|tiendita)/ },
       { href: '/app/logros', label: 'Logros', icon: Trophy, primary: true, match: /^\/app\/logros/ },
       { href: '/app/games', label: 'Juegos', icon: Gamepad2, primary: true },
       { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },
@@ -64,6 +65,7 @@ export function navFor(role: Role | undefined): NavItem[] {
     { href: '/app/parent/learn', label: 'Aprendizaje', icon: GraduationCap },
     { href: '/app/parent/school', label: 'Colegio', icon: School },
     { href: '/app/parent/purchases', label: 'Compras', icon: HandCoins },
+    { href: '/app/parent/trades', label: 'Intercambios', icon: PawPrint },
     { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
     { href: '/app/profile', label: 'Perfil', icon: UserRound, primary: true },
   ];

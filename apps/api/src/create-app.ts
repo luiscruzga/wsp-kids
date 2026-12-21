@@ -12,6 +12,10 @@ import { authRoutes } from './routes/auth.js';
 import { avatarRoutes, parentAvatarRoutes } from './routes/avatar.js';
 import { callRoutes } from './routes/calls.js';
 import { creatorRoutes } from './routes/creator.js';
+import { parentTycoonRoutes, tycoonRoutes } from './routes/tycoon.js';
+import { paradeRoutes } from './routes/parade.js';
+import { creationRoutes, parentCreationRoutes } from './routes/creations.js';
+import { conquestRoutes } from './routes/conquest.js';
 import { gameRoutes } from './routes/games.js';
 import { gifRoutes } from './routes/gifs.js';
 import { kidRoutes } from './routes/kids.js';
@@ -25,7 +29,9 @@ import { stickerRoutes } from './routes/stickers.js';
 import { parentScreenTimeRoutes, screenTimeRoutes } from './routes/screen-time.js';
 import { parentSchoolRoutes, schoolRoutes } from './routes/school.js';
 import { parentStudyRoutes, studyRoutes } from './routes/study.js';
+import { clubRoutes, parentClubRoutes } from './routes/clubs.js';
 import { parentProgressRoutes, progressRoutes } from './routes/progress.js';
+import { friendPetRoutes, parentPetRoutes, petRoutes } from './routes/pets.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { AppEnv } from './types.js';
 
@@ -72,6 +78,8 @@ export function createApp() {
   app.use('/v1/media', bodyLimit({ maxSize: 6 * 1024 * 1024, onError: (c) => c.json({ error: { code: 'validation', message: 'La imagen es demasiado grande' } }, 413) }));
   app.use('*', async (c, next) => {
     if (c.req.path === '/v1/media') return next();
+    // shared creations carry a whole game spec / voxel world (data ≤ 200 KB, checked again by the route)
+    if (c.req.path.startsWith('/v1/creations')) return bodyLimit({ maxSize: 256 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Esa creación es demasiado grande' } }, 413) })(c, next);
     return bodyLimit({ maxSize: 64 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Solicitud demasiado grande' } }, 413) })(c, next);
   });
   app.use('*', rateLimit('global', 600, 60_000));
@@ -101,7 +109,17 @@ export function createApp() {
   authed.route('/', profileRoutes);
   authed.route('/', avatarRoutes);
   authed.route('/', creatorRoutes); // Taller de juegos: idea → game spec (AI)
+  authed.route('/', paradeRoutes); // Desfile de skins: daily theme, looks and star votes among friends
+  authed.route('/', creationRoutes); // shared creations (Taller games + Mundo Pandi worlds)
+  authed.route('/parent', parentCreationRoutes);
+  authed.route('/', conquestRoutes); // Conquista de mundos: best time holds the flag (solo or for the club)
+  authed.route('/', tycoonRoutes); // Mi tiendita: shop that grows with chores, homework and learning
+  authed.route('/parent', parentTycoonRoutes);
+  authed.route('/', clubRoutes); // Clubes: teams of friends + weekly league of clubs
+  authed.route('/parent', parentClubRoutes);
   authed.route('/', progressRoutes); // XP, levels, challenges, wall, leaderboards
+  authed.route('/', petRoutes); // Mascotas: eggs, collection, swaps
+  authed.route('/', friendPetRoutes);
   authed.route('/parent', parentRoutes);
   authed.route('/parent', parentScreenTimeRoutes);
   authed.route('/parent', parentSchoolRoutes);
@@ -109,6 +127,7 @@ export function createApp() {
   authed.route('/parent', parentProfileRoutes);
   authed.route('/parent', parentAvatarRoutes);
   authed.route('/parent', parentProgressRoutes);
+  authed.route('/parent', parentPetRoutes); // pet swaps to approve, a child's pets
   authed.route('/admin', adminRoutes);
   v1.route('/', authed);
   app.route('/v1', v1);

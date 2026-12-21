@@ -3,7 +3,7 @@
  * session that the host broadcasts in full after each change (see useCallGame.ts for transport).
  */
 
-export type GameId = 'quien-soy' | 'no-lo-digas' | 'numero' | 'mimica' | 'emoji' | 'trivia' | 'ppt' | 'ruleta' | 'basta' | 'mesa' | 'cole';
+export type GameId = 'quien-soy' | 'no-lo-digas' | 'numero' | 'mimica' | 'emoji' | 'trivia' | 'ppt' | 'ruleta' | 'basta' | 'mesa' | 'cole' | 'fiesta';
 
 /** Which copy of a session a peer holds: everyone's public view, its own private view, or the host's full state. */
 export type ViewKind = 'pub' | 'priv' | 'full';

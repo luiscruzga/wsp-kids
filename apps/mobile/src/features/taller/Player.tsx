@@ -25,7 +25,7 @@ import { Runner, type RunResult } from './Runner';
 import { colorOf, MECHANIC_INFO, type GameSpec } from './spec';
 import { recordRun } from './store';
 
-export function TallerPlayer({ spec, gameId, onExit, onEdit }: { spec: GameSpec; gameId?: string; onExit: () => void; onEdit?: () => void }) {
+export function TallerPlayer({ spec, gameId, onExit, onEdit, onResult }: { spec: GameSpec; gameId?: string; onExit: () => void; onEdit?: () => void; /** a run ended (e.g. count a play of a friend's game) */ onResult?: (r: RunResult) => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
@@ -61,6 +61,7 @@ export function TallerPlayer({ spec, gameId, onExit, onEdit }: { spec: GameSpec;
   const onFinish = (r: RunResult) => {
     const record = gameId ? recordRun(gameId, r.score, r.stars) : false;
     trackPlay({ kind: 'arcade', gameId: 'taller', score: r.score, won: r.won, durationSec: Math.max(1, Math.round((Date.now() - startedAt.current) / 1000)), category: 'taller' });
+    onResult?.(r);
     setResult({ r, record });
   };
 

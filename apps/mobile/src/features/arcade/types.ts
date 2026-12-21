@@ -31,6 +31,8 @@ export interface GameSetup {
   difficulty: Difficulty;
   /** Game-specific option chosen in the setup sheet (board size, word theme…). */
   variant?: string;
+  /** Extra setup choices by option id (see `GameDef.options`), e.g. { size: '3', mix: 'juntos' }. */
+  extra?: Record<string, string>;
   seed: number;
 }
 
@@ -97,6 +99,8 @@ export interface GameDef {
   /** Show the difficulty picker (default: when the game has a CPU mode). */
   difficulty?: boolean;
   variants?: { label: string; options: Option[]; default: string };
+  /** More setup choices besides `variants` (team size, how teams are made…). Chosen values land in `GameSetup.extra[id]`. */
+  options?: { id: string; label: string; options: Option[]; default: string; hint?: string }[];
   /** How the hub shows the best result. */
   scoring?: 'score' | 'time' | 'wins';
   savable?: boolean;

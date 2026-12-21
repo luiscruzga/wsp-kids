@@ -9,12 +9,15 @@ import { Button, Text } from '@/components/ui';
 import { TURN_BASED_GAMES } from '@/features/arcade/turn-based';
 import { palette, radius } from '@/theme/tokens';
 import type { ColeData } from '../logic/cole';
+import type { FiestaData } from '../logic/fiesta';
 import type { MesaData } from '../logic/mesa';
 import { GAMES } from '../registry';
+import { RT_GAMES } from '../rt/sims';
 import type { GameSession } from '../types';
 import type { CallGameApi } from '../useCallGame';
 import { ColeStage } from './ColeStage';
 import { Countdown, type PeopleMap } from './common';
+import { FiestaStage } from './FiestaStage';
 import { MesaStage } from './MesaStage';
 
 const MUTED = '#A49DBB';
@@ -31,6 +34,13 @@ function meta(s: GameSession): { title: string; emoji: string; color: string; su
   if (s.game === 'cole') {
     const d = s.data as ColeData;
     return { title: d.pack.title, emoji: d.pack.emoji, color: d.pack.color, sub: s.over ? 'Trivia del colegio · ¡Podio!' : `Trivia del colegio · Pregunta ${d.idx + 1} de ${d.total}`, endsAt: !s.over && d.phase === 'q' ? d.endsAt : null };
+  }
+  if (s.game === 'fiesta') {
+    const d = s.data as FiestaData;
+    const e = RT_GAMES[d.rt];
+    const bots = d.seats.filter((x) => x.cpu).length;
+    const where = s.over ? '¡Podio!' : d.phase === 'lobby' ? 'Armando equipos' : d.rounds > 1 ? `Ronda ${s.round} de ${d.rounds}` : 'Ronda única';
+    return { title: e?.title ?? 'Fiesta en vivo', emoji: e?.emoji ?? '🎉', color: e?.color ?? palette.lime, sub: `Fiesta en vivo · ${where}${bots ? ` · ${bots} bot${bots > 1 ? 's' : ''}` : ''}`, endsAt: null };
   }
   const def = GAMES[s.game];
   return { title: def.title, emoji: def.emoji, color: def.color, sub: '', endsAt: null };
@@ -56,7 +66,7 @@ export function StageGame({ api, session, people, width }: { api: CallGameApi; s
         {m.endsAt && <Countdown key={m.endsAt} endsAt={m.endsAt} hostNow={api.hostNow} />}
         {api.isHost && !session.over && <Button label="Terminar" size="sm" variant="danger" onPress={api.end} />}
       </View>
-      {session.game === 'mesa' ? <MesaStage api={api} session={session} people={people} /> : session.game === 'cole' ? <ColeStage api={api} session={session} people={people} width={width} /> : null}
+      {session.game === 'mesa' ? <MesaStage api={api} session={session} people={people} /> : session.game === 'cole' ? <ColeStage api={api} session={session} people={people} width={width} /> : session.game === 'fiesta' ? <FiestaStage api={api} session={session} people={people} /> : null}
     </Animated.View>
   );
 }

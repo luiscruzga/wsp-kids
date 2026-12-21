@@ -148,6 +148,7 @@ export interface LastSetup {
   difficulty: string;
   variant?: string;
   count?: number;
+  extra?: Record<string, string>;
 }
 export function loadLast(gameId: string): Promise<LastSetup | null> {
   return readJSON<LastSetup | null>(`arcade/last/${gameId}`, null);

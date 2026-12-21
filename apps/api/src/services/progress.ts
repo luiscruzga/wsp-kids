@@ -159,7 +159,9 @@ export async function grantXp(db: DB, userId: string, source: 'play' | 'challeng
   const before = levelForXp(prev.xp);
   if (xp <= 0) return { gained: 0, before, after: before, levelUps: [] };
   const { day, week } = periodKeys();
-  await db.insert(xpEvents).values({ id: newId(), userId, source, refId, xp, day, week });
+  // one-time rewards are guarded by a unique index: the request that loses the race grants nothing
+  const added = await db.insert(xpEvents).values({ id: newId(), userId, source, refId, xp, day, week }).onConflictDoNothing().returning({ id: xpEvents.id });
+  if (!added.length) return { gained: 0, before, after: before, levelUps: [] };
   const [row] = await db
     .update(userProgress)
     .set({ xp: sql`${userProgress.xp} + ${xp}`, updatedAt: new Date() })
