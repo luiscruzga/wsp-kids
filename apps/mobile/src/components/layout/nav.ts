@@ -47,15 +47,18 @@ export function navFor(role: Role | undefined): NavItem[] {
       { href: '/app/profile', label: 'Yo', icon: UserRound, primary: true },
     ];
   if (role === 'admin')
+    // an admin can also be a mom or dad: the whole family panel comes after the admin tools
     return [
       { href: '/app/admin', label: 'Resumen', icon: LayoutDashboard, primary: true, match: /^\/app\/admin$/ },
       { href: '/app/admin/users', label: 'Usuarios', icon: Users, primary: true },
-      { href: '/app/admin/games', label: 'Juegos', icon: Gamepad2, primary: true },
+      { href: '/app/admin/games', label: 'Juegos', icon: Gamepad2 },
       { href: '/app/admin/terms', label: 'Palabras', icon: ShieldBan },
-      { href: '/app/parent', label: 'Panel familiar', icon: ListChecks, match: /^\/app\/parent$/ },
-      { href: '/app/notifications', label: 'Avisos', icon: Bell },
-      { href: '/app/profile', label: 'Perfil', icon: UserRound, primary: true },
+      ...familyNav().map((item) => (item.href === '/app/parent' ? { ...item, label: 'Panel familiar', icon: ListChecks } : { ...item, primary: item.href === '/app/profile' || item.href === '/app/parent/alerts' })),
     ];
+  return familyNav();
+}
+
+function familyNav(): NavItem[] {
   return [
     { href: '/app/parent', label: 'Panel', icon: LayoutDashboard, primary: true, match: /^\/app\/parent(\/child.*)?$/ },
     { href: '/app/parent/alerts', label: 'Alertas', icon: ShieldAlert, primary: true },

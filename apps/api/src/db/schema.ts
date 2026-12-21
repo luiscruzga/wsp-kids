@@ -55,6 +55,11 @@ export const users = pgTable(
     bio: text(),
     /** Kid's own privacy toggle "Mostrar lo que estoy haciendo" (parents can force it off in child_settings.shareActivity). */
     showActivity: boolean().notNull().default(true),
+    /**
+     * Kids only, optional: their RUT ("12345678-5") sealed with BETEL_TOKEN_KEY (lib/secret-box). Lets Pandi fill the
+     * school portal user and match the student in Betel+ by itself. Only the kid's linked adults ever see it.
+     */
+    rutEnc: text(),
   },
   (t) => [
     uniqueIndex('users_username_uq').on(sql`lower(${t.username})`),

@@ -92,6 +92,24 @@ jobs:
           else
             echo "::warning::Sin GOOGLE_SERVICES_JSON: el APK se compila sin notificaciones push nativas (FCM)."
           fi
+          # EAS does not upload git-ignored files (.env, google-services.json), so the values go into the
+          # profile's env in eas.json (read from disk by the CLI) and the Firebase file stays outside the project.
+          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            mv google-services.json "$RUNNER_TEMP/google-services.json"
+            export GOOGLE_SERVICES_FILE="$RUNNER_TEMP/google-services.json"
+          fi
+          node -e '
+            const fs = require("fs");
+            const j = JSON.parse(fs.readFileSync("eas.json", "utf8"));
+            const env = (j.build["preview"].env ||= {});
+            for (const line of fs.readFileSync(".env", "utf8").split(/\r?\n/)) {
+              const m = line.match(/^(EXPO_PUBLIC_[A-Z0-9_]+)=(.*)$/);
+              if (m) env[m[1]] = m[2].trim().replace(/^(["\x27])(.*)\1$/, "$2");
+            }
+            if (process.env.GOOGLE_SERVICES_FILE) env.GOOGLE_SERVICES_FILE = process.env.GOOGLE_SERVICES_FILE;
+            fs.writeFileSync("eas.json", JSON.stringify(j, null, 2));
+            console.log("eas.json (preview):", Object.keys(env).join(", "));
+          '
 
       - name: Versión de la app
         id: version
@@ -113,6 +131,16 @@ jobs:
           # Solo dispositivos ARM: acorta el build y el APK (los emuladores x86 no son el destino).
           ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a,armeabi-v7a
         run: eas build --platform android --profile preview --local --non-interactive --output "pandi-v${{ steps.version.outputs.version }}.apk"
+
+      - name: Verificar que el bundle trae la configuración
+        run: |
+          URL=$(grep -E '^EXPO_PUBLIC_API_URL=' .env | cut -d= -f2- | tr -d "\"'")
+          FILE=$(ls pandi-*.apk | head -1)
+          if ! unzip -p "$FILE" assets/index.android.bundle | grep -aqF "$URL"; then
+            echo "::error::El bundle de $FILE no incluye EXPO_PUBLIC_API_URL ($URL): la app quedaría apuntando a localhost en modo demo."
+            exit 1
+          fi
+          echo "Bundle OK: apunta a $URL"
 
       - uses: actions/upload-artifact@v4
         with:

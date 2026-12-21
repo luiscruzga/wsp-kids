@@ -60,7 +60,7 @@ export function useSchoolActions() {
   const inv = useInvalidate();
   return {
     link: useMutation({
-      mutationFn: (b: { schoolHost: string; username: string; password: string }) => post<{ link: SchoolLink; profiles: SchoolProfile[] }>('/v1/parent/school/links', b),
+      mutationFn: (b: { schoolHost: string; username: string; password: string }) => post<{ link: SchoolLink; profiles: SchoolProfile[]; autoAssigned: string[] }>('/v1/parent/school/links', b),
       onSuccess: inv,
     }),
     unlink: useMutation({ mutationFn: (linkId: string) => del<void>(`/v1/parent/school/links/${linkId}`), onSuccess: inv }),

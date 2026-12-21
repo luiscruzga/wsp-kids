@@ -20,10 +20,15 @@ const OTHER = '__other';
 
 // ───────────── Link account ─────────────
 
-function AssignProfiles({ profiles, linkId, kids, onDone }: { profiles: SchoolProfile[]; linkId: string; kids: ChildSchool[]; onDone: () => void }) {
+function AssignProfiles({ profiles, linkId, kids, allKids, onDone }: { profiles: SchoolProfile[]; linkId: string; kids: ChildSchool[]; allKids?: ChildSchool[]; onDone: () => void }) {
   const toast = useToast();
   const { assign } = useSchoolActions();
-  const [map, setMap] = useState<Record<string, string>>({});
+  const nameOf = (id: string) => (allKids ?? kids).find((k) => k.childId === id)?.child.displayName ?? 'tu peque';
+  const pending = profiles.filter((p) => !p.assignedChildId);
+  // students whose RUN matches a kid's RUT come preselected
+  const [map, setMap] = useState<Record<string, string>>(() =>
+    Object.fromEntries(pending.filter((p) => p.suggestedChildId && kids.some((k) => k.childId === p.suggestedChildId)).map((p) => [p.id, p.suggestedChildId!])),
+  );
   const save = async () => {
     try {
       for (const [profileId, childId] of Object.entries(map)) if (childId) await assign.mutateAsync({ childId, linkId, betelProfileId: profileId });
@@ -36,25 +41,42 @@ function AssignProfiles({ profiles, linkId, kids, onDone }: { profiles: SchoolPr
   if (!profiles.length) return <EmptyState emoji="🔎" title="No encontramos alumnos" message="La cuenta se vinculó, pero el colegio no mostró alumnos todavía. Intenta en unos minutos." />;
   return (
     <View style={{ gap: 12 }}>
-      <Text>¿A cuál de tus peques corresponde cada alumno?</Text>
-      {profiles.map((p) => (
-        <Card key={p.id} lift={2}>
-          <View style={{ gap: 8 }}>
-            <Text variant="bodyBold">{p.studentName || p.alias}</Text>
-            <Text variant="small" muted>
-              {p.courseName}
+      {profiles
+        .filter((p) => p.assignedChildId)
+        .map((p) => (
+          <Card key={p.id} lift={2} tint={palette.mint}>
+            <Text variant="bodyBold">
+              ✓ {p.studentName || p.alias} → {nameOf(p.assignedChildId!)}
             </Text>
-            <Select
-              label="Peque en Pandi"
-              value={map[p.id] ?? ''}
-              placeholder="No asociar"
-              options={kids.map((k) => ({ value: k.childId, label: k.child.displayName }))}
-              onChange={(v) => setMap((m) => ({ ...m, [p.id]: v }))}
-            />
-          </View>
-        </Card>
-      ))}
-      <Button label="Guardar" icon={Check} loading={assign.isPending} disabled={!Object.values(map).some(Boolean)} onPress={save} />
+            <Text variant="small">{p.courseName} · asociado con su RUT</Text>
+          </Card>
+        ))}
+      {pending.length > 0 && kids.length > 0 ? (
+        <>
+          <Text>¿A cuál de tus peques corresponde cada alumno?</Text>
+          {pending.map((p) => (
+            <Card key={p.id} lift={2}>
+              <View style={{ gap: 8 }}>
+                <Text variant="bodyBold">{p.studentName || p.alias}</Text>
+                <Text variant="small" muted>
+                  {p.courseName}
+                  {p.suggestedChildId ? ` · su RUN coincide con el de ${nameOf(p.suggestedChildId)}` : ''}
+                </Text>
+                <Select
+                  label="Peque en Pandi"
+                  value={map[p.id] ?? ''}
+                  placeholder="No asociar"
+                  options={kids.map((k) => ({ value: k.childId, label: k.child.displayName }))}
+                  onChange={(v) => setMap((m) => ({ ...m, [p.id]: v }))}
+                />
+              </View>
+            </Card>
+          ))}
+          <Button label="Guardar" icon={Check} loading={assign.isPending} disabled={!Object.values(map).some(Boolean)} onPress={save} />
+        </>
+      ) : (
+        <Button label="Listo" icon={Check} onPress={onDone} />
+      )}
     </View>
   );
 }
@@ -64,7 +86,10 @@ function LinkModal({ visible, onClose, overview }: { visible: boolean; onClose: 
   const { link } = useSchoolActions();
   const [school, setSchool] = useState(overview.schools[0]?.host ?? OTHER);
   const [custom, setCustom] = useState('');
-  const [username, setUsername] = useState('');
+  // kids with a saved RUT: their RUN is the portal user, so it comes filled in
+  const withRun = overview.children.filter((k) => k.portalUser);
+  const firstRun = (withRun.find((k) => !k.link) ?? withRun[0])?.portalUser ?? '';
+  const [username, setUsername] = useState(firstRun);
   const [password, setPassword] = useState('');
   const [result, setResult] = useState<{ linkId: string; profiles: SchoolProfile[] } | null>(null);
   const host = school === OTHER ? custom.trim().toLowerCase() : school;
@@ -81,6 +106,10 @@ function LinkModal({ visible, onClose, overview }: { visible: boolean; onClose: 
       {
         onSuccess: (r) => {
           setPassword('');
+          if (r.autoAssigned.length) {
+            const names = r.autoAssigned.map((id) => overview.children.find((k) => k.childId === id)?.child.displayName).filter(Boolean);
+            toast.success('¡Colegio conectado!', `Asociamos a ${names.join(' y ')} con su RUT.`);
+          }
           setResult({ linkId: r.link.id, profiles: r.profiles });
         },
         onError: (e) => toast.error('No pudimos vincular la cuenta', errorMessage(e)),
@@ -103,7 +132,7 @@ function LinkModal({ visible, onClose, overview }: { visible: boolean; onClose: 
       }
     >
       {result ? (
-        <AssignProfiles profiles={result.profiles} linkId={result.linkId} kids={overview.children} onDone={close} />
+        <AssignProfiles profiles={result.profiles} linkId={result.linkId} kids={overview.children.filter((k) => !k.link && !result.profiles.some((p) => p.assignedChildId === k.childId))} allKids={overview.children} onDone={close} />
       ) : (
         <View style={{ gap: 12 }}>
           <Select
@@ -135,6 +164,13 @@ function LinkModal({ visible, onClose, overview }: { visible: boolean; onClose: 
             maxLength={9}
             hint="Como pide el portal: el RUN de tu hijo/a sin puntos, sin guion y sin dígito verificador."
           />
+          {withRun.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {withRun.map((k) => (
+                <Chip key={k.childId} label={`RUN de ${k.child.displayName}`} selected={username === k.portalUser} onPress={() => setUsername(k.portalUser!)} />
+              ))}
+            </View>
+          )}
           <TextField label="Clave del portal" type="password" value={password} onChangeText={setPassword} maxLength={100} onSubmitEditing={() => hostOk && userOk && password && submit()} />
           <Card tint={palette.grape} lift={2}>
             <Text variant="small" color={palette.cream}>
@@ -163,7 +199,7 @@ function AssignModal({ child, links, kids, onClose }: { child: ChildSchool | nul
           ) : profiles.isError ? (
             <Text color={palette.danger}>{errorMessage(profiles.error)}</Text>
           ) : (
-            <AssignProfiles profiles={profiles.data?.items ?? []} linkId={linkId} kids={kids.filter((k) => k.childId === child?.childId)} onDone={onClose} />
+            <AssignProfiles profiles={profiles.data?.items ?? []} linkId={linkId} kids={kids.filter((k) => k.childId === child?.childId)} allKids={kids} onDone={onClose} />
           )}
         </View>
       )}

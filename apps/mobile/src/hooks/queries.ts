@@ -263,6 +263,22 @@ export function useChildren() {
   return useQuery({ queryKey: ['parent', 'children'], queryFn: async () => (await get<{ items: ChildWithSettings[] }>('/v1/parent/children')).items });
 }
 
+export interface Guardian {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  since: string;
+  isMe: boolean;
+}
+
+/** Adults who follow a child (`GET /v1/parent/children/:id/guardians`). */
+export function useGuardians(childId: string) {
+  return useQuery({
+    queryKey: ['parent', 'children', childId, 'guardians'],
+    queryFn: async () => (await get<{ items: Guardian[] }>(`/v1/parent/children/${childId}/guardians`)).items,
+  });
+}
+
 /** Permanently deletes one of my children's accounts (`DELETE /v1/parent/children/:id`). */
 export function useDeleteChild() {
   const qc = useQueryClient();

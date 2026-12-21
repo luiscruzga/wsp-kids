@@ -1,6 +1,5 @@
-import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
-import { BarChart3, Copy, Eye, KeyRound, MapPin, MessagesSquare, Pencil, Phone, Save, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react-native';
+import { BarChart3, Eye, MapPin, MessagesSquare, Pencil, Phone, Save, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -9,7 +8,8 @@ import { AreaChart, Donut, Heatmap, RadialGauge, RankBars, StackedBars, StatTile
 import { Avatar, AvatarStack, Badge, Button, Card, Chip, DateField, EmptyState, MoneyField, NumberField, PandiLoader, Screen, SectionTitle, Segmented, SkeletonCard, Switch, Text, TimeField, useToast } from '@/components/ui';
 import { DeleteChildCard } from '@/features/account/DeleteAccountCard';
 import { ChildForm } from '@/features/parent/ChildForm';
-import { post, useChildRooms, useChildSummary, useChildren, useGames, useUpdateChildSettings } from '@/hooks/queries';
+import { GuardiansPanel } from '@/features/parent/ShareChild';
+import { useChildRooms, useChildSummary, useChildren, useGames, useUpdateChildSettings } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import { CATEGORY_LABEL, type ChildSettings, type ChildWithSettings } from '@/lib/api-types';
 import { formatChatStamp, formatCLP, formatDate, formatDateTime, formatDuration, formatNumber, toIsoDate } from '@/lib/format';
@@ -274,9 +274,7 @@ function ControlsTab({ child }: { child: ChildWithSettings }) {
 }
 
 function ProfileTab({ child }: { child: ChildWithSettings }) {
-  const toast = useToast();
   const [edit, setEdit] = useState(false);
-  const [invite, setInvite] = useState<{ code: string; expiresAt: string } | null>(null);
   return (
     <View style={{ gap: 16 }}>
       <Card>
@@ -309,38 +307,8 @@ function ProfileTab({ child }: { child: ChildWithSettings }) {
       </Card>
       <Card>
         <View style={{ gap: 10 }}>
-          <SectionTitle title="Co-papá / co-mamá" subtitle="Invita al otro adulto responsable para que también reciba alertas" />
-          {invite ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <Text variant="h1">{invite.code}</Text>
-              <Button
-                label="Copiar"
-                icon={Copy}
-                size="sm"
-                variant="secondary"
-                onPress={async () => {
-                  await Clipboard.setStringAsync(invite.code);
-                  toast.success('Código copiado');
-                }}
-              />
-              <Text variant="small" muted>
-                Vence: {formatDateTime(invite.expiresAt)}
-              </Text>
-            </View>
-          ) : (
-            <Button
-              label="Generar código"
-              icon={KeyRound}
-              variant="secondary"
-              onPress={async () => {
-                try {
-                  setInvite(await post(`/v1/parent/children/${child.id}/coparent-invite`));
-                } catch (e) {
-                  toast.error('No se pudo generar', errorMessage(e));
-                }
-              }}
-            />
-          )}
+          <SectionTitle title="Adultos que acompañan" subtitle={`Comparte a ${child.displayName} con otro adulto para que también vea sus alertas y controles, sin crearle otra cuenta`} />
+          <GuardiansPanel childId={child.id} childName={child.displayName} />
         </View>
       </Card>
       <DeleteChildCard childId={child.id} name={child.displayName} />

@@ -84,7 +84,7 @@ export default function ParentHome() {
         <StatTile emoji="🪙" label="Compras por aprobar" value={formatNumber(purchases.data?.length ?? 0)} tint={palette.mint} />
       </View>
 
-      <SectionTitle title="Tus peques" action={<Button label="Tengo un código de co-papá" icon={KeyRound} size="sm" variant="ghost" onPress={() => setCoparent(true)} />} />
+      <SectionTitle title="Tus peques" action={<Button label="Unirme con un código" icon={KeyRound} size="sm" variant="ghost" onPress={() => setCoparent(true)} />} />
       {children.isLoading ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
           <View style={{ flex: 1, minWidth: 260 }}><SkeletonCard /></View>
@@ -112,6 +112,7 @@ export default function ParentHome() {
                     {(ch.unreadAlerts ?? 0) > 0 ? <Badge label={`${ch.unreadAlerts} alertas`} tone="danger" /> : <Badge label="Sin alertas ✓" tone="success" />}
                     {ch.settings.quietHoursEnabled && <Badge label={`🌙 ${ch.settings.quietStart}–${ch.settings.quietEnd}`} />}
                     {!ch.settings.canVideo && <Badge label="Sin video" />}
+                    {(ch.guardianCount ?? 1) > 1 && <Badge label={`👨‍👩‍👧 ${ch.guardianCount} adultos`} />}
                     <Badge label={ch.lastSeenAt ? `Activo ${formatChatStamp(ch.lastSeenAt)}` : 'Aún no entra'} tone="info" />
                   </View>
                   {ch.lastLocation && (
@@ -170,8 +171,8 @@ export default function ParentHome() {
       </View>
 
       <ChildForm visible={form} onClose={() => setForm(false)} />
-      <AppModal visible={coparent} onClose={() => setCoparent(false)} title="Unirme como co-papá/mamá" subtitle="Pide el código a quien creó la cuenta del peque (Panel → peque → Perfil)." maxWidth={420}>
-        <TextField label="Código de invitación" type="username" value={code} onChangeText={(t) => setCode(t.toUpperCase())} placeholder="ABC123" maxLength={12} autoCapitalize="characters" />
+      <AppModal visible={coparent} onClose={() => setCoparent(false)} title="Acompañar a un peque" subtitle="Pide el código a otro adulto que ya acompaña al peque (Panel → peque → Perfil → Adultos que acompañan)." maxWidth={420}>
+        <TextField label="Código de invitación" type="username" value={code} onChangeText={(t) => setCode(t.toUpperCase())} placeholder="ABCD-1234" maxLength={12} autoCapitalize="characters" />
         <Button
           label="Unirme"
           disabled={code.length < 4}
@@ -180,7 +181,7 @@ export default function ParentHome() {
               await post('/v1/parent/coparent/accept', { code });
               await qc.invalidateQueries({ queryKey: ['parent'] });
               await qc.invalidateQueries({ queryKey: ['me'] });
-              toast.success('¡Listo! Ahora también cuidas a este peque.');
+              toast.success('¡Listo! Ahora también acompañas a este peque.');
               setCoparent(false);
               setCode('');
             } catch (e) {

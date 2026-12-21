@@ -92,6 +92,13 @@
       "when": 1797870546403,
       "tag": "0012_study_bank",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797895397823,
+      "tag": "0013_child_rut",
+      "breakpoints": true
     }
   ]
 }

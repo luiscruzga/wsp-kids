@@ -25,9 +25,11 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { body, param, query, zDay, zHHMM, zId } from '../lib/http.js';
 import { friendCode, newId } from '../lib/ids.js';
 import { likeEscape, offsetOf, paged } from '../lib/pagination.js';
+import { formatRut, normalizeRut } from '../lib/rut.js';
+import { seal, unseal } from '../lib/secret-box.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { addDays, parseDay } from '../lib/time.js';
-import { childIdsOf, getSettings, pairOf, parentIdsOf, requireChildOf, requireParentRoomAccess, settingsMap, usersMap } from '../services/access.js';
+import { childIdsOf, getSettings, isParentOf, pairOf, parentIdsOf, requireChildOf, requireParentRoomAccess, settingsMap, usersMap } from '../services/access.js';
 import { notifyUsers } from '../services/push.js';
 import { purchaseDtos, formatClp } from '../services/purchases.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
@@ -65,6 +67,7 @@ parentRoutes.get('/children', async (c) => {
     .where(and(inArray(alerts.childId, ids), eq(alerts.status, 'new')))
     .groupBy(alerts.childId);
   const locs = await db.select().from(locations).where(inArray(locations.childId, ids));
+  const guardians = await parentIdsOf(db, ids);
   const items = ids
     .map((id) => kids.get(id))
     .filter((k): k is UserRow => Boolean(k))
@@ -75,6 +78,8 @@ parentRoutes.get('/children', async (c) => {
         ...toUser(k, true),
         settings: toSettings(smap.get(k.id)!),
         unreadAlerts: Number(unread.find((u) => u.childId === k.id)?.n ?? 0),
+        guardianCount: guardians.get(k.id)?.length ?? 1,
+        rut: childRut(k),
         lastLocation: loc ? { lat: loc.lat, lng: loc.lng, accuracy: loc.accuracy, updatedAt: loc.updatedAt.toISOString() } : null,
       };
     });
@@ -86,17 +91,81 @@ const zUsername = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9_.]{3,24}$/, 'Usa 3-24 letras, números, punto o guion bajo');
+const zRut = z
+  .string()
+  .trim()
+  .max(14)
+  .transform((s, ctx) => {
+    const rut = normalizeRut(s);
+    if (!rut) {
+      ctx.addIssue({ code: 'custom', message: 'RUT inválido: revisa el número y el dígito verificador' });
+      return z.NEVER;
+    }
+    return rut;
+  });
+
+/** The kid's RUT for their linked adults ("12.345.678-5"), or null. */
+export const childRut = (u: Pick<UserRow, 'rutEnc'>) => {
+  const rut = unseal(u.rutEnc);
+  return rut ? formatRut(rut) : null;
+};
+
 const zAvatar = z.string().url().max(500).refine((u) => u.startsWith('https://') || /^http:\/\/(localhost|127\.0\.0\.1)/.test(u), 'Debe ser https');
+
+/** Usernames already taken among `candidates`, in Pandi and (with Clerk) in the Clerk instance. */
+async function takenUsernames(db: DB, candidates: string[]): Promise<Set<string>> {
+  const taken = new Set<string>();
+  const local = await db
+    .select({ u: users.username })
+    .from(users)
+    .where(inArray(sql`lower(${users.username})`, candidates));
+  for (const r of local) if (r.u) taken.add(r.u.toLowerCase());
+  if (env.authMode === 'clerk') {
+    try {
+      const res = await clerk().users.getUserList({ username: candidates, limit: candidates.length });
+      for (const u of res.data) if (u.username) taken.add(u.username.toLowerCase());
+    } catch (e) {
+      console.error('[clerk] username lookup failed', e);
+    }
+  }
+  return taken;
+}
+
+/** Username candidates from a display name: "Amanda Cruz" → amanda, amanda.cruz, amanda_cruz, amanda7… (4–20 chars). */
+export function usernameCandidates(name: string, random: () => number = Math.random): string[] {
+  const words = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const first = (words[0] ?? 'peque').slice(0, 14);
+  const pad = (s: string) => (s.length >= 4 ? s : `${s}${'1234'.slice(0, 4 - s.length)}`);
+  const out = new Set<string>([pad(first)]);
+  if (words[1]) {
+    out.add(`${first}.${words[1]}`.slice(0, 20));
+    out.add(`${first}_${words[1]}`.slice(0, 20));
+  }
+  for (let i = 0; i < 6; i++) out.add(`${first}${Math.floor(random() * (i < 3 ? 90 : 900)) + (i < 3 ? 10 : 100)}`.slice(0, 20));
+  return [...out].filter((u) => /^[a-z0-9_.]{4,20}$/.test(u));
+}
+
+parentRoutes.get('/username-suggestion', rateLimit('username-suggestion', 60, 60_000), async (c) => {
+  const { name } = query(c, z.object({ name: z.string().trim().min(1).max(40) }).strict());
+  const candidates = usernameCandidates(name);
+  const taken = await takenUsernames(c.get('db'), candidates);
+  return c.json({ username: candidates.find((u) => !taken.has(u)) ?? null });
+});
 
 parentRoutes.post('/children', rateLimit('children-create', 10, 60_000), async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   const input = await body(
     c,
-    z.object({ displayName: z.string().trim().min(2).max(40), username: zUsername, password: z.string().min(8).max(100), birthday: zDay.optional(), avatarUrl: zAvatar.optional() }),
+    z.object({ displayName: z.string().trim().min(2).max(40), username: zUsername, password: z.string().min(8).max(100), birthday: zDay.nullable().optional(), avatarUrl: zAvatar.optional(), rut: zRut.nullable().optional() }),
   );
-  const [taken] = await db.select({ id: users.id }).from(users).where(sql`lower(${users.username}) = ${input.username}`).limit(1);
-  if (taken) throw conflict('Ese nombre de usuario ya existe, prueba otro');
+  if ((await takenUsernames(db, [input.username])).size) throw conflict('Ese nombre de usuario ya existe, prueba otro');
   const avatarUrl =
     input.avatarUrl ?? `https://api.dicebear.com/9.x/${DEFAULT_AVATARS[Math.floor(Math.random() * DEFAULT_AVATARS.length)]}/png?seed=${encodeURIComponent(input.username)}&size=128`;
 
@@ -134,6 +203,7 @@ parentRoutes.post('/children', rateLimit('children-create', 10, 60_000), async (
       displayName: input.displayName,
       avatarUrl,
       birthday: input.birthday ?? null,
+      rutEnc: input.rut ? seal(input.rut) : null,
       friendCode: await uniqueFriendCode(db),
       passwordHash: env.authMode === 'mock' ? await hashPassword(input.password) : null,
     })
@@ -141,7 +211,7 @@ parentRoutes.post('/children', rateLimit('children-create', 10, 60_000), async (
   await db.insert(parentChildren).values({ parentId: user.id, childId: child!.id });
   const settings = await getSettings(db, child!.id);
   await audit(db, user.id, 'child.create', { type: 'user', id: child!.id }, undefined, c.get('ip'));
-  return c.json({ ...toUser(child!, true), settings: toSettings(settings), unreadAlerts: 0, lastLocation: null }, 201);
+  return c.json({ ...toUser(child!, true), settings: toSettings(settings), unreadAlerts: 0, guardianCount: 1, rut: childRut(child!), lastLocation: null }, 201);
 });
 
 parentRoutes.patch('/children/:id', async (c) => {
@@ -150,10 +220,11 @@ parentRoutes.patch('/children/:id', async (c) => {
   const child = await requireChildOf(db, user, param(c, 'id'));
   const input = await body(
     c,
-    z.object({ displayName: z.string().trim().min(2).max(40).optional(), avatarUrl: zAvatar.nullable().optional(), birthday: zDay.nullable().optional(), password: z.string().min(8).max(100).optional() }).strict(),
+    z.object({ displayName: z.string().trim().min(2).max(40).optional(), avatarUrl: zAvatar.nullable().optional(), birthday: zDay.nullable().optional(), password: z.string().min(8).max(100).optional(), rut: zRut.nullable().optional() }).strict(),
   );
-  const { password, ...rest } = input;
+  const { password, rut, ...rest } = input;
   const patch: Partial<UserRow> = { ...rest, updatedAt: new Date() };
+  if (rut !== undefined) patch.rutEnc = rut ? seal(rut) : null;
   if (password) {
     if (env.authMode === 'clerk' && child.clerkId) await clerk().users.updateUser(child.clerkId, { password, skipPasswordChecks: true });
     else patch.passwordHash = await hashPassword(password);
@@ -164,7 +235,8 @@ parentRoutes.patch('/children/:id', async (c) => {
   }
   const [updated] = await db.update(users).set(patch).where(eq(users.id, child.id)).returning();
   if (password) await audit(db, user.id, 'child.password', { type: 'user', id: child.id }, undefined, c.get('ip'));
-  return c.json({ ...toUser(updated!, true), settings: toSettings(await getSettings(db, child.id)) });
+  if (rut !== undefined) await audit(db, user.id, 'child.rut', { type: 'user', id: child.id }, { set: !!rut }, c.get('ip'));
+  return c.json({ ...toUser(updated!, true), settings: toSettings(await getSettings(db, child.id)), rut: childRut(updated!) });
 });
 
 /** Permanently deletes a child's account and data. Any of the child's linked adults can do it; a foreign child → 404. */
@@ -235,12 +307,46 @@ parentRoutes.post('/coparent/accept', rateLimit('coparent-accept', 10, 60_000), 
   const [inv] = await db.select().from(coparentInvites).where(eq(coparentInvites.code, input.code)).limit(1);
   if (!inv || inv.usedAt || inv.expiresAt < new Date()) throw badRequest('Código inválido o expirado');
   if (inv.parentId === user.id) throw badRequest('No puedes aceptar tu propia invitación');
+  const [child] = await db.select().from(users).where(eq(users.id, inv.childId)).limit(1);
+  if (!child) throw badRequest('Código inválido o expirado');
+  // already following this kid: keep the code unused so it can still go to someone else
+  if (await isParentOf(db, user.id, inv.childId)) throw conflict(`Ya acompañas a ${child.displayName}`);
+  const others = (await parentIdsOf(db, [inv.childId])).get(inv.childId) ?? [];
   await db.insert(parentChildren).values({ parentId: user.id, childId: inv.childId }).onConflictDoNothing();
   await db.update(coparentInvites).set({ usedAt: new Date(), usedBy: user.id }).where(eq(coparentInvites.code, inv.code));
-  const [child] = await db.select().from(users).where(eq(users.id, inv.childId)).limit(1);
-  await notifyUsers(db, [inv.parentId], { type: 'coparent', title: '👨‍👩‍👧 Nuevo tutor agregado', body: `${user.displayName} ahora también acompaña a ${child?.displayName}.` });
+  await notifyUsers(db, others, { type: 'coparent', title: '👨‍👩‍👧 Nuevo tutor agregado', body: `${user.displayName} ahora también acompaña a ${child.displayName}.` });
   await audit(db, user.id, 'coparent.accept', { type: 'user', id: inv.childId }, undefined, c.get('ip'));
-  return c.json({ ok: true, child: child ? { ...toUser(child, true), settings: toSettings(await getSettings(db, child.id)) } : null });
+  return c.json({ ok: true, child: { ...toUser(child, true), settings: toSettings(await getSettings(db, child.id)) } });
+});
+
+/** Adults linked to a child (for "who else follows this kid"). Only for adults linked to that child. */
+parentRoutes.get('/children/:id/guardians', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const child = await requireChildOf(db, user, param(c, 'id'));
+  const rows = await db
+    .select({ id: users.id, displayName: users.displayName, avatarUrl: users.avatarUrl, since: parentChildren.createdAt })
+    .from(parentChildren)
+    .innerJoin(users, eq(users.id, parentChildren.parentId))
+    .where(eq(parentChildren.childId, child.id))
+    .orderBy(asc(parentChildren.createdAt))
+    .limit(20);
+  return c.json({ items: rows.map((r) => ({ id: r.id, displayName: r.displayName, avatarUrl: r.avatarUrl, since: r.since.toISOString(), isMe: r.id === user.id })) });
+});
+
+/** Stop following a child yourself. The last adult cannot leave (delete the account instead). */
+parentRoutes.delete('/children/:id/guardians/me', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const childId = param(c, 'id');
+  if (!(await isParentOf(db, user.id, childId))) throw notFound('Niño/a');
+  const others = ((await parentIdsOf(db, [childId])).get(childId) ?? []).filter((id) => id !== user.id);
+  if (!others.length) throw conflict('Eres el único adulto de este peque. Si ya no usará Pandi, elimina su cuenta.');
+  await db.delete(parentChildren).where(and(eq(parentChildren.parentId, user.id), eq(parentChildren.childId, childId)));
+  const [child] = await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, childId)).limit(1);
+  await notifyUsers(db, others, { type: 'coparent', title: '👨‍👩‍👧 Cambio de tutores', body: `${user.displayName} dejó de acompañar a ${child?.displayName ?? 'tu peque'}.` });
+  await audit(db, user.id, 'coparent.leave', { type: 'user', id: childId }, undefined, c.get('ip'));
+  return c.json({ ok: true });
 });
 
 parentRoutes.get('/children/:id/summary', async (c) => {

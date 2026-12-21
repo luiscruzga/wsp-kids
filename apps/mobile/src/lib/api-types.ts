@@ -97,7 +97,15 @@ export interface LastLocation {
   updatedAt: string;
 }
 
-export type ChildWithSettings = User & { settings: ChildSettings; unreadAlerts?: number; lastLocation?: LastLocation | null };
+export type ChildWithSettings = User & {
+  settings: ChildSettings;
+  unreadAlerts?: number;
+  /** adults linked to this child, me included */
+  guardianCount?: number;
+  /** "12.345.678-5", only for the kid's adults */
+  rut?: string | null;
+  lastLocation?: LastLocation | null;
+};
 
 /** `DELETE /v1/me` */
 export interface DeleteAccountResult {
@@ -703,6 +711,10 @@ export interface SchoolProfile {
   courseName: string;
   lastSyncAt: string | null;
   lastSyncStatus: string;
+  /** kid whose RUT matches this student */
+  suggestedChildId: string | null;
+  /** my kid already associated with this student */
+  assignedChildId: string | null;
 }
 export interface SchoolGateSettings {
   gateEnabled: boolean;
@@ -716,6 +728,8 @@ export interface ChildSchool {
   settings: SchoolGateSettings;
   sync: { lastSyncAt: string | null; status: 'never' | 'ok' | 'error' | 'expired'; error: string | null };
   pendingRequests: number;
+  /** the kid's RUN without check digit when their RUT is saved: the school portal user (only in GET /v1/parent/school) */
+  portalUser?: string | null;
 }
 export interface SchoolOverview {
   available: boolean;

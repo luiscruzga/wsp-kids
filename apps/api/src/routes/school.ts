@@ -15,6 +15,7 @@ import { hmac } from '../lib/crypto.js';
 import { body, param, query, zId } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { offsetOf, paged } from '../lib/pagination.js';
+import { rutBody, sameRun } from '../lib/rut.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { analyze } from '../moderation/index.js';
 import { childIdsOf, parentIdsOf, requireChildOf, usersMap } from '../services/access.js';
@@ -161,6 +162,51 @@ async function childStatus(db: DB, child: UserRow) {
   return toChildSchool(child, cl, link, Number(n));
 }
 
+/** The kid's RUT (stored sealed) for matching, or null. */
+const kidRut = (u: UserRow) => unseal(u.rutEnc);
+
+/**
+ * Profile as sent to the app: without the student's RUN, plus the kid it belongs to (by RUT) when known.
+ * `assignedChildId` is set when the student is already associated with one of the viewer's kids.
+ */
+function publicProfile(p: BetelProfile, kids: UserRow[], assigned: Map<string, string>) {
+  const { studentRun, ...rest } = p;
+  const match = kids.find((k) => {
+    const rut = kidRut(k);
+    return rut ? sameRun(rut, studentRun) : false;
+  });
+  return { ...rest, suggestedChildId: match?.id ?? null, assignedChildId: assigned.get(p.id) ?? null };
+}
+
+/** Kids of `user` (as rows) with the Betel profile each one is associated with in `linkId`. */
+async function kidsForLink(db: DB, user: UserRow, linkId: string) {
+  const ids = await childIdsOf(db, user.id);
+  const umap = await usersMap(db, ids);
+  const kids = ids.map((id) => umap.get(id)).filter((u): u is UserRow => !!u && u.role === 'child');
+  const rows = ids.length
+    ? await db.select({ childId: schoolChildLinks.childId, linkId: schoolChildLinks.linkId, profileId: schoolChildLinks.betelProfileId }).from(schoolChildLinks).where(inArray(schoolChildLinks.childId, ids))
+    : [];
+  const assigned = new Map(rows.filter((r) => r.linkId === linkId).map((r) => [r.profileId, r.childId]));
+  const linkedKids = new Set(rows.map((r) => r.childId));
+  return { kids, assigned, linkedKids };
+}
+
+/** Associates a kid with a student of a link (replacing any previous association) and syncs it. */
+async function assignProfile(db: DB, user: UserRow, child: UserRow, link: typeof schoolLinks.$inferSelect, profile: BetelProfile, ip: string | undefined) {
+  const [taken] = await db
+    .select({ childId: schoolChildLinks.childId })
+    .from(schoolChildLinks)
+    .where(and(eq(schoolChildLinks.linkId, link.id), eq(schoolChildLinks.betelProfileId, profile.id)))
+    .limit(1);
+  if (taken && taken.childId !== child.id) throw conflict('Ese alumno ya está asociado a otro de tus peques.');
+  const now = new Date();
+  const values = { linkId: link.id, betelProfileId: profile.id, studentName: profile.studentName || profile.alias, courseName: profile.courseName, lastSyncAt: null, lastSyncStatus: 'never' as const, lastSyncError: null, updatedAt: now };
+  await db.insert(schoolChildLinks).values({ childId: child.id, ...values }).onConflictDoUpdate({ target: schoolChildLinks.childId, set: values });
+  await db.delete(schoolDuties).where(eq(schoolDuties.childId, child.id));
+  await syncChild(db, child.id, { force: true, waitMs: 10_000 });
+  await audit(db, user.id, 'school.child.assign', { type: 'user', id: child.id }, { linkId: link.id }, ip);
+}
+
 parentSchoolRoutes.get('/school', async (c) => {
   const db = c.get('db');
   const user = c.get('user');
@@ -188,7 +234,9 @@ parentSchoolRoutes.get('/school', async (c) => {
     .filter((u): u is UserRow => !!u && u.role === 'child')
     .map((u) => {
       const cl = cls.get(u.id);
-      return toChildSchool(u, cl, cl ? linkMap.get(cl.linkId) : undefined, pend.get(u.id) ?? 0);
+      const rut = kidRut(u);
+      // the portal user is the student's RUN without check digit: lets the app prefill the link form
+      return { ...toChildSchool(u, cl, cl ? linkMap.get(cl.linkId) : undefined, pend.get(u.id) ?? 0), portalUser: rut ? rutBody(rut) : null };
     });
   return c.json({ available, schools: available ? await betelSchools() : [], links: links.map((l) => toSchoolLink(l, user.id)), children });
 });
@@ -221,14 +269,32 @@ parentSchoolRoutes.post('/school/links', rateLimit('school-link', 6, 10 * 60_000
   }
   await audit(db, user.id, existing ? 'school.relink' : 'school.link', { type: 'school_link', id: link!.id }, { schoolHost: input.schoolHost }, c.get('ip'));
   const profiles = await betelProfiles(token).catch(() => [] as BetelProfile[]);
-  return c.json({ link: toSchoolLink(link!, user.id), profiles }, existing ? 200 : 201);
+  // Kids with a RUT that matches a student of this account (and no school yet) are associated right away.
+  let { kids, assigned, linkedKids } = await kidsForLink(db, user, link!.id);
+  const autoAssigned: string[] = [];
+  for (const p of profiles) {
+    if (assigned.has(p.id)) continue;
+    const kid = kids.find((k) => !linkedKids.has(k.id) && !autoAssigned.includes(k.id) && sameRun(kidRut(k) ?? '', p.studentRun));
+    if (!kid) continue;
+    try {
+      await assignProfile(db, user, kid, link!, p, c.get('ip'));
+      autoAssigned.push(kid.id);
+    } catch (e) {
+      console.warn('[school] auto-assign failed', (e as Error)?.message);
+    }
+  }
+  if (autoAssigned.length) ({ assigned } = await kidsForLink(db, user, link!.id));
+  return c.json({ link: toSchoolLink(link!, user.id), profiles: profiles.map((p) => publicProfile(p, kids, assigned)), autoAssigned }, existing ? 200 : 201);
 });
 
 parentSchoolRoutes.get('/school/links/:id/profiles', async (c) => {
   requireAvailable();
   const db = c.get('db');
-  const link = await ownLink(db, c.get('user'), param(c, 'id'));
-  return c.json({ items: await linkProfiles(db, link) });
+  const user = c.get('user');
+  const link = await ownLink(db, user, param(c, 'id'));
+  const profiles = await linkProfiles(db, link);
+  const { kids, assigned } = await kidsForLink(db, user, link.id);
+  return c.json({ items: profiles.map((p) => publicProfile(p, kids, assigned)) });
 });
 
 parentSchoolRoutes.delete('/school/links/:id', async (c) => {
@@ -252,18 +318,7 @@ parentSchoolRoutes.put('/school/children/:id', async (c) => {
   const link = await ownLink(db, user, input.linkId);
   const profile = (await linkProfiles(db, link)).find((p) => p.id === input.betelProfileId);
   if (!profile) throw notFound('Alumno');
-  const [taken] = await db
-    .select({ childId: schoolChildLinks.childId })
-    .from(schoolChildLinks)
-    .where(and(eq(schoolChildLinks.linkId, link.id), eq(schoolChildLinks.betelProfileId, profile.id)))
-    .limit(1);
-  if (taken && taken.childId !== child.id) throw conflict('Ese alumno ya está asociado a otro de tus peques.');
-  const now = new Date();
-  const values = { linkId: link.id, betelProfileId: profile.id, studentName: profile.studentName || profile.alias, courseName: profile.courseName, lastSyncAt: null, lastSyncStatus: 'never' as const, lastSyncError: null, updatedAt: now };
-  await db.insert(schoolChildLinks).values({ childId: child.id, ...values }).onConflictDoUpdate({ target: schoolChildLinks.childId, set: values });
-  await db.delete(schoolDuties).where(eq(schoolDuties.childId, child.id));
-  await syncChild(db, child.id, { force: true, waitMs: 10_000 });
-  await audit(db, user.id, 'school.child.assign', { type: 'user', id: child.id }, { linkId: link.id }, c.get('ip'));
+  await assignProfile(db, user, child, link, profile, c.get('ip'));
   return c.json(await childStatus(db, child));
 });
 

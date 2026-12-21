@@ -117,3 +117,31 @@ export function formatRelativePast(value: string | Date | null | undefined, now 
   if (d.getTime() >= startOfToday - 86_400_000) return `ayer a las ${formatTime(d)}`;
   return `el ${formatDate(d)}`;
 }
+
+/** Chilean RUT check digit (módulo 11). */
+function rutCheckDigit(body: string): string {
+  let sum = 0;
+  let mul = 2;
+  for (let i = body.length - 1; i >= 0; i--) {
+    sum += Number(body[i]) * mul;
+    mul = mul === 7 ? 2 : mul + 1;
+  }
+  const r = 11 - (sum % 11);
+  return r === 11 ? '0' : r === 10 ? 'K' : String(r);
+}
+
+/** Formats a RUT while typing: "123456785" → "12.345.678-5" (keeps only digits and K). */
+export function formatRut(input: string): string {
+  const c = input.replace(/[^0-9kK]/g, '').toUpperCase().slice(0, 9);
+  if (c.length < 2) return c;
+  const body = c.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${body}-${c.slice(-1)}`;
+}
+
+/** True when the RUT (any format) has a valid check digit. */
+export function isValidRut(input: string): boolean {
+  const c = input.replace(/[^0-9kK]/g, '').toUpperCase();
+  if (!/^\d{6,9}[0-9K]$/.test(c)) return false;
+  const body = c.slice(0, -1).replace(/^0+/, '');
+  return body.length >= 6 && rutCheckDigit(body) === c.slice(-1);
+}

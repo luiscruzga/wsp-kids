@@ -2,7 +2,9 @@
  * Server-to-server client for the Betel+ API (the owner's app that reads the "Betel Colegios" school portal).
  * Contract: betel repo `apps/api/docs/API.md`. Only what Pandi needs: sign-in, config, profiles and the agenda.
  *
- * Privacy: request bodies (portal password) are never logged; errors carry only status/code. The RUN is not stored.
+ * Privacy: request bodies (portal password) are never logged; errors carry only status/code. The student's RUN from
+ * Betel+ is kept in memory only to match a kid whose RUT the parent gave Pandi (`studentRun`); it is never stored nor
+ * sent to the app (routes strip it with `publicProfile`).
  * Betel+ runs its own 30-min sync against the portal, so Pandi never asks it to sync and never opens message details
  * (opening one marks it as read in the real portal).
  */
@@ -17,6 +19,8 @@ export interface BetelProfile {
   courseName: string;
   lastSyncAt: string | null;
   lastSyncStatus: string;
+  /** server-side only: never in a response */
+  studentRun: string | null;
 }
 export interface BetelEvent { id: string; kind: 'event' | 'class'; title: string; description: string; startsAt: string; endsAt: string | null }
 export interface BetelMessage {
@@ -100,7 +104,7 @@ export async function betelSignIn(input: { schoolHost: string; username: string;
 
 export async function betelProfiles(token: string): Promise<BetelProfile[]> {
   const r = await request<{ items: Record<string, unknown>[] }>('/v1/profiles', { token });
-  // Keep only what Pandi needs (never the student's RUN or credentials).
+  // Keep only what Pandi needs (no credentials; the RUN only for matching, see the header).
   return (r?.items ?? []).map((p) => ({
     id: String(p.id),
     alias: String(p.alias ?? ''),
@@ -109,6 +113,7 @@ export async function betelProfiles(token: string): Promise<BetelProfile[]> {
     courseName: String(p.courseName ?? ''),
     lastSyncAt: (p.lastSyncAt as string | null) ?? null,
     lastSyncStatus: String(p.lastSyncStatus ?? 'never'),
+    studentRun: typeof p.studentRun === 'string' && p.studentRun ? p.studentRun : null,
   }));
 }
 
