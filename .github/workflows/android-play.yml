@@ -1,0 +1,124 @@
+# Compila el AAB de Pandi para Google Play (perfil `production` de EAS → APP_VARIANT=play: sin auto-actualización
+# por APK, sin REQUEST_INSTALL_PACKAGES, solo HTTPS) con `eas build --local` (no consume builds de EAS).
+# Ver docs/play-store.md.
+#
+# Solo se ejecuta a mano ("Run workflow"). Deja el .aab como artefacto del run y, si existe el secret
+# PLAY_SERVICE_ACCOUNT_JSON, lo sube como borrador a la pista elegida de Google Play.
+# La PRIMERA subida debe hacerse a mano en Play Console (la API no puede crear la primera versión de la app).
+#
+# Secrets (Settings → Secrets and variables → Actions):
+# - EXPO_TOKEN, APP_DOTENV, GOOGLE_SERVICES_JSON (opcional): los mismos que android-apk.yml.
+# - PLAY_SERVICE_ACCOUNT_JSON (opcional): clave JSON de una cuenta de servicio de Google Cloud con acceso
+#   "Publicar versiones" en Play Console → Usuarios y permisos.
+name: Android Play (AAB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Pista de Google Play
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/mobile
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Liberar espacio en disco
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: Ficheros de configuración (ignorados por git)
+        env:
+          APP_DOTENV: ${{ secrets.APP_DOTENV }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [[ -z "$APP_DOTENV" ]]; then
+            echo "::error::Falta el secret APP_DOTENV (contenido del .env con las variables EXPO_PUBLIC_*)."
+            exit 1
+          fi
+          printf '%s\n' "$APP_DOTENV" > .env
+          if grep -vE '^(#|$|EXPO_PUBLIC_)' .env | grep -q .; then
+            echo "::error::APP_DOTENV contiene variables que no son EXPO_PUBLIC_*; los secretos del backend no deben entrar en la app."
+            exit 1
+          fi
+          if grep -E '^EXPO_PUBLIC_API_URL=' .env | grep -q 'http://'; then
+            echo "::error::La versión de Play solo permite HTTPS: EXPO_PUBLIC_API_URL debe empezar con https://."
+            exit 1
+          fi
+          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > google-services.json
+            node -e "JSON.parse(require('fs').readFileSync('google-services.json','utf8'))" \
+              || { echo "::error::GOOGLE_SERVICES_JSON no es un JSON válido."; exit 1; }
+          else
+            echo "::warning::Sin GOOGLE_SERVICES_JSON: el AAB se compila sin notificaciones push nativas (FCM)."
+          fi
+
+      - name: Versión de la app
+        id: version
+        run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar AAB
+        env:
+          EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-build
+        run: eas build --platform android --profile production --local --non-interactive --output "pandi-v${{ steps.version.outputs.version }}.aab"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pandi-v${{ steps.version.outputs.version }}-aab
+          path: apps/mobile/pandi-*.aab
+          retention-days: 30
+
+      - name: ¿Hay cuenta de servicio de Play?
+        id: play
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [[ -n "$PLAY_SERVICE_ACCOUNT_JSON" ]]; then echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Sin PLAY_SERVICE_ACCOUNT_JSON: descarga el .aab del run y súbelo a mano en Play Console."; fi
+
+      - name: Subir a Google Play (borrador)
+        if: steps.play.outputs.enabled == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.luiscruzga.pandi
+          releaseFiles: apps/mobile/pandi-*.aab
+          track: ${{ inputs.track }}
+          status: draft

@@ -1,0 +1,18 @@
+/* Static legal pages (privacy policy, account deletion). Brand: STYLES.md "sticker pop". */
+:root { --ink: #1e1b2e; --cream: #fff7ec; --tangerine: #ff6b3d; --sunshine: #ffc83d; --mint: #2ec4a6; --danger: #f2384b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--cream); color: var(--ink); font: 500 17px/1.6 Nunito, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+header img { width: 48px; height: 48px; border: 2px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink); }
+header a { color: var(--ink); font-weight: 800; font-size: 22px; text-decoration: none; }
+h1 { font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: 36px; line-height: 1.15; margin: 0 0 8px; }
+h2 { font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: 22px; margin: 32px 0 8px; }
+.card { background: #fff; border: 2px solid var(--ink); border-radius: 20px; box-shadow: 4px 4px 0 var(--ink); padding: 20px; margin: 16px 0; }
+.card.sun { background: var(--sunshine); }
+.muted { opacity: .75; }
+a { color: var(--ink); text-decoration-color: var(--tangerine); text-decoration-thickness: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 2px solid rgba(30, 27, 46, .12); }
+ol li, ul li { margin: 4px 0; }
+footer { margin-top: 40px; font-size: 14px; }

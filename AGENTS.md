@@ -56,3 +56,5 @@ Archivos `.web.tsx` / `.web.ts` sustituyen a su par nativo en web (por ejemplo `
 
 ## Releases
 Un tag `vX.Y.Z` dispara `.github/workflows/android-apk.yml` (EAS build → GitHub Release con `pandi-vX.Y.Z.apk`). `src/lib/update-service.ts` compara la versión con el último Release.
+
+Google Play: perfil `production` de `eas.json` (`APP_VARIANT=play`, AAB) y el workflow manual `android-play.yml`. `app.config.ts` quita en esa variante la auto-actualización y `REQUEST_INSTALL_PACKAGES`; en código, usa `isPlayBuild` de `lib/distribution.ts`. Pasos y formularios en [docs/play-store.md](docs/play-store.md).

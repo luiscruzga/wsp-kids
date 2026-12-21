@@ -136,6 +136,7 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 
 ### Perfil
 - `GET /v1/me` → `Me` (hace upsert desde Clerk si es la primera vez).
+- `DELETE /v1/me { confirm: 'ELIMINAR' }` (`.strict()`) → `DeleteAccountResult` `{ ok, deletedChildren }`. Elimina para siempre la cuenta del adulto (y en Clerk), sus mensajes y archivos, y los hijos que solo lo tenían a él como tutor. Niños → 403 (los elimina su papá o mamá). Requisito de Google Play.
 - `PATCH /v1/me { displayName?, avatarUrl?, birthday? }` → `Me` (para niños, `displayName` sigue las reglas de `PATCH /v1/me/profile`)
 - `PATCH /v1/me/profile { displayName?: 2..24 (niños; adultos ≤ 60), status?: { emoji /* un emoji o '' */, text: ≤ 60, expiresIn?: '1h' | '8h' | 'today' | null } | null, bio?: ≤ 160 | null, showActivity?: boolean }` (`.strict()`, `username` no se puede cambiar) → `{ me: Me, nameRequest: ProfileChange | null }`
   - Niños: cada texto pasa por moderación. Si está marcado **no se guarda**: 422 `inappropriate` con un mensaje amable (`kidWarning`), queda una fila `blocked` en el historial y se crea una `Alert` para sus padres (`roomId: null`, `meta.note: 'Intentó ponerlo en su perfil (…)'`, push según `alertSensitivity`).
@@ -532,6 +533,7 @@ interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y con
 - `GET /v1/parent/children` → `{ items: (User & { settings: ChildSettings; unreadAlerts: number; lastLocation: {lat,lng,accuracy,updatedAt} | null })[] }`
 - `POST /v1/parent/children { displayName, username, password, birthday?, avatarUrl? }` → hijo creado (Clerk user si aplica).
 - `PATCH /v1/parent/children/:id { displayName?, avatarUrl?, birthday?, password? }`
+- `DELETE /v1/parent/children/:id { confirm: 'ELIMINAR' }` → `{ ok }`. Elimina para siempre la cuenta del hijo (también en Clerk), sus mensajes y archivos. Hijo ajeno → 404.
 - `GET /v1/parent/children/:id/settings` / `PUT ...` `ChildSettings` parcial.
 - `GET /v1/parent/children/:id/profile-changes?status&field&page&pageSize (≤ 50)&sort=createdAt&order` → paginado `ProfileChange` (historial de nombre/estado/descripción, incluye intentos `blocked`).
 - `GET /v1/parent/profile-changes/pending` → `{ items: ProfileChange[] }` (solicitudes de nombre pendientes de todos sus hijos, con `child`).

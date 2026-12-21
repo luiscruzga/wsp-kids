@@ -26,7 +26,7 @@ import type {
   GenerateGameInput,
   GenerateGameResult,
 } from '@/lib/api-types';
-import type { Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
+import type { DeleteAccountResult, Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
 import type { MessagesPage, SlowDownDetails } from '@/lib/api-types';
 import type { VoiceEffect } from '@/lib/api-types';
 import { useAuthApi } from '@/lib/auth';
@@ -257,6 +257,23 @@ export function useGames(q: Query) {
 // ---------- Parent ----------
 export function useChildren() {
   return useQuery({ queryKey: ['parent', 'children'], queryFn: async () => (await get<{ items: ChildWithSettings[] }>('/v1/parent/children')).items });
+}
+
+/** Permanently deletes one of my children's accounts (`DELETE /v1/parent/children/:id`). */
+export function useDeleteChild() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (childId: string) => del<{ ok: true }>(`/v1/parent/children/${childId}`, { confirm: 'ELIMINAR' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parent'] });
+      qc.invalidateQueries({ queryKey: qk.me });
+    },
+  });
+}
+
+/** Permanently deletes my (adult) account (`DELETE /v1/me`). The caller signs out afterwards. */
+export function useDeleteAccount() {
+  return useMutation({ mutationFn: () => del<DeleteAccountResult>('/v1/me', { confirm: 'ELIMINAR' }) });
 }
 
 export function useChildSummary(childId: string | undefined, from: string, to: string) {

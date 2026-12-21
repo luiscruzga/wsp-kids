@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { Avatar, Badge, Button, Card, DateField, Screen, Segmented, SectionTitle, Switch, Text, TextField, useDialog, useToast } from '@/components/ui';
+import { DeleteAccountCard } from '@/features/account/DeleteAccountCard';
 import { AvatarPicker } from '@/features/AvatarPicker';
 import { MyAvatarCard } from '@/features/avatar3d/MyAvatarCard';
 import { statusLine } from '@/features/presence/presence';
@@ -13,6 +14,7 @@ import { UpdatePanel } from '@/features/UpdatePrompt';
 import { useMe } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import { useAuthApi } from '@/lib/auth';
+import { isPlayBuild, openPlayStore, openPrivacyPolicy } from '@/lib/distribution';
 import { formatDate } from '@/lib/format';
 import { getCurrentLocation, locationPermission } from '@/lib/location';
 import { notificationPermission, registerPush, unregisterPush } from '@/lib/push';
@@ -160,7 +162,16 @@ export default function Profile() {
         </View>
       </Card>
 
-      {Platform.OS === 'android' && (
+      {isPlayBuild && (
+        <Card>
+          <View style={{ gap: 14 }}>
+            <SectionTitle title="Actualizaciones" subtitle={`Versión instalada: v${currentVersion()}`} />
+            <Text variant="small" muted>Pandi se actualiza desde Google Play.</Text>
+            <Button label="Abrir en Google Play" icon={Download} variant="secondary" onPress={() => openPlayStore()} />
+          </View>
+        </Card>
+      )}
+      {Platform.OS === 'android' && !isPlayBuild && (
         <Card>
           <View style={{ gap: 14 }}>
             <SectionTitle title="Actualizaciones" subtitle={`Versión instalada: v${currentVersion()}`} />
@@ -184,6 +195,9 @@ export default function Profile() {
         </Card>
       )}
       {Platform.OS === 'web' && <Text variant="small" muted center>Versión web v{currentVersion()} · siempre actualizada</Text>}
+
+      {!isKid && u && <DeleteAccountCard childrenCount={u.children?.length ?? 0} />}
+      <Button label="Política de privacidad" variant="ghost" onPress={openPrivacyPolicy} />
 
       <Button
         label="Cerrar sesión"

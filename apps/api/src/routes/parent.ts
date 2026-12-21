@@ -33,6 +33,7 @@ import { purchaseDtos, formatClp } from '../services/purchases.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toAlert, toMessage, toSettings, toUser } from '../services/serialize.js';
 import { buildSummary } from '../services/summary.js';
+import { deleteUserAccount } from '../services/account.js';
 import { gamesMap } from '../services/access.js';
 import type { AppEnv } from '../types.js';
 
@@ -158,6 +159,17 @@ parentRoutes.patch('/children/:id', async (c) => {
   const [updated] = await db.update(users).set(patch).where(eq(users.id, child.id)).returning();
   if (password) await audit(db, user.id, 'child.password', { type: 'user', id: child.id }, undefined, c.get('ip'));
   return c.json({ ...toUser(updated!, true), settings: toSettings(await getSettings(db, child.id)) });
+});
+
+/** Permanently deletes a child's account and data. Any of the child's linked adults can do it; a foreign child → 404. */
+parentRoutes.delete('/children/:id', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const child = await requireChildOf(db, user, param(c, 'id'));
+  await body(c, z.object({ confirm: z.literal('ELIMINAR') }).strict());
+  await audit(db, user.id, 'child.delete', { type: 'user', id: child.id }, undefined, c.get('ip'));
+  await deleteUserAccount(db, child.id);
+  return c.json({ ok: true });
 });
 
 parentRoutes.get('/children/:id/settings', async (c) => {

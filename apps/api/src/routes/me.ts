@@ -5,11 +5,13 @@ import { clerk } from '../auth/clerk.js';
 import type { DB } from '../db/client.js';
 import { alerts, callParticipants, calls, devices, locations, messages, notifications, parentChildren, roomMembers, rooms, users, type UserRow } from '../db/schema.js';
 import { env } from '../env.js';
-import { badRequest } from '../lib/errors.js';
+import { audit } from '../lib/audit.js';
+import { badRequest, forbidden } from '../lib/errors.js';
 import { body, query, zDay } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { offsetOf, paged } from '../lib/pagination.js';
 import { inQuietHours } from '../lib/time.js';
+import { deleteUserAccount, soleChildrenOf } from '../services/account.js';
 import { getSettings, settingsMap, usersMap } from '../services/access.js';
 import { latestPending, tickUsage, usageToday } from '../services/screen-time.js';
 import { applyProfilePatch, NAME_MAX_KID, pendingNameRequest, toProfileChange } from '../services/profile.js';
@@ -42,6 +44,23 @@ export async function buildMe(db: DB, user: UserRow) {
 }
 
 meRoutes.get('/me', async (c) => c.json(await buildMe(c.get('db'), c.get('user'))));
+
+/**
+ * Deletes the signed-in adult's account and data (Google Play requirement). Children that only had this
+ * adult as tutor are deleted too, so no kid is left without a parent. Kids can't delete themselves:
+ * their parent does it from `DELETE /v1/parent/children/:id`.
+ */
+meRoutes.delete('/me', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  await body(c, z.object({ confirm: z.literal('ELIMINAR') }).strict());
+  if (user.role === 'child') throw forbidden('Pídele a tu papá o mamá que elimine tu cuenta desde Pandi.');
+  const kids = await soleChildrenOf(db, user.id);
+  await audit(db, user.id, 'account.delete', { type: 'user', id: user.id }, { deletedChildren: kids.length }, c.get('ip'));
+  for (const id of kids) await deleteUserAccount(db, id);
+  await deleteUserAccount(db, user.id);
+  return c.json({ ok: true, deletedChildren: kids.length });
+});
 
 const avatarUrl = z
   .string()

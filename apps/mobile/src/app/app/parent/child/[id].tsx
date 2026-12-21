@@ -7,6 +7,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { AreaChart, Donut, Heatmap, RadialGauge, RankBars, StackedBars, StatTile } from '@/components/charts';
 import { Avatar, AvatarStack, Badge, Button, Card, Chip, DateField, EmptyState, MoneyField, NumberField, PandiLoader, Screen, SectionTitle, Segmented, SkeletonCard, Switch, Text, TimeField, useToast } from '@/components/ui';
+import { DeleteChildCard } from '@/features/account/DeleteAccountCard';
 import { ChildForm } from '@/features/parent/ChildForm';
 import { post, useChildRooms, useChildSummary, useChildren, useGames, useUpdateChildSettings } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
@@ -342,6 +343,7 @@ function ProfileTab({ child }: { child: ChildWithSettings }) {
           )}
         </View>
       </Card>
+      <DeleteChildCard childId={child.id} name={child.displayName} />
       <ChildForm visible={edit} onClose={() => setEdit(false)} child={child} />
     </View>
   );

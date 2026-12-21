@@ -22,6 +22,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { UpdatePrompt } from './UpdatePrompt';
 import { ShareIntentBridge } from './share-intent';
+import { isPlayBuild } from '@/lib/distribution';
 
 function Ringer() {
   const me = useMe();
@@ -101,7 +102,7 @@ export function GlobalEffects() {
   return (
     <>
       <Ringer />
-      {Platform.OS === 'android' && <UpdatePrompt />}
+      {Platform.OS === 'android' && !isPlayBuild && <UpdatePrompt />}
       {Platform.OS === 'android' && (
         <ShareIntentBridge
           onImage={(uri) => {

@@ -2,12 +2,14 @@
  * Auto-update for the sideloaded Android APK. Checks GitHub Releases of
  * EXPO_PUBLIC_GITHUB_REPO (published by .github/workflows/android-apk.yml on every v* tag),
  * downloads the .apk with progress and hands it to the Android package installer.
+ * Disabled in the Google Play build (`isPlayBuild`): Play forbids apps that update themselves outside the store.
  */
 import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, Platform } from 'react-native';
 
+import { isPlayBuild } from './distribution';
 import { env } from './env';
 import { prefs } from './storage';
 
@@ -48,7 +50,7 @@ export async function setAutoUpdate(v: boolean) {
 export async function checkForUpdate(force = false): Promise<UpdateInfo> {
   const cur = currentVersion();
   const none: UpdateInfo = { currentVersion: cur, latestVersion: cur, hasUpdate: false };
-  if (Platform.OS !== 'android') return none; // web is always up to date; iOS goes through the store
+  if (Platform.OS !== 'android' || isPlayBuild) return none; // web is always up to date; store builds update through the store
   if (!force) {
     const last = Number((await prefs.get('lastUpdateCheck')) ?? 0);
     if (Date.now() - last < CHECK_INTERVAL_MS) return none;

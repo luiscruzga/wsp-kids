@@ -47,3 +47,6 @@ example
 dist/
 .vercel
 .env*
+
+# Google Play
+play-service-account.json

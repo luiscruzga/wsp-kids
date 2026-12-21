@@ -99,6 +99,13 @@ export interface LastLocation {
 
 export type ChildWithSettings = User & { settings: ChildSettings; unreadAlerts?: number; lastLocation?: LastLocation | null };
 
+/** `DELETE /v1/me` */
+export interface DeleteAccountResult {
+  ok: true;
+  /** Children deleted too because this adult was their only tutor. */
+  deletedChildren: number;
+}
+
 export interface Me extends User {
   children?: ChildWithSettings[];
   settings?: ChildSettings;

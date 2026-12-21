@@ -8,6 +8,7 @@ import { CodeStep } from '@/components/layout/CodeStep';
 import { Button, Text, TextField } from '@/components/ui';
 import { errorMessage } from '@/lib/api';
 import { useAuthApi } from '@/lib/auth';
+import { openPrivacyPolicy } from '@/lib/distribution';
 import { useTheme } from '@/theme/ThemeProvider';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -83,6 +84,13 @@ export default function SignUp() {
           </Text>
         )}
         <Button label="Continuar" size="lg" full loading={loading} onPress={submit} />
+        <Text variant="small" muted center>
+          Al continuar aceptas la{' '}
+          <Text variant="small" color={theme.colors.primary} onPress={openPrivacyPolicy} accessibilityRole="link">
+            política de privacidad
+          </Text>{' '}
+          y das tu consentimiento para crear las cuentas de tus peques.
+        </Text>
       </View>
     </AuthLayout>
   );
