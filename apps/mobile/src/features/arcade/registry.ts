@@ -1,6 +1,7 @@
 /** All Arcade games, in hub order. */
 import { def as ahorcado } from './games/ahorcado';
 import { def as atrapa } from './games/atrapa';
+import { def as batalla } from './games/batalla';
 import { def as bombitas } from './games/bombitas';
 import { def as cuatro } from './games/cuatro';
 import { def as damas } from './games/damas';
@@ -52,6 +53,7 @@ export const GAMES: GameDef[] = [
   pintaAdivina,
   creaBicho,
   // fiesta first: the most fun with friends
+  batalla,
   equipos,
   empujones,
   monedas,

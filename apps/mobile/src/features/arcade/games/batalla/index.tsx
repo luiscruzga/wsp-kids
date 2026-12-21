@@ -1,0 +1,857 @@
+/**
+ * "Batalla de Bichos" board: destructible SVG terrain, a camera that follows the action, drag-to-aim,
+ * speech bubbles (+ funny voices) and playback of each shot's animation script (`state.show`).
+ * The same board runs offline and in calls (TurnBoardProps only).
+ */
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import Animated, { ZoomIn } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+
+import { Button, Text } from '@/components/ui';
+import { useTheme } from '@/theme/ThemeProvider';
+import { palette, radius } from '@/theme/tokens';
+import { Critter, type CritterLook, type Mood } from '../../characters';
+import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { juice } from '../../fx/juice';
+import type { SfxName } from '../../fx/recipes';
+import type { GameDef, PlayerProfile } from '../../types';
+import { useStage } from '../../ui/kit';
+import { ThumbBob } from '../char-common';
+import {
+  BR,
+  carve,
+  COLS,
+  CW,
+  FPS,
+  game,
+  groundAt,
+  H,
+  IDLE_MS,
+  launch,
+  MAP_IDS,
+  muzzle,
+  MAPS,
+  MAX_HP,
+  teamHat,
+  teamHp,
+  W,
+  WEAPON_IDS,
+  WEAPONS,
+  type BatallaAction,
+  type BatallaState,
+  type Bicho,
+  type WeaponId,
+} from './logic';
+import { hush, sayFunny } from './voice';
+
+type S = BatallaState;
+type A = BatallaAction;
+
+const EARS: CritterLook['ears'][] = ['round', 'cat', 'bunny', 'antenna'];
+const lookFor = (team: number, color: string): CritterLook => ({ body: 'bean', color, ears: EARS[team % EARS.length], accessory: teamHat(team), pattern: 'belly', accent: palette.cream });
+/** Critter size in world units. */
+const SIZE = 32;
+
+const BOOM_STYLE: Record<WeaponId, { color: string; bits: string[]; sfx: SfxName }> = {
+  globo: { color: palette.sky, bits: ['💧', '💦'], sfx: 'splash' },
+  sandia: { color: palette.bubblegum, bits: ['🍉', '🟢', '⚫'], sfx: 'chomp' },
+  pastel: { color: palette.cream, bits: ['🍰', '☁️'], sfx: 'pop' },
+  pelota: { color: palette.sunshine, bits: ['⭐', '✨'], sfx: 'hit' },
+  cohete: { color: palette.grape, bits: ['🎉', '🎊', '✨'], sfx: 'power' },
+  calcetines: { color: palette.mint, bits: ['🧦', '💨'], sfx: 'pop' },
+  martillo: { color: palette.sunshine, bits: ['💥', '⭐'], sfx: 'bump' },
+  puerta: { color: palette.grape, bits: ['✨', '🌀'], sfx: 'sparkle' },
+};
+
+interface Play {
+  key: number;
+  start: number;
+  prev: Bicho[];
+  booms: number;
+  says: number;
+  dmg: number;
+  splash: number;
+  done: boolean;
+}
+interface Fxs {
+  booms: { at: number; x: number; y: number; r: number; k: WeaponId }[];
+  pops: { at: number; id: number; v: number }[];
+  bubbles: { at: number; id: number; s: string }[];
+  splashes: { at: number; x: number }[];
+  hurtAt: Record<number, number>;
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+function pathPoint(pts: number[], f: number): [number, number] {
+  const n = pts.length / 2;
+  if (n === 0) return [0, 0];
+  if (f <= 0) return [pts[0], pts[1]];
+  if (f >= n - 1) return [pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]];
+  const i = Math.floor(f);
+  const t = f - i;
+  return [lerp(pts[i * 2], pts[i * 2 + 2], t), lerp(pts[i * 2 + 1], pts[i * 2 + 3], t)];
+}
+
+// ───────────────────────── pieces ─────────────────────────
+
+const Terrain = memo(function Terrain({ top, k, ground, grass, ver }: { top: number[]; k: number; ground: string; grass: string; ver: number }) {
+  void ver;
+  let d = `M0 ${H + 40} L0 ${top[0]}`;
+  for (let i = 0; i < COLS; i++) d += ` L${((i + 0.5) * CW).toFixed(1)} ${top[i]}`;
+  d += ` L${W} ${top[COLS - 1]} L${W} ${H + 40} Z`;
+  let edge = `M0 ${top[0]}`;
+  for (let i = 0; i < COLS; i++) edge += ` L${((i + 0.5) * CW).toFixed(1)} ${top[i]}`;
+  return (
+    <Svg width={W * k} height={(H + 40) * k} viewBox={`0 0 ${W} ${H + 40}`} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
+      <Path d={d} fill={ground} stroke={palette.ink} strokeWidth={2.5} strokeLinejoin="round" />
+      <Path d={edge} fill="none" stroke={grass} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />
+      <Path d={edge} fill="none" stroke={palette.ink} strokeWidth={1.2} strokeLinejoin="round" opacity={0.35} transform="translate(0 4)" />
+    </Svg>
+  );
+});
+
+const BichoSprite = memo(function BichoSprite({ look, size, mood, face }: { look: CritterLook; size: number; mood: Mood; face: 1 | -1 }) {
+  return (
+    <View style={{ transform: [{ scaleX: face }] }}>
+      <Critter look={look} size={size} mood={mood} shadow={false} />
+    </View>
+  );
+});
+
+function Bubble({ text, color }: { text: string; color: string }) {
+  return (
+    <View
+      style={{
+        maxWidth: 170,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: radius.sm,
+        borderWidth: 2,
+        borderColor: palette.ink,
+        backgroundColor: palette.cream,
+        borderBottomLeftRadius: 2,
+        boxShadow: `2px 2px 0px ${color}`,
+      }}
+    >
+      <Text variant="tiny" color={palette.ink} style={{ fontWeight: '800' }}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+function WindMeter({ wind, max }: { wind: number; max: number }) {
+  if (max === 0) return <Text variant="tiny">🌙 Sin viento</Text>;
+  const n = Math.round((Math.abs(wind) / Math.max(1, max)) * 3);
+  const arrows = n === 0 ? '·' : (wind < 0 ? '⬅️' : '➡️').repeat(n);
+  return <Text variant="tiny">💨 {arrows}</Text>;
+}
+
+function HoldButton({ label, onFire, disabled, color }: { label: string; onFire: () => void; disabled?: boolean; color?: string }) {
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stop = () => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  return (
+    <Pressable
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPressIn={() => {
+        onFire();
+        stop();
+        timer.current = setInterval(onFire, 120);
+      }}
+      onPressOut={stop}
+      style={({ pressed }) => ({
+        minWidth: 46,
+        height: 46,
+        paddingHorizontal: 10,
+        borderRadius: radius.md,
+        borderWidth: 2,
+        borderColor: palette.ink,
+        backgroundColor: disabled ? '#CFCADB' : color ?? palette.cream,
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxShadow: pressed ? `1px 1px 0px ${palette.ink}` : `3px 3px 0px ${palette.ink}`,
+        transform: pressed ? [{ translateX: 2 }, { translateY: 2 }] : [],
+      })}
+    >
+      <Text style={{ fontSize: 20, lineHeight: 26 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+// ───────────────────────── board ─────────────────────────
+
+export function Board({ state, dispatch, players, canAct, fx, reducedMotion, paused, difficulty }: TurnBoardProps<S, A>) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const stage = useStage();
+  const map = MAPS[state.map];
+  const looks = useMemo(() => players.map((p, t) => lookFor(t, p.color)), [players]);
+
+  // ── playback ──
+  const prevRef = useRef<S>(state);
+  const playRef = useRef<Play | null>(null);
+  const topRef = useRef<number[]>(state.top.slice());
+  const [topVer, setTopVer] = useState(0);
+  const fxRef = useRef<Fxs>({ booms: [], pops: [], bubbles: [], splashes: [], hurtAt: {} });
+  const disp = useRef<Record<number, { x: number; y: number }>>({});
+  const lastKeyAt = useRef(Date.now());
+  const [voices, setVoices] = useState(true);
+  const voicesRef = useRef(voices);
+  voicesRef.current = voices;
+  const [, setTick] = useState(0);
+  const now = Date.now();
+
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = state;
+    lastKeyAt.current = Date.now();
+    const show = state.show;
+    if (show && show.key !== playRef.current?.key) {
+      playRef.current = { key: show.key, start: Date.now(), prev: prev === state ? state.bichos : prev.bichos, booms: 0, says: 0, dmg: 0, splash: 0, done: false };
+      topRef.current = (prev === state ? state.top : prev.top).slice();
+      setTopVer((v) => v + 1);
+      if (show.shots.length) fx.play('whoosh', { pitch: 0.9 });
+    } else if (!show || playRef.current?.done) {
+      topRef.current = state.top.slice();
+      setTopVer((v) => v + 1);
+    }
+    // turn line
+    if (state.say && state.say.key !== prev.say?.key) {
+      fxRef.current.bubbles.push({ at: Date.now(), id: state.say.id, s: state.say.s });
+      const b = state.bichos.find((x) => x.id === state.say!.id);
+      sayFunny(state.say.s, b?.team ?? 0, voicesRef.current);
+    }
+    if (state.log && state.log !== prev.log) juice.banner(state.log, { color: palette.sunshine, at: 'top' });
+    if (state.phase === 'aim' && prev.turnTeam !== state.turnTeam && canAct) fx.play('go');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.key]);
+
+  useEffect(() => () => hush(), []);
+
+  // ── animation loop (~40 fps while something moves, ~4 fps otherwise) ──
+  useEffect(() => {
+    if (paused) return;
+    let raf = 0;
+    let last = 0;
+    const loop = () => {
+      const t = Date.now();
+      const busy = !!playRef.current && !playRef.current.done;
+      const effects = fxRef.current.booms.length + fxRef.current.pops.length + fxRef.current.bubbles.length + fxRef.current.splashes.length > 0;
+      const gap = busy || effects || moving.current ? 25 : 250;
+      if (t - last >= gap) {
+        last = t;
+        step(t);
+        setTick(t);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
+
+  const moving = useRef(false);
+
+  /** Fires the script's events whose time has come. */
+  const step = (t: number) => {
+    const p = playRef.current;
+    const st = prevRef.current;
+    const F = fxRef.current;
+    F.booms = F.booms.filter((b) => t - b.at < 900);
+    F.pops = F.pops.filter((b) => t - b.at < 1300);
+    F.bubbles = F.bubbles.filter((b) => t - b.at < 2200);
+    F.splashes = F.splashes.filter((b) => t - b.at < 900);
+    if (!p || p.done || !st.show || st.show.key !== p.key) return;
+    const show = st.show;
+    const f = ((t - p.start) / 1000) * FPS;
+    while (p.booms < show.booms.length && show.booms[p.booms].t <= f) {
+      const b = show.booms[p.booms++];
+      if (b.k !== 'martillo' && b.k !== 'puerta') {
+        carve(topRef.current, b.x, b.y, b.r);
+        setTopVer((v) => v + 1);
+      }
+      F.booms.push({ at: t, x: b.x, y: b.y, r: b.r, k: b.k });
+      fx.play(BOOM_STYLE[b.k].sfx, { pitch: 0.9 + Math.random() * 0.25 });
+      if (!reducedMotion && b.r > 14) juice.shake(Math.min(14, b.r / 3));
+      fx.haptic(b.r > 25 ? 'heavy' : 'medium');
+    }
+    while (p.dmg < show.dmg.length && show.dmg[p.dmg].t <= f) {
+      const d = show.dmg[p.dmg++];
+      F.pops.push({ at: t, id: d.id, v: d.v });
+      F.hurtAt[d.id] = t;
+    }
+    while (p.says < show.says.length && show.says[p.says].t <= f) {
+      const s = show.says[p.says++];
+      F.bubbles = F.bubbles.filter((b) => b.id !== s.id);
+      F.bubbles.push({ at: t, id: s.id, s: s.s });
+      const b = st.bichos.find((x) => x.id === s.id);
+      sayFunny(s.s, b?.team ?? 0, voicesRef.current);
+    }
+    while (p.splash < show.splash.length && show.splash[p.splash].t <= f) {
+      const s = show.splash[p.splash++];
+      F.splashes.push({ at: t, x: s.x });
+      fx.play('splash');
+    }
+    if (f >= show.len) {
+      p.done = true;
+      topRef.current = st.top.slice();
+      setTopVer((v) => v + 1);
+    }
+  };
+
+  // ── where everything is right now ──
+  const play = playRef.current && !playRef.current.done && state.show?.key === playRef.current.key ? playRef.current : null;
+  const frame = play ? ((now - play.start) / 1000) * FPS : 0;
+  const posOf = (b: Bicho): { x: number; y: number; air: boolean } => {
+    if (play && state.show) {
+      const path = state.show.paths.find((x) => x.id === b.id);
+      const prev = play.prev.find((x) => x.id === b.id) ?? b;
+      if (!path || frame < path.t0) return { x: prev.x, y: prev.y, air: false };
+      const [x, y] = pathPoint(path.pts, frame - path.t0);
+      return { x, y, air: frame - path.t0 < path.pts.length / 2 - 1 };
+    }
+    // smooth walking
+    const d = (disp.current[b.id] ??= { x: b.x, y: b.y });
+    d.x = Math.abs(d.x - b.x) > 60 ? b.x : lerp(d.x, b.x, 0.4);
+    d.y = Math.abs(d.y - b.y) > 60 ? b.y : lerp(d.y, b.y, 0.4);
+    return { x: d.x, y: d.y, air: false };
+  };
+  const positions = state.bichos.map((b) => ({ b, ...posOf(b) }));
+  if (play) for (const p of positions) disp.current[p.b.id] = { x: p.x, y: p.y };
+  moving.current = positions.some((p) => Math.abs(p.x - p.b.x) > 0.5 || Math.abs(p.y - p.b.y) > 0.5);
+  const shots = play && state.show ? state.show.shots.map((s) => ({ e: s.e, f: frame - s.t0, pts: s.pts })).filter((s) => s.f >= 0 && s.f < s.pts.length / 2) : [];
+
+  // ── camera ──
+  const kFit = stage.ready ? Math.min(stage.width / W, stage.height / H) : 1;
+  const k = stage.ready ? Math.max(kFit, Math.min(1.15, stage.height / (H - 140))) : 1;
+  const viewW = stage.width / k;
+  const viewH = stage.height / k;
+  const active = positions[state.active];
+  const [panX, setPanX] = useState<number | null>(null);
+  useEffect(() => setPanX(null), [state.active, state.turnTeam]);
+  const focus = shots.length ? pathPoint(shots[shots.length - 1].pts, shots[shots.length - 1].f)[0] : play && state.show?.paths.length ? (() => {
+    const pth = state.show!.paths[state.show!.paths.length - 1];
+    return pathPoint(pth.pts, frame - pth.t0)[0];
+  })() : panX ?? active?.x ?? W / 2;
+  const cam = useRef({ x: 0 });
+  const wantX = viewW >= W ? (W - viewW) / 2 : clamp(focus - viewW / 2, 0, W - viewW);
+  cam.current.x = Math.abs(cam.current.x - wantX) > viewW ? wantX : lerp(cam.current.x, wantX, 0.18);
+  if (Math.abs(cam.current.x - wantX) > 1) moving.current = true;
+  const camX = cam.current.x;
+  const camY = H + 30 - viewH;
+  const sx = (x: number) => (x - camX) * k;
+  const sy = (y: number) => (y - camY) * k;
+
+  // ── aiming (local until "¡Lanzar!") ──
+  const me = state.bichos[state.active];
+  const ammo = state.ammo[state.turnTeam];
+  const [weapon, setWeapon] = useState<WeaponId>('globo');
+  const [aim, setAim] = useState({ a: 45, p: 55 });
+  const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    setAim({ a: me && me.face < 0 ? 135 : 45, p: 55 });
+    setTarget(null);
+    setWeapon('globo');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.active, state.turnTeam, state.turns]);
+  const wdef = WEAPONS[weapon];
+  const myTurn = canAct && state.phase === 'aim' && !play;
+  const usable = (w: WeaponId) => (ammo?.[w] ?? 0) !== 0;
+  useEffect(() => {
+    if (!usable(weapon)) setWeapon('globo');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.key]);
+
+  const stageRef = useRef<HostInstance>(null);
+  const origin = useRef({ x: 0, y: 0 });
+  const measure = () => stageRef.current?.measureInWindow((x, y) => (origin.current = { x, y }));
+  const toWorld = (e: GestureResponderEvent) => ({ x: (e.nativeEvent.pageX - origin.current.x) / k + camX, y: (e.nativeEvent.pageY - origin.current.y) / k + camY });
+  const aimAt = (e: GestureResponderEvent) => {
+    if (!me) return;
+    const w = toWorld(e);
+    if (wdef.aim === 'target') {
+      setTarget({ x: clamp(w.x, 10, W - 10), y: clamp(w.y, 0, H) });
+      return;
+    }
+    if (wdef.aim !== 'throw') return;
+    const dx = w.x - me.x;
+    const dy = me.y - BR - w.y;
+    const a = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+    const p = Math.round(clamp(Math.hypot(dx, dy) / 2.2, 5, 100));
+    setAim({ a, p });
+    if ((dx >= 0 ? 1 : -1) !== me.face) dispatch({ t: 'face', dir: dx >= 0 ? 1 : -1 });
+  };
+  const live = useRef({ myTurn, aimAt });
+  live.current = { myTurn, aimAt };
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => live.current.myTurn,
+        onMoveShouldSetPanResponder: () => live.current.myTurn,
+        onPanResponderGrant: (e) => {
+          measure();
+          live.current.aimAt(e);
+        },
+        onPanResponderMove: (e) => live.current.aimAt(e),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const fire = () => {
+    if (!myTurn || !usable(weapon)) return;
+    if (wdef.aim === 'target') {
+      if (!target) {
+        juice.banner('Toca el mapa para elegir dónde 👆', { color: palette.sky });
+        return;
+      }
+      dispatch({ t: 'fire', w: weapon, a: 0, p: 0, tx: target.x, ty: target.y });
+      return;
+    }
+    dispatch({ t: 'fire', w: weapon, a: aim.a, p: aim.p });
+  };
+  const nudge = (da: number, dp: number) => {
+    setAim((x) => {
+      const dir = me && me.face < 0 ? -1 : 1;
+      return { a: x.a + da * dir, p: clamp(x.p + dp, 5, 100) };
+    });
+  };
+
+  // keyboard on web
+  const keys = useRef({ fire, nudge, dispatch, myTurn });
+  keys.current = { fire, nudge, dispatch, myTurn };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      const kk = keys.current;
+      if (!kk.myTurn) return;
+      const map: Record<string, () => void> = {
+        ArrowLeft: () => kk.dispatch({ t: 'walk', dir: -1, n: 2 }),
+        ArrowRight: () => kk.dispatch({ t: 'walk', dir: 1, n: 2 }),
+        ArrowUp: () => kk.nudge(3, 0),
+        ArrowDown: () => kk.nudge(-3, 0),
+        w: () => kk.nudge(0, 4),
+        s: () => kk.nudge(0, -4),
+        ' ': () => kk.fire(),
+        Enter: () => kk.fire(),
+        j: () => kk.dispatch({ t: 'jump' }),
+      };
+      const fn = map[e.key];
+      if (fn) {
+        e.preventDefault();
+        fn();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // trajectory preview (first moments of the flight)
+  const preview = useMemo(() => {
+    if (!myTurn || !me || wdef.aim !== 'throw') return [];
+    const v = launch(aim.a, aim.p, wdef);
+    let { x, y } = muzzle(me, aim.a);
+    let { vx, vy } = v;
+    const pts: { x: number; y: number }[] = [];
+    const steps = difficulty === 'facil' ? 60 : difficulty === 'normal' ? 38 : 22;
+    for (let i = 1; i <= steps; i++) {
+      vy += map.gravity * wdef.gravity * (1 / 60);
+      vx += state.wind * wdef.wind * (1 / 60);
+      x += vx / 60;
+      y += vy / 60;
+      if (y >= groundAt(state.top, x)) break;
+      if (i % 4 === 0) pts.push({ x, y });
+    }
+    return pts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myTurn, aim.a, aim.p, weapon, me?.x, me?.y, state.wind, state.key, difficulty]);
+
+  // ── HUD bits ──
+  const remaining = Math.max(0, Math.ceil((IDLE_MS - (now - lastKeyAt.current)) / 1000));
+  const team = players[state.turnTeam];
+  const turnText =
+    state.phase === 'over'
+      ? state.winner === null
+        ? '¡Empate!'
+        : `¡Ganó ${players[state.winner]?.name ?? 'un equipo'}! 🎉`
+      : play || state.phase === 'show'
+        ? '¡Miren eso! 👀'
+        : canAct
+          ? `¡Te toca con ${me?.name ?? 'tu bicho'}!`
+          : team?.cpu
+            ? `${team.name} está pensando… 🤖`
+            : `Turno de ${team?.name ?? '…'} (${me?.name ?? ''})`;
+
+  const F = fxRef.current;
+  const nameOf = (p: PlayerProfile | undefined) => p?.name ?? 'Equipo';
+
+  return (
+    <View style={{ flex: 1, gap: 8, padding: 8 }}>
+      {/* HUD */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        {players.map((p, t) => {
+          const hp = teamHp(state, t);
+          const max = state.bichos.filter((b) => b.team === t).length * MAX_HP;
+          const out = hp === 0;
+          return (
+            <View
+              key={t}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+                borderRadius: radius.sm,
+                borderWidth: 2,
+                borderColor: palette.ink,
+                backgroundColor: out ? '#CFCADB' : p.color,
+                opacity: out ? 0.6 : 1,
+                boxShadow: t === state.turnTeam && state.phase !== 'over' ? `3px 3px 0px ${palette.ink}` : undefined,
+              }}
+            >
+              <Text style={{ fontSize: 14, lineHeight: 18 }}>{p.emoji}</Text>
+              <Text variant="tiny" color={palette.ink} numberOfLines={1} style={{ maxWidth: 80, fontWeight: '800' }}>
+                {nameOf(p)}
+              </Text>
+              <View style={{ width: 44, height: 7, borderRadius: 4, borderWidth: 1.5, borderColor: palette.ink, backgroundColor: palette.cream, overflow: 'hidden' }}>
+                <View style={{ width: `${Math.round((hp / Math.max(1, max)) * 100)}%`, height: '100%', backgroundColor: palette.mint }} />
+              </View>
+            </View>
+          );
+        })}
+        <View style={{ flex: 1 }} />
+        <WindMeter wind={state.wind} max={map.wind} />
+        <Pressable onPress={() => setVoices((v) => !v)} accessibilityRole="button" accessibilityLabel={voices ? 'Silenciar voces' : 'Activar voces'} hitSlop={8}>
+          <Text style={{ fontSize: 18, lineHeight: 22 }}>{voices ? '🗣️' : '🤐'}</Text>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text variant="bodyBold" style={{ flex: 1 }} numberOfLines={1}>
+          {turnText}
+        </Text>
+        {state.phase === 'aim' && !play && remaining <= 15 && (
+          <Text variant="bodyBold" color={remaining <= 5 ? palette.danger : undefined}>
+            ⏰ {remaining}
+          </Text>
+        )}
+        <Text variant="tiny" muted>
+          {map.emoji} {map.name}
+        </Text>
+      </View>
+
+      {/* Stage */}
+      <View
+        ref={stageRef}
+        onLayout={(e) => {
+          stage.onLayout(e);
+          measure();
+        }}
+        {...pan.panHandlers}
+        style={{ flex: 1, minHeight: 220, borderRadius: radius.lg, borderWidth: 2, borderColor: c.border, overflow: 'hidden', userSelect: 'none' }}
+      >
+        <Svg width="100%" height="100%" style={{ position: 'absolute' }} pointerEvents="none">
+          <Defs>
+            <LinearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={map.sky[0]} />
+              <Stop offset="1" stopColor={map.sky[1]} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#sky)" />
+        </Svg>
+        {stage.ready && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: -camX * k, top: -camY * k, width: W * k, height: (H + 40) * k }}>
+            {/* props behind */}
+            {state.props.map((p, i) => {
+              const gy = groundAt(topRef.current, p.x);
+              if (gy >= state.water - 4) return null;
+              const fs = 24 * k;
+              return (
+                <Text key={i} style={{ position: 'absolute', left: p.x * k - fs / 2, top: gy * k - fs * 1.05, fontSize: fs, lineHeight: fs * 1.2 }}>
+                  {p.e}
+                </Text>
+              );
+            })}
+            <Terrain top={topRef.current} k={k} ground={map.ground} grass={map.grass} ver={topVer} />
+            {/* crates */}
+            {state.crates.map((cr) => {
+              const fs = 20 * k;
+              return (
+                <Animated.View key={cr.id} entering={reducedMotion ? undefined : ZoomIn} style={{ position: 'absolute', left: cr.x * k - fs / 2, top: groundAt(topRef.current, cr.x) * k - fs * 1.15 }}>
+                  <Text style={{ fontSize: fs, lineHeight: fs * 1.2 }}>{cr.kind === 'vida' ? '💖' : '🎁'}</Text>
+                </Animated.View>
+              );
+            })}
+            {/* aim preview */}
+            {preview.map((p, i) => (
+              <View key={i} style={{ position: 'absolute', left: p.x * k - 3, top: p.y * k - 3, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.cream, borderWidth: 1.5, borderColor: palette.ink, opacity: 1 - i / (preview.length + 2) }} />
+            ))}
+            {myTurn && me && wdef.aim === 'throw' && (() => {
+              const rad = (aim.a * Math.PI) / 180;
+              const d = 34 + aim.p * 0.55;
+              const o = muzzle(me, aim.a);
+              const cx = (o.x + Math.cos(rad) * d) * k;
+              const cy = (o.y - Math.sin(rad) * d) * k;
+              return (
+                <>
+                  {[0.25, 0.5, 0.75].map((f) => (
+                    <View key={f} style={{ position: 'absolute', left: (o.x + Math.cos(rad) * d * f) * k - 2.5, top: (o.y - Math.sin(rad) * d * f) * k - 2.5, width: 5, height: 5, borderRadius: 3, backgroundColor: palette.ink, opacity: 0.6 }} />
+                  ))}
+                  <Text style={{ position: 'absolute', left: cx - 13, top: cy - 15, fontSize: 24, lineHeight: 30 }}>🎯</Text>
+                </>
+              );
+            })()}
+            {myTurn && target && wdef.aim === 'target' && (
+              <Text style={{ position: 'absolute', left: target.x * k - 14, top: target.y * k - 18, fontSize: 26, lineHeight: 32 }}>{weapon === 'puerta' ? '🌀' : '🎯'}</Text>
+            )}
+            {/* critters */}
+            {positions.map(({ b, x, y, air }) => {
+              if (b.st === 'swim' && !play) return null;
+              if (b.st === 'swim' && play && y >= state.water - 2) return null;
+              const size = SIZE * k;
+              const napping = b.st === 'nap' && (!play || frame > (state.show?.len ?? 0) - FPS);
+              const hurt = now - (F.hurtAt[b.id] ?? 0) < 1100;
+              const isActive = b.id === state.active && state.phase === 'aim';
+              const mood: Mood = napping ? 'sleepy' : state.phase === 'over' && b.team === state.winner ? 'love' : hurt ? 'dizzy' : air ? 'wow' : isActive ? 'brave' : 'happy';
+              const p = players[b.team];
+              return (
+                <View key={b.id} style={{ position: 'absolute', left: x * k - size / 2, top: y * k - size * 0.98, width: size, alignItems: 'center', opacity: napping ? 0.75 : 1 }}>
+                  {!napping && (
+                    <View style={{ position: 'absolute', top: -14 * Math.max(1, k), flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, borderRadius: 6, borderWidth: 1.5, borderColor: palette.ink, backgroundColor: p?.color ?? palette.cream, minWidth: 36 }}>
+                      <Text style={{ fontSize: 9, lineHeight: 12, fontWeight: '800', color: palette.ink }} numberOfLines={1}>
+                        {b.name} {b.hp}
+                      </Text>
+                    </View>
+                  )}
+                  {isActive && !play && <Text style={{ position: 'absolute', top: -34 * Math.max(1, k), fontSize: 16, lineHeight: 20 }}>🔻</Text>}
+                  <View style={{ transform: napping ? [{ rotate: '90deg' }] : [] }}>
+                    <BichoSprite look={looks[b.team] ?? lookFor(b.team, palette.tangerine)} size={size} mood={mood} face={b.face} />
+                  </View>
+                  {napping && <Text style={{ position: 'absolute', top: -10, right: -6, fontSize: 14, lineHeight: 18 }}>💤</Text>}
+                  {isActive && myTurn && weapon === 'martillo' && <Text style={{ position: 'absolute', top: size * 0.25, left: b.face > 0 ? size * 0.85 : -size * 0.35, fontSize: 18, lineHeight: 22 }}>🔨</Text>}
+                </View>
+              );
+            })}
+            {/* shots */}
+            {shots.map((s, i) => {
+              const [x, y] = pathPoint(s.pts, s.f);
+              const fs = 22 * k + 4;
+              return (
+                <Text key={i} style={{ position: 'absolute', left: x * k - fs / 2, top: y * k - fs / 2, fontSize: fs, lineHeight: fs * 1.15, transform: [{ rotate: `${Math.round(s.f * 25)}deg` }] }}>
+                  {s.e}
+                </Text>
+              );
+            })}
+            {/* booms */}
+            {F.booms.map((b, i) => {
+              const t = (now - b.at) / 900;
+              const st = BOOM_STYLE[b.k];
+              const rr = (b.r + 10) * k * (0.4 + t * 0.9);
+              return (
+                <View key={`b${i}`} style={{ position: 'absolute', left: b.x * k, top: b.y * k }}>
+                  <View style={{ position: 'absolute', left: -rr, top: -rr, width: rr * 2, height: rr * 2, borderRadius: rr, borderWidth: 3, borderColor: palette.ink, backgroundColor: st.color, opacity: Math.max(0, 0.85 - t) }} />
+                  {!reducedMotion &&
+                    st.bits.concat(st.bits).map((e, j, all) => {
+                      const ang = (j / all.length) * Math.PI * 2 + b.x;
+                      const d = (b.r + 6) * k * (0.3 + t * 1.6);
+                      return (
+                        <Text key={j} style={{ position: 'absolute', left: Math.cos(ang) * d - 8, top: Math.sin(ang) * d - 8 + t * t * 40 * k, fontSize: 15, lineHeight: 18, opacity: Math.max(0, 1 - t) }}>
+                          {e}
+                        </Text>
+                      );
+                    })}
+                  {b.k === 'martillo' && t < 0.7 && <Text style={{ position: 'absolute', left: -20, top: -34, fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.ink }}>¡TOC!</Text>}
+                </View>
+              );
+            })}
+            {F.splashes.map((s, i) => {
+              const t = (now - s.at) / 900;
+              return (
+                <Text key={`s${i}`} style={{ position: 'absolute', left: s.x * k - 16, top: state.water * k - 30 - t * 20, fontSize: 28, lineHeight: 32, opacity: 1 - t }}>
+                  💦
+                </Text>
+              );
+            })}
+            {/* damage pops */}
+            {F.pops.map((d, i) => {
+              const pos = positions.find((p) => p.b.id === d.id);
+              if (!pos) return null;
+              const t = (now - d.at) / 1300;
+              return (
+                <Text key={`d${i}`} style={{ position: 'absolute', left: pos.x * k - 14, top: (pos.y - 46) * k - t * 40, fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.danger, opacity: 1 - t * t }}>
+                  -{d.v}
+                </Text>
+              );
+            })}
+          </View>
+        )}
+        {/* water (screen-wide, in front) */}
+        {stage.ready && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: sy(state.water), bottom: 0, backgroundColor: map.water, opacity: 0.85, borderTopWidth: 3, borderColor: palette.ink }} />
+        )}
+        {/* speech bubbles (screen space, on top of the water) */}
+        {stage.ready &&
+          F.bubbles.map((b, i) => {
+            const pos = positions.find((p) => p.b.id === b.id);
+            if (!pos) return null;
+            const left = clamp(sx(pos.x) - 20, 4, stage.width - 174);
+            const top = clamp(sy(pos.y - 52) - 30, 4, stage.height - 40);
+            return (
+              <Animated.View key={`${b.at}-${i}`} entering={reducedMotion ? undefined : ZoomIn.duration(160)} pointerEvents="none" style={{ position: 'absolute', left, top }}>
+                <Bubble text={b.s} color={players[pos.b.team]?.color ?? palette.sunshine} />
+              </Animated.View>
+            );
+          })}
+        {/* off-screen shot indicator */}
+        {shots.map((s, i) => {
+          const [x, y] = pathPoint(s.pts, s.f);
+          if (y > camY) return null;
+          return (
+            <Text key={`o${i}`} pointerEvents="none" style={{ position: 'absolute', top: 2, left: clamp(sx(x) - 10, 2, stage.width - 24), fontSize: 18, lineHeight: 22 }}>
+              ⬆️
+            </Text>
+          );
+        })}
+        {/* look around */}
+        {stage.ready && viewW < W && state.phase === 'aim' && !play && (
+          <View style={{ position: 'absolute', right: 6, top: 6, flexDirection: 'row', gap: 6 }}>
+            <Pressable accessibilityLabel="Mirar a la izquierda" onPress={() => setPanX((x) => clamp((x ?? active?.x ?? W / 2) - viewW * 0.6, 0, W))} style={{ padding: 4, borderRadius: radius.sm, backgroundColor: 'rgba(255,247,236,0.85)', borderWidth: 1.5, borderColor: palette.ink }}>
+              <Text style={{ fontSize: 14, lineHeight: 18 }}>👈</Text>
+            </Pressable>
+            <Pressable accessibilityLabel="Mirar a la derecha" onPress={() => setPanX((x) => clamp((x ?? active?.x ?? W / 2) + viewW * 0.6, 0, W))} style={{ padding: 4, borderRadius: radius.sm, backgroundColor: 'rgba(255,247,236,0.85)', borderWidth: 1.5, borderColor: palette.ink }}>
+              <Text style={{ fontSize: 14, lineHeight: 18 }}>👉</Text>
+            </Pressable>
+          </View>
+        )}
+        {myTurn && wdef.aim !== 'melee' && (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(30,27,46,0.7)' }}>
+            <Text variant="tiny" color={palette.cream}>
+              {wdef.aim === 'throw' ? `👆 Arrastra para apuntar · ${normAngle(aim.a)}° · fuerza ${aim.p}` : '👆 Toca el mapa para elegir el lugar'}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* Controls */}
+      {state.phase !== 'over' && (
+        <View style={{ gap: 6, opacity: myTurn ? 1 : 0.55 }} pointerEvents={myTurn ? 'auto' : 'none'}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 8 }}>
+            {WEAPON_IDS.map((w) => {
+              const left = ammo?.[w] ?? 0;
+              const sel = weapon === w;
+              return (
+                <Pressable
+                  key={w}
+                  disabled={left === 0}
+                  onPress={() => {
+                    setWeapon(w);
+                    setTarget(null);
+                    fx.tap();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${WEAPONS[w].name}${left < 0 ? '' : `, quedan ${left}`}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 9,
+                    height: 38,
+                    borderRadius: radius.md,
+                    borderWidth: 2,
+                    borderColor: palette.ink,
+                    backgroundColor: left === 0 ? '#CFCADB' : sel ? palette.sunshine : palette.cream,
+                    opacity: left === 0 ? 0.5 : 1,
+                    boxShadow: sel ? `3px 3px 0px ${palette.ink}` : undefined,
+                  }}
+                >
+                  <Text style={{ fontSize: 18, lineHeight: 22 }}>{WEAPONS[w].emoji}</Text>
+                  <Text variant="tiny" color={palette.ink} style={{ fontWeight: '800' }}>
+                    {left < 0 ? '∞' : left}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <Text variant="tiny" muted numberOfLines={1}>
+            {wdef.emoji} {wdef.name}: {wdef.hint}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <HoldButton label="◀" onFire={() => dispatch({ t: 'walk', dir: -1, n: 2 })} />
+            <HoldButton label="⤴" onFire={() => dispatch({ t: 'jump' })} />
+            <HoldButton label="▶" onFire={() => dispatch({ t: 'walk', dir: 1, n: 2 })} />
+            {wdef.aim === 'throw' && (
+              <>
+                <HoldButton label="↺" onFire={() => nudge(2, 0)} color={palette.sky} />
+                <HoldButton label="↻" onFire={() => nudge(-2, 0)} color={palette.sky} />
+                <HoldButton label="−" onFire={() => nudge(0, -3)} color={palette.bubblegum} />
+                <HoldButton label="+" onFire={() => nudge(0, 3)} color={palette.bubblegum} />
+              </>
+            )}
+            <View style={{ flex: 1, minWidth: 8 }} />
+            <Button label="Pasar" variant="ghost" size="sm" onPress={() => dispatch({ t: 'pass' })} />
+            <Button label={`¡Lanzar! ${wdef.emoji}`} size="md" onPress={fire} disabled={!myTurn || !usable(weapon)} />
+          </View>
+          <View style={{ height: 6, borderRadius: 3, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>
+            <View style={{ width: `${state.stamina}%`, height: '100%', backgroundColor: palette.mint }} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const normAngle = (a: number) => {
+  const x = ((a % 360) + 360) % 360;
+  return x > 90 && x <= 270 ? 180 - x : x > 270 ? x - 360 : x;
+};
+
+function Thumb({ size, reducedMotion }: { size: number; reducedMotion: boolean }) {
+  return (
+    <ThumbBob reducedMotion={reducedMotion}>
+      <View>
+        <Critter look={lookFor(0, palette.tangerine)} size={size} mood="brave" />
+        <Text style={{ position: 'absolute', right: -size * 0.1, top: -size * 0.05, fontSize: size * 0.34, lineHeight: size * 0.42 }}>🎈</Text>
+      </View>
+    </ThumbBob>
+  );
+}
+
+export const def: GameDef = {
+  id: 'batalla',
+  title: 'Batalla de Bichos',
+  tagline: 'Globos, sandías y pastelazos por turnos',
+  emoji: '🎈',
+  color: palette.bubblegum,
+  category: 'fiesta',
+  modes: ['vs-cpu', 'turnos'],
+  minPlayers: 2,
+  maxPlayers: 4,
+  difficulty: true,
+  scoring: 'wins',
+  networkable: 'turn',
+  isNew: true,
+  thumb: Thumb,
+  variants: {
+    label: 'Mapa',
+    options: [{ value: 'sorpresa', label: '🎲 Sorpresa' }, ...MAP_IDS.map((m) => ({ value: m, label: `${MAPS[m].emoji} ${MAPS[m].name}` }))],
+    default: 'sorpresa',
+  },
+  rules: [
+    'Cada equipo tiene bichitos. Por turnos, mueve a tu bicho y lanza algo divertido.',
+    'Arrastra el dedo en el mapa para apuntar: más lejos = más fuerza. Luego toca "¡Lanzar!".',
+    'Ojo con el viento 💨: mueve los globos y las cosas livianas.',
+    'Los cráteres cambian el mapa. ¡Si un bicho cae al agua, se va a nadar!',
+    'Recoge cajas 🎁 (cosas nuevas) y 💖 (vida). Gana el último equipo en pie.',
+    'Después de varias rondas sube la marea 🌊: ¡apúrate!',
+  ],
+  component: turnBasedComponent(game, Board),
+};

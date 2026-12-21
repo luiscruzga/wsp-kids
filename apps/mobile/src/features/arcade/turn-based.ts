@@ -15,6 +15,8 @@
  */
 import { Board as ahorcadoBoard, def as ahorcadoDef } from './games/ahorcado';
 import { game as ahorcado } from './games/ahorcado/logic';
+import { Board as batallaBoard, def as batallaDef } from './games/batalla';
+import { game as batalla } from './games/batalla/logic';
 import { Board as cuatroBoard, def as cuatroDef } from './games/cuatro';
 import { game as cuatro } from './games/cuatro/logic';
 import { Board as damasBoard, def as damasDef } from './games/damas';
@@ -45,6 +47,7 @@ export interface TurnBasedEntry {
 const entry = <S, A>(def: GameDef, game: TurnBasedGame<S, A>, Board: TurnBoard<S, A>): TurnBasedEntry => ({ def, game: game as unknown as TurnBasedEntry['game'], Board: Board as unknown as TurnBasedEntry['Board'] });
 
 export const TURN_BASED_GAMES: Record<string, TurnBasedEntry> = {
+  batalla: entry(batallaDef, batalla, batallaBoard),
   gato: entry(gatoDef, gato, gatoBoard),
   cuatro: entry(cuatroDef, cuatro, cuatroBoard),
   timbiriche: entry(timbiricheDef, timbiriche, timbiricheBoard),

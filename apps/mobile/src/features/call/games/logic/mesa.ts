@@ -9,6 +9,7 @@
  */
 import type { Outcome, TurnBasedGame } from '@/features/arcade/engine/turn';
 import { game as ahorcado } from '@/features/arcade/games/ahorcado/logic';
+import { game as batalla } from '@/features/arcade/games/batalla/logic';
 import { game as cuatro } from '@/features/arcade/games/cuatro/logic';
 import { game as damas } from '@/features/arcade/games/damas/logic';
 import { game as gato } from '@/features/arcade/games/gato/logic';
@@ -26,7 +27,7 @@ import { isObserverId } from '../util';
 type AnyGame = TurnBasedGame<any, any>;
 
 /** Same ids as `TURN_BASED_GAMES` (logic only, so this file stays free of React Native). */
-export const TABLETOP: Record<string, AnyGame> = { gato, cuatro, timbiriche, damas, memorice, ocholocos, guerra, ahorcado };
+export const TABLETOP: Record<string, AnyGame> = { batalla, gato, cuatro, timbiriche, damas, memorice, ocholocos, guerra, ahorcado };
 export const TABLETOP_IDS = Object.keys(TABLETOP);
 
 /** Extra redaction for games whose own `viewFor` doesn't hide what a call needs hidden. */
