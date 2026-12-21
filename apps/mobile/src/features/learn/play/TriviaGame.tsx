@@ -10,18 +10,23 @@ import { triviaInit, triviaReducer, triviaTimeLimit } from '../logic/trivia';
 import { learnFx } from '../ui/fx';
 import { Feedback, FloatingPoints, Hearts, OptionButton, Pill, QuestionCard, TimerBar, useShake, type OptionState } from '../ui/kit';
 import { useCountdown } from '../ui/useCountdown';
+import { scaledTimer } from '../pace';
+import { StreakFlame } from '../ui/effects';
+import { SpeakButton } from './parts';
 import type { GameProps } from './types';
 import { useFinishWhen } from './useFinish';
 
 const CHEERS = ['¡Bien!', '¡Genial!', '¡Eso!', '¡Crack!', '¡Súper!', '¡Bacán!'];
 
-export default function TriviaGame({ pack, seed, paused, missed, ids, challenge, onFinish }: GameProps) {
+export default function TriviaGame({ pack, seed, paused, missed, ids, challenge, onFinish, pace }: GameProps) {
   const reduced = useReducedMotion();
   const items = useMemo(() => pickQuiz(quizPool(pack, seed), seed, ids?.length ?? 10, { missed, ids }), [pack, seed, missed, ids]);
   const [s, dispatch] = useReducer(triviaReducer, items, (it) => triviaInit(it, challenge ? Math.max(it.length, 1) : 3));
   const item = s.items[s.index];
-  const limit = item ? triviaTimeLimit(item) : 10000;
-  const { remaining, elapsed } = useCountdown(limit, s.phase === 'question' && !paused, s.index, () => {
+  const base = item ? triviaTimeLimit(item) : 10000;
+  // Tranquilo: no clock at all. Normal/Rápido: scaled clock; points are computed on the base time.
+  const limit = scaledTimer(base, pace);
+  const { remaining, elapsed } = useCountdown(limit ?? base, limit != null && s.phase === 'question' && !paused, s.index, () => {
     learnFx.bad();
     dispatch({ type: 'timeout' });
   });
@@ -31,9 +36,9 @@ export default function TriviaGame({ pack, seed, paused, missed, ids, challenge,
   // right answers advance by themselves
   useEffect(() => {
     if (!lastRight || paused) return;
-    const t = setTimeout(() => dispatch({ type: 'next' }), 900);
+    const t = setTimeout(() => dispatch({ type: 'next' }), pace.advanceMs);
     return () => clearTimeout(t);
-  }, [lastRight, paused, s.index]);
+  }, [lastRight, paused, s.index, pace.advanceMs]);
 
   useFinishWhen(
     s.phase === 'done',
@@ -44,9 +49,11 @@ export default function TriviaGame({ pack, seed, paused, missed, ids, challenge,
   if (!item) return null;
   const answer = (i: number) => {
     if (s.phase !== 'question') return;
-    if (i === item.answer) learnFx.good();
-    else learnFx.bad();
-    dispatch({ type: 'answer', choice: i, ms: elapsed });
+    if (i === item.answer) {
+      if (s.combo + 1 >= 3) learnFx.streak();
+      else learnFx.good();
+    } else learnFx.bad();
+    dispatch({ type: 'answer', choice: i, ms: limit == null ? base / 2 : elapsed / (pace.timerScale ?? 1) });
   };
   const stateFor = (i: number): OptionState => {
     if (s.phase !== 'feedback') return 'idle';
@@ -64,13 +71,7 @@ export default function TriviaGame({ pack, seed, paused, missed, ids, challenge,
             {s.index + 1}/{s.items.length}
           </Text>
         </Pill>
-        {s.combo >= 2 && (
-          <Pill color={palette.sunshine}>
-            <Text variant="small" color={palette.ink}>
-              🔥 x{s.combo}
-            </Text>
-          </Pill>
-        )}
+        <StreakFlame streak={s.combo} />
         <View style={{ flex: 1 }} />
         <View>
           <Pill color={palette.mint}>
@@ -81,15 +82,26 @@ export default function TriviaGame({ pack, seed, paused, missed, ids, challenge,
           {lastRight && <FloatingPoints key={s.index} points={s.lastPoints} />}
         </View>
       </View>
-      <TimerBar remaining={s.phase === 'question' ? remaining : 0} total={limit} />
+      {limit != null ? (
+        <TimerBar remaining={s.phase === 'question' ? remaining : 0} total={limit} />
+      ) : (
+        <Text variant="tiny" muted>
+          🐢 Modo tranquilo: sin reloj, piensa con calma
+        </Text>
+      )}
       <Animated.View key={s.index} entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={[{ gap: 12 }, shake]}>
         <QuestionCard>
-          {item.kind === 'tf' && (
-            <Text variant="tiny" muted>
-              ¿VERDADERO O FALSO?
-            </Text>
-          )}
-          <Text variant="h2">{item.prompt}</Text>
+          <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              {item.kind === 'tf' && (
+                <Text variant="tiny" muted>
+                  ¿VERDADERO O FALSO?
+                </Text>
+              )}
+              <Text variant="h2">{item.prompt}</Text>
+            </View>
+            <SpeakButton text={item.kind === 'tf' ? `Verdadero o falso: ${item.prompt}` : `${item.prompt}. ${item.options.join('. ')}`} />
+          </View>
         </QuestionCard>
         <View style={{ gap: 10, flexDirection: item.kind === 'tf' ? 'row' : 'column' }}>
           {item.options.map((o, i) => (

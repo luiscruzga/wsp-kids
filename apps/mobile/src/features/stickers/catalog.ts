@@ -275,6 +275,37 @@ export const STICKER_PACKS: StickerPackDef[] = [
       emo('reacciones', 'genial', '🤩', 'Genial', 'star', P.sunshine, { caption: '¡Genial!', tags: ['wow'] }),
     ],
   },
+  // ── Progress rewards: unlock with the level ("Camino de premios") ──
+  {
+    id: 'nivel',
+    name: '¡Subí de nivel!',
+    emoji: '⬆️',
+    color: P.mint,
+    stickers: [
+      word('nivel', 'subi', '¡Subí de nivel!', 'burst', P.sunshine, { deco: '⬆️', anim: 'pop', tags: ['nivel', 'level up'] }),
+      word('nivel', 'reto', '¡Te reto!', 'ribbon', P.tangerine, { deco: '⚔️', anim: 'shake', tags: ['retar', 'desafio'] }),
+      word('nivel', 'cofre', '¡Cofre!', 'badge', P.grape, { fg: P.paper, deco: '🎁', anim: 'wiggle', tags: ['premio'] }),
+      word('nivel', 'racha', '¡Racha!', 'burst', P.danger, { fg: P.paper, deco: '🔥', anim: 'pulse', tags: ['desafios'] }),
+      word('nivel', 'podio', '¡Al podio!', 'ribbon', P.sky, { deco: '🥇', tags: ['ranking', 'liga'] }),
+      word('nivel', 'xp', '+100 XP', 'tag', P.lime, { deco: '⚡', anim: 'bounce', tags: ['xp'] }),
+      emo('nivel', 'trofeo', '🏆', 'Trofeo', 'star', P.sunshine, { caption: '¡Trofeo!', anim: 'pop', tags: ['ganar'] }),
+      emo('nivel', 'estrellas', '⭐', '3 estrellas', 'star', P.sunshine, { caption: '⭐⭐⭐', anim: 'pulse', tags: ['aprender'] }),
+    ],
+  },
+  {
+    id: 'leyenda',
+    name: 'Leyenda',
+    emoji: '👑',
+    color: P.sunshine,
+    stickers: [
+      { ...pandi('leyenda-corona', 'Leyenda', 'star', 'grin', P.sunshine, ['crown', 'sparkles'], { anim: 'pulse', tags: ['leyenda', 'rey', 'reina'] }), id: 'leyenda:pandi' },
+      emo('leyenda', 'corona', '👑', 'Corona', 'star', P.sunshine, { caption: 'Leyenda', anim: 'pop', tags: ['leyenda'] }),
+      emo('leyenda', 'diamante', '💎', 'Diamante', 'blob', P.sky, { caption: 'Brillo total', anim: 'pulse', tags: ['wow'] }),
+      emo('leyenda', 'cohete', '🚀', 'Imparable', 'circle', P.grape, { caption: 'Imparable', anim: 'float', tags: ['rapido'] }),
+      emo('leyenda', 'dragon', '🐉', 'Dragón', 'blob', P.mint, { caption: '¡Rawr!', anim: 'shake', tags: ['fuerte'] }),
+      word('leyenda', 'gg', 'GG EZ… ¡mentira, fue difícil!', 'cloud', P.bubblegum, { deco: '😅', tags: ['ganar', 'humilde'] }),
+    ],
+  },
 ];
 
 /** Stickers from before the library (still accepted by the API). */

@@ -10,6 +10,8 @@
  */
 import type { ComponentType } from 'react';
 
+import type { SfxName } from './fx/recipes';
+
 export type Category = 'puzzle' | 'cartas' | 'tablero' | 'arcade' | 'fiesta';
 /** solo: one kid · vs-cpu: one kid vs Pandi bots · turnos: several kids sharing the device · local-multi: several kids at once (split controls). */
 export type GameMode = 'solo' | 'turnos' | 'vs-cpu' | 'local-multi';
@@ -48,12 +50,17 @@ export interface GameResult {
   summary?: string;
 }
 
+export type HapticKind = 'select' | 'light' | 'medium' | 'heavy' | 'success' | 'warning';
+
 export interface Fx {
   tap(): void;
   good(): void;
   bad(): void;
   win(): void;
   bump(): void;
+  /** Any synthesized sound ('flip', 'whoosh', 'match', 'coin', 'jump', 'n0'…'n11'…). `pitch` > 1 = higher. */
+  play(name: SfxName, opts?: { pitch?: number; volume?: number }): void;
+  haptic(kind: HapticKind): void;
 }
 
 export interface GameProps {
@@ -97,4 +104,10 @@ export interface GameDef {
   arena?: boolean;
   /** Turn-based/realtime logic id that can be synced in calls (see turn-based.ts / realtime.ts). */
   networkable?: 'turn' | 'realtime';
+  /** 'auto' (default): fx.good/bad/win also spawn sparkles, combo and shakes at the touch point. 'manual': real-time games call `juice` themselves. */
+  juice?: 'auto' | 'manual';
+  /** Shows a "Nuevo" badge in the hub. */
+  isNew?: boolean;
+  /** Has its own animated characters (hub filter + animated thumbnail). */
+  thumb?: ComponentType<{ size: number; reducedMotion: boolean }>;
 }

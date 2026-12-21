@@ -7,7 +7,9 @@ import { palette } from '@/theme/tokens';
 import { hash01, hideSprite, Sprite, useFixedLoop, writeSprite } from '../../engine/arena';
 import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
-import { BASKET_W, BASKET_Y, H, initCatch, ITEM_EMOJI, KINDS, MAX_PARTICLES, stepCatch, W, type CatchInput } from './logic';
+import { useFieldMap } from '../../fx/anim';
+import { juice } from '../../fx/juice';
+import { BASKET_W, BASKET_Y, fruitPoints, H, initCatch, ITEM_EMOJI, KINDS, MAX_PARTICLES, stepCatch, W, type CatchInput } from './logic';
 import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale } from './ui';
 
 const PER_KIND = 4;
@@ -24,6 +26,7 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const keys = useRef({ l: false, r: false });
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const shake = useRef(0);
+  const field = useFieldMap();
   const ticks = useRef(0);
   const lastHud = useRef('');
   const [started, setStarted] = useState(false);
@@ -62,11 +65,32 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     if (input.current.target === null) input.current.dir = (keys.current.r ? 1 : 0) - (keys.current.l ? 1 : 0);
     const s = stepCatch(sim.current, input.current, dt);
     if (s.events.length) {
+      const [bx, by] = field.map(2 + s.basketX * scale, 2 + (BASKET_Y - 6) * scale);
       for (const e of s.events) {
-        if (e === 'catch' || e === 'star') fx.good();
-        else if (e === 'hit') {
+        if (e === 'catch' || e === 'star') {
+          fx.good();
+          if (e === 'star') {
+            fx.play('star');
+            juice.sparkle(bx, by, ['#FFC83D', '#FFF7EC']);
+            juice.ring(bx, by, '#FFC83D', 140);
+            juice.popup('+50 ⭐', bx, by - 16, { big: true });
+          } else {
+            fx.play('pop', { pitch: 1 + Math.min(10, s.combo) * 0.05 });
+            juice.burst(bx, by, { count: 8, speed: 200, angle: -Math.PI / 2, spread: 1.6 });
+            juice.popup(`+${fruitPoints(s.combo - 1)}`, bx, by - 10);
+          }
+          if (s.combo >= 3) juice.comboSet(s.combo);
+          if (s.combo > 0 && s.combo % 10 === 0) juice.banner(`¡COMBO x${s.combo}!`, { emoji: '🔥' });
+        } else if (e === 'hit') {
           fx.bad();
+          fx.play('hit');
+          juice.comboReset();
+          juice.flash('#F2384B', 0.22);
+          juice.hitStop(110);
+          juice.smoke(bx, by);
           if (!reducedMotion) shake.current = 2.5;
+        } else if (e === 'over') {
+          juice.slowMo(800, 0.25);
         }
       }
       if (s.events.includes('over')) setOver(true);
@@ -138,7 +162,7 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
         {scale > 0 && (
           <View>
             <GestureDetector gesture={pan}>
-              <View accessible accessibilityLabel="Zona de juego: arrastra para mover la canasta">
+              <View ref={field.ref} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la canasta">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.sky}>
                   {/* soft hills */}
                   <View style={{ position: 'absolute', left: -px(10), right: -px(10), bottom: -px(6), height: px(22), borderTopLeftRadius: px(60), borderTopRightRadius: px(60), backgroundColor: palette.lime, borderTopWidth: 2, borderColor: palette.ink }} />
@@ -179,6 +203,7 @@ export const def: GameDef = {
   minPlayers: 1,
   maxPlayers: 1,
   difficulty: true,
+  juice: 'manual',
   scoring: 'score',
   rules: [
     'Mueve la canasta arrastrando el dedo (o con las flechas en el compu).',

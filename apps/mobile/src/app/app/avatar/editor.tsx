@@ -4,7 +4,7 @@ import { Brush, Eraser, FlipHorizontal2, LayoutTemplate, PaintBucket, Pipette, S
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 
-import { AppModal, Button, Card, Chip, Screen, SectionTitle, Text } from '@/components/ui';
+import { AppModal, Button, Card, Chip, Screen, SectionTitle, Text, useToast } from '@/components/ui';
 import { Avatar3D } from '@/features/avatar3d/Avatar3D';
 import { CLOTH_COLORS, HAIR_COLORS, normalizeConfig, SKIN_TONES } from '@/features/avatar3d/catalog';
 import { useAvatarTexture, useSkinImg } from '@/features/avatar3d/hooks';
@@ -14,6 +14,8 @@ import { cloneImg, createImg, cropImg, getPx, hexToRgba, rgbaToHex, type Img } f
 import { outfitLayer } from '@/features/avatar3d/texture';
 import { ColorRow } from '@/features/avatar3d/ui';
 import { BUILTIN_SKINS, builtinSkinImg } from '@/features/skins/builtins';
+import { useLocks } from '@/features/progress/cosmetics';
+import { LockTag } from '@/features/progress/ui';
 import { takeSkinDraft } from '@/features/skins/draft';
 import { SaveSkinModal } from '@/features/skins/SaveSkinModal';
 import { SkinTile } from '@/features/skins/SkinTile';
@@ -35,6 +37,8 @@ export default function SkinEditor() {
   const { theme } = useTheme();
   const c = theme.colors;
   const { width } = useWindowDimensions();
+  const locks = useLocks();
+  const toast = useToast();
   const wide = width >= 900;
   const mine = useMyAvatar();
   const cfg = useMemo(() => ({ ...normalizeConfig(mine.data?.config), faceOverSkin: true }), [mine.data]);
@@ -276,9 +280,15 @@ export default function SkinEditor() {
           </View>
           <SectionTitle title="Galería Pandi" />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-            {BUILTIN_SKINS.map((s) => (
-              <SkinTile key={s.id} name={`${s.emoji} ${s.name}`} img={builtinSkinImg(s.id)} width={92} onPress={() => applyTemplate(builtinSkinImg(s.id), 'template')} />
-            ))}
+            {BUILTIN_SKINS.map((s) => {
+              const lv = locks.lockLevel(`skin:${s.id}`); // progress: level-locked templates
+              return (
+                <View key={s.id}>
+                  <SkinTile name={`${s.emoji} ${s.name}`} img={builtinSkinImg(s.id)} width={92} onPress={() => (lv ? toast.error('🔒 Todavía no', `Se desbloquea en el nivel ${lv}`) : applyTemplate(builtinSkinImg(s.id), 'template'))} />
+                  {!!lv && <LockTag level={lv} />}
+                </View>
+              );
+            })}
           </View>
         </View>
       </AppModal>

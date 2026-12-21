@@ -14,6 +14,7 @@ import { analyze } from '../moderation/index.js';
 import { childIdsOf, getSettings, parentIdsOf, requireChildOf, usersMap } from '../services/access.js';
 import { notifyUsers } from '../services/push.js';
 import { addBonus, latestPending, screenTimeHistory, screenTimeStatus, tickUsage, toChoreTasks, toTimeRequest } from '../services/screen-time.js';
+import { awardBehaviorXp } from '../services/progress.js';
 import type { AppEnv } from '../types.js';
 
 const zTitle = z.string().trim().min(1).max(60);
@@ -259,6 +260,7 @@ parentScreenTimeRoutes.post('/tasks/:id/review', async (c) => {
     .returning();
   if (input.approve) {
     await addBonus(db, task.childId, task.rewardMinutes);
+    await awardBehaviorXp(db, task.childId, 'chore', task.id).catch(() => {}); // progress: good behavior XP + challenge
     if (task.requestId) await db.update(timeRequests).set({ grantedMinutes: task.rewardMinutes }).where(eq(timeRequests.id, task.requestId));
     await notifyUsers(db, [task.childId], {
       type: 'task_approved',

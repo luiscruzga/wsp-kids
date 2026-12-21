@@ -125,6 +125,86 @@ export const ENGLISH_SETS: VocabSet[] = [
       w('play', 'jugar', '⚽'), w('draw', 'dibujar', '🎨'), w('walk', 'caminar', '🚶'), w('listen', 'escuchar', '👂'), w('talk', 'hablar', '🗣️'),
     ],
   },
+  {
+    id: 'weather',
+    title: 'Weather · El tiempo',
+    emoji: '🌦️',
+    world: 'Sky Island',
+    words: [
+      w('sun', 'sol', '☀️'), w('rain', 'lluvia', '🌧️'), w('cloud', 'nube', '☁️'), w('snow', 'nieve', '❄️'), w('wind', 'viento', '🌬️'),
+      w('rainbow', 'arcoíris', '🌈'), w('storm', 'tormenta', '⛈️'), w('hot', 'caluroso', '🥵'), w('cold', 'frío', '🥶'), w('umbrella', 'paraguas', '☂️'), w('moon', 'luna', '🌙'), w('star', 'estrella', '⭐'),
+    ],
+  },
+  {
+    id: 'house',
+    title: 'My house · Mi casa',
+    emoji: '🏠',
+    world: 'Cozy House',
+    words: [
+      w('house', 'casa', '🏠'), w('door', 'puerta', '🚪'), w('window', 'ventana', '🪟'), w('bed', 'cama', '🛏️'), w('chair', 'silla', '🪑'),
+      w('bathtub', 'tina', '🛁'), w('kitchen', 'cocina', '🍳'), w('sofa', 'sillón', '🛋️'), w('lamp', 'lámpara', '💡'), w('key', 'llave', '🔑'), w('clock', 'reloj', '⏰'), w('garden', 'jardín', '🌷'),
+    ],
+  },
+  {
+    id: 'toys',
+    title: 'Toys · Juguetes',
+    emoji: '🧸',
+    world: 'Toy Land',
+    words: [
+      w('ball', 'pelota', '⚽'), w('teddy bear', 'osito de peluche', '🧸'), w('kite', 'volantín', '🪁'), w('doll', 'muñeca', '🪆'), w('puzzle', 'rompecabezas', '🧩'),
+      w('balloon', 'globo', '🎈'), w('bubbles', 'burbujas', '🫧'), w('drum', 'tambor', '🥁'), w('yo-yo', 'yoyó', '🪀'), w('dice', 'dado', '🎲'), w('car', 'auto', '🚗'), w('blocks', 'bloques', '🧱'),
+    ],
+  },
+  {
+    id: 'transport',
+    title: 'Transport · Transporte',
+    emoji: '🚌',
+    world: 'Busy Road',
+    words: [
+      w('bus', 'micro', '🚌'), w('train', 'tren', '🚆'), w('plane', 'avión', '✈️'), w('boat', 'bote', '⛵'), w('bike', 'bicicleta', '🚲'),
+      w('truck', 'camión', '🚚'), w('helicopter', 'helicóptero', '🚁'), w('van', 'furgón', '🚐'), w('rocket', 'cohete', '🚀'), w('ship', 'barco', '🚢'), w('motorcycle', 'moto', '🏍️'), w('ambulance', 'ambulancia', '🚑'),
+    ],
+  },
+  {
+    id: 'nature',
+    title: 'Nature · Naturaleza',
+    emoji: '🌳',
+    world: 'Green Forest',
+    words: [
+      w('tree', 'árbol', '🌳'), w('flower', 'flor', '🌸'), w('leaf', 'hoja', '🍃'), w('mountain', 'montaña', '⛰️'), w('river', 'río', '🏞️'),
+      w('sea', 'mar', '🌊'), w('volcano', 'volcán', '🌋'), w('beach', 'playa', '🏖️'), w('island', 'isla', '🏝️'), w('mushroom', 'hongo', '🍄'), w('fire', 'fuego', '🔥'), w('rock', 'roca', '🪨'),
+    ],
+  },
+  {
+    id: 'feelings',
+    title: 'Feelings · Emociones',
+    emoji: '😊',
+    world: 'Heart Town',
+    words: [
+      w('happy', 'feliz', '😄'), w('sad', 'triste', '😢'), w('angry', 'enojado', '😠'), w('scared', 'asustado', '😨'), w('tired', 'cansado', '😴'),
+      w('surprised', 'sorprendido', '😮'), w('hungry', 'con hambre', '🤤'), w('sick', 'enfermo', '🤒'), w('calm', 'tranquilo', '😌'), w('silly', 'chistoso', '🤪'), w('shy', 'tímido', '🙈'), w('proud', 'orgulloso', '🦚'),
+    ],
+  },
+  {
+    id: 'jobs',
+    title: 'Jobs · Oficios',
+    emoji: '👩‍🚒',
+    world: 'Work City',
+    words: [
+      w('doctor', 'médico', '🩺'), w('teacher', 'profesor', '🧑‍🏫'), w('firefighter', 'bombero', '🚒'), w('police officer', 'policía', '👮'), w('farmer', 'agricultor', '🧑‍🌾'),
+      w('cook', 'cocinero', '🧑‍🍳'), w('pilot', 'piloto', '🧑‍✈️'), w('artist', 'artista', '🧑‍🎨'), w('astronaut', 'astronauta', '🧑‍🚀'), w('mechanic', 'mecánico', '🧑‍🔧'), w('scientist', 'científico', '🧑‍🔬'), w('singer', 'cantante', '🎤'),
+    ],
+  },
+  {
+    id: 'sports',
+    title: 'Sports · Deportes',
+    emoji: '🏅',
+    world: 'Sports Park',
+    words: [
+      w('soccer', 'fútbol', '⚽'), w('basketball', 'básquetbol', '🏀'), w('tennis', 'tenis', '🎾'), w('swimming', 'natación', '🏊'), w('running', 'correr', '🏃'),
+      w('volleyball', 'vóleibol', '🏐'), w('skating', 'patinaje', '⛸️'), w('skiing', 'esquí', '⛷️'), w('cycling', 'ciclismo', '🚴'), w('surfing', 'surf', '🏄'), w('boxing', 'boxeo', '🥊'), w('baseball', 'béisbol', '⚾'),
+    ],
+  },
 ];
 
 export function englishVocab(set: VocabSet): StudyVocab[] {

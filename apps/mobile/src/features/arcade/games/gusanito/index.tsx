@@ -10,6 +10,8 @@ import { useFixedLoop } from '../../engine/arena';
 import { statKey, useArcade } from '../../store';
 import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
+import { useFieldMap } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import { DOWN_KEYS, FieldMessage, LEFT_KEYS, RIGHT_KEYS, StartOverlay, starsFor, UP_KEYS, useWebKeys } from '../atrapa/ui';
 import { FOOD_EMOJI, initSnake, stepSnake, turn, type Dir, type SnakeState } from './logic';
 
@@ -24,6 +26,8 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
   const [started, setStarted] = useState(false);
   const [over, setOver] = useState(false);
   const swipeBase = useRef({ x: 0, y: 0 });
+  const field = useFieldMap();
+  const cellRef = useRef(0);
 
   const best = arcade.stats.gusanito?.best[statKey(setup.difficulty, setup.variant)] ?? 0;
 
@@ -38,8 +42,24 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
     let s = stepSnake(prev, dt);
     if (s.moves !== prev.moves || s.alive !== prev.alive) {
       if (s.events.length) {
-        if (s.events.includes('eat')) fx.good();
-        if (s.events.includes('die')) fx.bad();
+        const head = s.body[0];
+        const [hx, hy] = field.map(2 + (head.x + 0.5) * cellRef.current, 2 + (head.y + 0.5) * cellRef.current);
+        if (s.events.includes('eat')) {
+          fx.good();
+          fx.play('chomp');
+          const n = juice.comboHit();
+          juice.sparkle(hx, hy, ['#FF6B3D', '#FFC83D', '#A6E22E']);
+          juice.popup(`+${s.score - prev.score}`, hx, hy - 10);
+          if (n > 0 && n % 5 === 0) juice.banner(`¡x${n}!`, { emoji: '🐛' });
+        }
+        if (s.events.includes('die')) {
+          fx.bad();
+          fx.play('hit');
+          juice.comboReset();
+          juice.smoke(hx, hy);
+          juice.shake(10);
+          juice.flash('#F2384B', 0.25);
+        }
         if (!s.alive) setOver(true);
         s = { ...s, events: [] };
       }
@@ -94,6 +114,9 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
   const side = stage.ready ? Math.min(stage.width, stage.height) - 8 : 0;
   const cell = Math.floor(side / n);
   const boardPx = cell * n;
+  useEffect(() => {
+    cellRef.current = cell;
+  });
   const eyesRot = { up: '-90deg', down: '90deg', left: '180deg', right: '0deg' }[view.dir];
 
   return (
@@ -108,6 +131,9 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
           <View>
             <GestureDetector gesture={pan}>
               <View
+                ref={field.ref}
+                collapsable={false}
+                onLayout={field.onLayout}
                 accessible
                 accessibilityLabel="Tablero del gusanito: desliza para cambiar de dirección"
                 style={{
@@ -196,6 +222,7 @@ export const def: GameDef = {
   minPlayers: 1,
   maxPlayers: 1,
   difficulty: true,
+  juice: 'manual',
   scoring: 'score',
   rules: [
     'Desliza el dedo sobre el tablero, usa los botones de flechas o el teclado para girar.',

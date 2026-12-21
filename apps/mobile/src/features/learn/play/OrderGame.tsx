@@ -13,7 +13,7 @@ import { useFinishWhen } from './useFinish';
 
 const ROUNDS = 5;
 
-export default function OrderGame({ pack, seed, missed, onFinish }: GameProps) {
+export default function OrderGame({ pack, seed, missed, onFinish, pace }: GameProps) {
   const reduced = useReducedMotion();
   const rounds = useMemo(() => {
     const rng = new Rng(seed);
@@ -68,7 +68,7 @@ export default function OrderGame({ pack, seed, missed, onFinish }: GameProps) {
           </Text>
           <Text variant="h3">{round.prompt}</Text>
         </QuestionCard>
-        <OrderBoard key={round.id} items={round.items} letters={round.letters} seed={seed + index} explanation={round.explanation} onDone={onDone} />
+        <OrderBoard key={round.id} items={round.items} letters={round.letters} seed={seed + index} explanation={round.explanation} advanceMs={pace.advanceMs} onDone={onDone} />
       </Animated.View>
     </View>
   );

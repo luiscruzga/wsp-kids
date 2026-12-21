@@ -24,13 +24,29 @@ for (const v of ['12', '16', '20', '24']) {
 assert.deepEqual(game.initialState(P(2), 9, { difficulty: 'normal', variant: '16' }), game.initialState(P(2), 9, { difficulty: 'normal', variant: '16' }));
 
 let s = game.initialState(P(2), 7, { difficulty: 'normal', variant: '12' });
+// preview: everyone looks first, nobody can flip until the system ends it
+assert.ok(s.peek); assert.equal(game.currentPlayer(s), -1);
+assert.equal(game.autoStep!(s)!.delayMs, 4000);
+assert.equal(game.reduce(s, { type: 'flip', i: 0 }, 0), s, 'no flips during preview');
+s = game.reduce(s, { type: 'endPeek' }, -1);
+assert.equal(game.currentPlayer(s), 0);
+// timings by difficulty
+assert.ok(game.initialState(P(1), 1, { difficulty: 'facil', variant: '24' }).previewMs! > game.initialState(P(1), 1, { difficulty: 'dificil', variant: '12' }).previewMs!);
+// hint: shows a real pair, then hides, and uses one hint
+{
+  const h = game.reduce(s, { type: 'hint' }, 0);
+  assert.equal(h.hint!.length, 2); assert.equal(h.cards[h.hint![0]], h.cards[h.hint![1]]);
+  assert.equal(h.hintsLeft, (s.hintsLeft ?? 0) - 1); assert.equal(game.currentPlayer(h), -1);
+  const back = game.reduce(h, { type: 'endHint' }, -1);
+  assert.equal(back.hint!.length, 0); assert.equal(game.currentPlayer(back), 0);
+}
 // wrong player ignored
 assert.equal(game.reduce(s, { type: 'flip', i: 0 }, 1), s);
 const a = 0; const mate = s.cards.findIndex((c, i) => i !== a && c === s.cards[a]); const other = s.cards.findIndex((c) => c !== s.cards[a]);
 // mismatch: turn passes after auto hide
 let m = game.reduce(game.reduce(s, { type: 'flip', i: a }, 0), { type: 'flip', i: other }, 0);
 assert.equal(game.currentPlayer(m), -1);
-assert.ok(game.autoStep!(m));
+assert.equal(game.autoStep!(m)!.delayMs, 1600, 'wrong pair stays visible long enough');
 assert.equal(game.reduce(m, { type: 'hide' }, 0), m, 'only system can hide');
 m = game.reduce(m, { type: 'hide' }, -1);
 assert.equal(game.currentPlayer(m), 1);

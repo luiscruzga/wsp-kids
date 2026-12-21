@@ -5,11 +5,21 @@ import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { FxSpot, useOnChange } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import type { GameDef } from '../../types';
 import { PlayerScores, TurnBanner, useStage } from '../../ui/kit';
 import { game, hCount, type TimbiricheAction, type TimbiricheState } from './logic';
 
-export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnBoardProps<TimbiricheState, TimbiricheAction>) {
+export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: TurnBoardProps<TimbiricheState, TimbiricheAction>) {
+  useOnChange(state, (p, s) => {
+    const made = s.boxes.filter((o) => o >= 0).length - p.boxes.filter((o) => o >= 0).length;
+    if (made > 0) {
+      fx.play('coin', { pitch: made > 1 ? 1.2 : 1 });
+      fx.haptic('medium');
+      if (made > 1) juice.banner('¡Doble cuadrito!', { emoji: '✨', color: players[p.turn].color });
+    } else if (s.last !== p.last) fx.play('click', { pitch: 0.9 + (s.turn % 4) * 0.1 });
+  });
   const { theme } = useTheme();
   const c = theme.colors;
   const stage = useStage();
@@ -110,7 +120,9 @@ export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnB
                     justifyContent: 'center',
                   }}
                 >
-                  <Text style={{ fontSize: sp * 0.42, lineHeight: sp * 0.55 }}>{players[o].emoji}</Text>
+                  <FxSpot trigger="made" effect="sparkle" color={players[o].color} popup="+1" reducedMotion={reducedMotion}>
+                    <Text style={{ fontSize: sp * 0.42, lineHeight: sp * 0.55 }}>{players[o].emoji}</Text>
+                  </FxSpot>
                 </Animated.View>
               );
             })}

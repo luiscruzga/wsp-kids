@@ -100,7 +100,8 @@ export function SetupSheet({
     setLoaded(true);
     const first = me.data?.displayName?.split(' ')[0]?.slice(0, 12);
     const base = store.players ?? defaultPlayers(first);
-    setPeople(base.map((p, i) => (i === 0 && first && /^Jugador \d$/.test(p.name) ? { ...p, name: first } : p)));
+    // player 1 is always whoever is signed in (siblings may share the device and its saved player list)
+    setPeople(base.map((p, i) => (i === 0 && first ? { ...p, name: first } : p)));
     loadLast(def.id).then((last) => {
       if (!last) return;
       if (def.modes.includes(last.mode as GameMode)) setMode(last.mode as GameMode);

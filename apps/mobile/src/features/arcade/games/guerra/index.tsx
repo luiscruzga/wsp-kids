@@ -5,12 +5,29 @@ import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { FxSpot, useOnChange } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import type { GameDef } from '../../types';
 import { TurnBanner, useStage } from '../../ui/kit';
 import { CARD_RATIO, CardView } from '../cartas/CardView';
 import { game, type GuerraAction, type GuerraState } from './logic';
 
-export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnBoardProps<GuerraState, GuerraAction>) {
+export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: TurnBoardProps<GuerraState, GuerraAction>) {
+  useOnChange(state, (p, s) => {
+    const flipped = s.table.filter((x) => x !== null).length > p.table.filter((x) => x !== null).length;
+    if (flipped) fx.play('flip');
+    if (s.battles > p.battles) {
+      if (s.last === -1) {
+        fx.play('hit');
+        juice.shake(9);
+        juice.flash('#F2384B', 0.18);
+        juice.banner('¡GUERRA!', { emoji: '⚔️', color: palette.tangerine });
+      } else if (s.last !== null) {
+        fx.play(s.pot > 2 ? 'levelup' : 'coin');
+        if (s.pot > 2) juice.banner(`¡+${s.pot} cartas!`, { emoji: players[s.last].emoji, color: players[s.last].color });
+      }
+    }
+  });
   const { theme } = useTheme();
   const c = theme.colors;
   const stage = useStage();
@@ -62,7 +79,9 @@ export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnB
             <View key={i} style={{ alignItems: 'center', gap: 4 }}>
               {card !== null ? (
                 <Animated.View key={`${card}-${state.battles}`} entering={reducedMotion || !fresh ? undefined : FlipInEasyX.springify().damping(14)}>
-                  <CardView card={card} width={cw} selected={winner} dim={fresh === null && !winner} />
+                  <FxSpot when={winner} effect="sparkle" color={players[i].color} anim="jump" reducedMotion={reducedMotion}>
+                    <CardView card={card} width={cw} selected={winner} dim={fresh === null && !winner} />
+                  </FxSpot>
                 </Animated.View>
               ) : (
                 <View style={{ width: cw, height: cw * CARD_RATIO, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: c.textMuted }} />

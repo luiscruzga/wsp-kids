@@ -16,9 +16,10 @@ const open = (id: string, resume = false) => router.push(`/app/arcade/${id}${res
 export default function ArcadeHub() {
   const store = useArcade();
   const reduced = useReducedMotion();
-  const [cat, setCat] = useState<Category | 'all'>('all');
+  const [cat, setCat] = useState<Category | 'all' | 'new' | 'chars'>('all');
   const [gridW, setGridW] = useState(0);
-  const list = cat === 'all' ? GAMES : GAMES.filter((g) => g.category === cat);
+  const list = cat === 'all' ? GAMES : cat === 'new' ? GAMES.filter((g) => g.isNew) : cat === 'chars' ? GAMES.filter((g) => g.thumb) : GAMES.filter((g) => g.category === cat);
+  const newCount = GAMES.filter((g) => g.isNew).length;
   const cols = gridW < 520 ? 2 : gridW < 760 ? 3 : gridW < 1000 ? 4 : 5;
   const gap = 14;
   const cardW = gridW ? Math.floor((gridW - gap * (cols - 1) - 4) / cols) : 0;
@@ -69,7 +70,12 @@ export default function ArcadeHub() {
       )}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        {CATEGORIES.map((c) => (
+        {CATEGORIES.slice(0, 1).map((c) => (
+          <Chip key={c.value} label={c.label} selected={cat === c.value} onPress={() => setCat(c.value)} />
+        ))}
+        {newCount > 0 && <Chip label={`✨ Nuevos (${newCount})`} color={palette.sunshine} selected={cat === 'new'} onPress={() => setCat('new')} />}
+        {newCount > 0 && <Chip label="🐼 Con personajes" selected={cat === 'chars'} onPress={() => setCat('chars')} />}
+        {CATEGORIES.slice(1).map((c) => (
           <Chip key={c.value} label={c.label} selected={cat === c.value} onPress={() => setCat(c.value)} />
         ))}
       </ScrollView>
@@ -78,7 +84,7 @@ export default function ArcadeHub() {
         {cardW > 0 &&
           list.map((g, i) => (
             <Animated.View key={`${cat}-${g.id}`} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 12) * 55).springify().damping(16)}>
-              <GameCard def={g} width={cardW} stats={store.stats[g.id]} saved={!!(g.savable && store.saved[g.id])} onPress={() => open(g.id)} onContinue={() => open(g.id, true)} />
+              <GameCard index={i} def={g} width={cardW} stats={store.stats[g.id]} saved={!!(g.savable && store.saved[g.id])} onPress={() => open(g.id)} onContinue={() => open(g.id, true)} />
             </Animated.View>
           ))}
       </View>

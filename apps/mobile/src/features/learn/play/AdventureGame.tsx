@@ -73,7 +73,7 @@ export function ShopModal({ visible, onClose }: { visible: boolean; onClose: () 
   );
 }
 
-export default function AdventureGame({ pack, seed, paused, missed, onFinish, me }: GameProps) {
+export default function AdventureGame({ pack, seed, paused, missed, onFinish, me, pace }: GameProps) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const qc = useQueryClient();
@@ -89,9 +89,9 @@ export default function AdventureGame({ pack, seed, paused, missed, onFinish, me
 
   useEffect(() => {
     if (s.phase !== 'hit' || paused) return;
-    const t = setTimeout(() => dispatch({ type: 'continue' }), s.monsterHp <= 0 ? 700 : 850);
+    const t = setTimeout(() => dispatch({ type: 'continue' }), Math.max(s.monsterHp <= 0 ? 700 : 850, pace.advanceMs));
     return () => clearTimeout(t);
-  }, [paused, s.phase, s.monsterHp, s.answered]);
+  }, [paused, s.phase, s.monsterHp, s.answered, pace.advanceMs]);
 
   useFinishWhen(
     s.phase === 'won' || s.phase === 'lost',

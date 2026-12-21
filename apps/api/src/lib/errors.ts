@@ -17,6 +17,10 @@ export type ErrorCode =
   | 'ai_unavailable'
   | 'friend_no_pack'
   | 'slow_down'
+  | 'locked'
+  | 'school_unavailable'
+  | 'school_login_failed'
+  | 'school_expired'
   | 'internal';
 
 export class ApiError extends Error {

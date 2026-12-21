@@ -372,4 +372,114 @@ export const STORIES: Story[] = [
     ],
     vocab: [term(4, 'cuento', 'Detective', 'Persona que investiga misterios'), term(4, 'cuento', 'Lupa', 'Lente que hace ver las cosas más grandes'), term(4, 'cuento', 'Pista', 'Señal que ayuda a resolver un misterio'), term(4, 'cuento', 'Alacena', 'Mueble de cocina para guardar alimentos'), term(4, 'cuento', 'Once', 'Comida de la tarde en Chile')],
   },
+  {
+    id: 'nube',
+    title: 'Nubecita quiere jugar',
+    emoji: '☁️',
+    world: 'El cielo de Nubecita',
+    minGrade: 1,
+    text:
+      'Nubecita era una nube blanca y chiquitita. Un día vio a unos niños jugando a la pelota en el parque. "¡Yo también quiero jugar!", dijo.\n\n' +
+      'Bajó un poquito y tapó el sol. Los niños sintieron frío. "Uy, qué nube tan grande", dijo Tomás. Nubecita se puso triste: ella no quería molestar.\n\n' +
+      'Entonces el viento le sopló una idea al oído. Nubecita se movió y dejó pasar el sol. Después hizo formas en el cielo: un conejo, un barco y una estrella.\n\n' +
+      '"¡Miren, la nube está jugando con nosotros!", gritó Ema. Desde ese día, Nubecita juega a las adivinanzas con los niños del parque.',
+    questions: [
+      mc(1, 'personajes', '¿Quién es el personaje principal?', 'Nubecita', ['Tomás', 'Ema', 'El sol']),
+      mc(1, 'hechos', '¿De qué color era Nubecita?', 'Blanca', ['Gris', 'Rosada', 'Azul']),
+      mc(1, 'lugar', '¿Dónde jugaban los niños?', 'En el parque', ['En la playa', 'En el colegio', 'En la casa']),
+      mc(1, 'hechos', '¿A qué jugaban los niños?', 'A la pelota', ['A las escondidas', 'Al luche', 'A la cuerda']),
+      mc(1, 'hechos', '¿Qué pasó cuando Nubecita tapó el sol?', 'Los niños sintieron frío', ['Empezó a nevar', 'Salió un arcoíris', 'Los niños se fueron a dormir']),
+      mc(1, 'personajes', '¿Quién le dio una idea a Nubecita?', 'El viento', ['La luna', 'Tomás', 'Un pájaro']),
+      mc(1, 'hechos', '¿Qué forma NO hizo Nubecita?', 'Un perro', ['Un conejo', 'Un barco', 'Una estrella']),
+      mc(2, 'quien-lo-dijo', '¿Quién gritó "¡Miren, la nube está jugando con nosotros!"?', 'Ema', ['Tomás', 'Nubecita', 'El viento']),
+      mc(2, 'hechos', '¿Por qué se puso triste Nubecita?', 'Porque no quería molestar a los niños', ['Porque se perdió', 'Porque tenía hambre', 'Porque llovió']),
+      tf(1, 'hechos', 'Nubecita era una nube muy grande.', false, 'Era chiquitita.'),
+      tf(1, 'hechos', 'Al final, Nubecita juega a las adivinanzas con los niños.', true),
+      order(1, 'orden', 'Ordena lo que pasó en el cuento', ['Nubecita ve a los niños jugar', 'Nubecita tapa el sol', 'El viento le da una idea', 'Nubecita hace formas en el cielo']),
+    ],
+    vocab: [term(1, 'cuento', 'Nube', 'Montón de gotitas de agua que flota en el cielo'), term(1, 'cuento', 'Parque', 'Lugar con árboles y juegos para pasear'), term(1, 'cuento', 'Adivinanza', 'Juego de descubrir algo con pistas')],
+  },
+  {
+    id: 'bicicleta',
+    title: 'Benja y la bicicleta roja',
+    emoji: '🚲',
+    world: 'La calle de Benja',
+    minGrade: 2,
+    text:
+      'Para su cumpleaños, Benja recibió una bicicleta roja con un timbre plateado. Estaba feliz, pero tenía un problema: todavía no sabía andar sin rueditas.\n\n' +
+      'El sábado, su tía Carmen le sacó las rueditas. Benja se subió, pedaleó dos veces y ¡paf!, se cayó al pasto. "No sirvo para esto", dijo con los ojos llorosos.\n\n' +
+      '"Todos nos caemos al aprender", le dijo la tía. "Mira hacia adelante, no a tus pies, y pedalea con fuerza". Benja respiró hondo y lo intentó otra vez. Se cayó una vez más, pero se levantó.\n\n' +
+      'Al tercer intento, la bicicleta avanzó derechita por la vereda. "¡Lo logré!", gritó Benja, y tocó el timbre: ¡rin, rin! Esa tarde dio diez vueltas a la plaza con su tía aplaudiendo.',
+    questions: [
+      mc(2, 'hechos', '¿De qué color era la bicicleta?', 'Roja', ['Azul', 'Verde', 'Amarilla']),
+      mc(2, 'hechos', '¿Cuándo recibió Benja la bicicleta?', 'Para su cumpleaños', ['Para Navidad', 'Al terminar el colegio', 'Se la encontró']),
+      mc(2, 'personajes', '¿Quién ayudó a Benja?', 'Su tía Carmen', ['Su abuelo', 'Su profesora', 'Un vecino']),
+      mc(2, 'hechos', '¿Qué le sacaron a la bicicleta?', 'Las rueditas', ['El timbre', 'El asiento', 'Los pedales']),
+      mc(2, 'hechos', '¿Dónde se cayó Benja la primera vez?', 'En el pasto', ['En una poza', 'En la calle', 'En la arena']),
+      mc(2, 'hechos', '¿Qué consejo le dio la tía?', 'Mirar hacia adelante y pedalear con fuerza', ['Cerrar los ojos', 'Ir muy despacio mirando los pies', 'Volver a poner las rueditas']),
+      mc(2, 'hechos', '¿En qué intento logró andar Benja?', 'En el tercero', ['En el primero', 'En el segundo', 'En el décimo']),
+      mc(2, 'quien-lo-dijo', '¿Quién dijo "Todos nos caemos al aprender"?', 'La tía Carmen', ['Benja', 'La mamá', 'Un amigo']),
+      mc(3, 'hechos', '¿Cómo se sentía Benja cuando dijo "No sirvo para esto"?', 'Frustrado y triste', ['Muy contento', 'Con sueño', 'Enojado con la tía']),
+      mc(3, 'hechos', '¿Qué enseñanza deja el cuento?', 'Hay que seguir intentando aunque nos equivoquemos', ['Las bicicletas son peligrosas', 'Es mejor no intentar cosas nuevas', 'Solo los grandes andan en bicicleta']),
+      tf(2, 'hechos', 'Benja dio diez vueltas a la plaza.', true),
+      tf(2, 'hechos', 'El timbre de la bicicleta era dorado.', false, 'Era plateado.'),
+      order(2, 'orden', 'Ordena lo que pasó', ['Benja recibe la bicicleta', 'La tía saca las rueditas', 'Benja se cae al pasto', 'Benja anda solo y toca el timbre']),
+    ],
+    vocab: [term(2, 'cuento', 'Pedalear', 'Mover los pedales con los pies'), term(2, 'cuento', 'Vereda', 'Camino para peatones al lado de la calle'), term(2, 'cuento', 'Intento', 'Cada vez que tratamos de hacer algo')],
+  },
+  {
+    id: 'biblioteca',
+    title: 'El libro que se escapaba',
+    emoji: '📚',
+    world: 'La biblioteca encantada',
+    minGrade: 3,
+    text:
+      'En la biblioteca del colegio había un libro muy travieso: un atlas de tapa verde. Cada mañana, la bibliotecaria Rosa lo encontraba en un estante distinto.\n\n' +
+      '—Alguien lo está cambiando de lugar —pensó Rosa. Le pidió ayuda a Matías y a Valentina, de tercero básico, para resolver el misterio.\n\n' +
+      'Los niños pusieron una campanita junto al estante y se escondieron detrás de un sillón. Al rato, la campanita sonó: ¡tilín! Pero no había nadie... solo un gato atigrado que había entrado por la ventana y se acomodaba sobre el atlas, que estaba tibio por el sol.\n\n' +
+      'El gato buscaba el rincón más calentito, y siempre empujaba el libro. Rosa se rió y puso un cojín junto a la ventana. Desde entonces, el gato duerme en su cojín y el atlas se queda quieto en su lugar.',
+    questions: [
+      mc(3, 'hechos', '¿Qué libro cambiaba de lugar?', 'Un atlas de tapa verde', ['Un diccionario rojo', 'Un cuento de hadas', 'Un libro de recetas']),
+      mc(3, 'personajes', '¿Cómo se llama la bibliotecaria?', 'Rosa', ['Valentina', 'Carmen', 'Isidora']),
+      mc(3, 'personajes', '¿Quiénes ayudaron a resolver el misterio?', 'Matías y Valentina', ['Benja y Ema', 'Tomás y Lupe', 'Rosa y su hermana']),
+      mc(3, 'hechos', '¿Qué pusieron los niños junto al estante?', 'Una campanita', ['Una cámara', 'Una trampa', 'Un letrero']),
+      mc(3, 'lugar', '¿Dónde se escondieron?', 'Detrás de un sillón', ['Debajo de una mesa', 'En el baño', 'En la sala de profesores']),
+      mc(3, 'personajes', '¿Quién movía el libro?', 'Un gato atigrado', ['Un fantasma', 'Un niño de sexto', 'La bibliotecaria']),
+      mc(3, 'hechos', '¿Por qué el gato se acomodaba sobre el atlas?', 'Porque estaba tibio por el sol', ['Porque le gustaban los mapas', 'Porque tenía hambre', 'Porque se perdió']),
+      mc(3, 'hechos', '¿Cómo solucionó Rosa el problema?', 'Puso un cojín junto a la ventana', ['Cerró la biblioteca', 'Escondió el atlas', 'Llamó a un veterinario']),
+      mc(4, 'hechos', '¿Qué es un atlas?', 'Un libro de mapas', ['Un libro de chistes', 'Un libro de canciones', 'Un cuaderno de dibujo']),
+      tf(3, 'hechos', 'El gato entró por la ventana.', true),
+      tf(3, 'hechos', 'Al final, el atlas sigue cambiando de lugar.', false, 'Ahora se queda quieto en su lugar.'),
+      order(3, 'orden', 'Ordena los hechos del misterio', ['Rosa nota que el atlas cambia de lugar', 'Los niños ponen una campanita', 'Suena la campanita', 'Descubren al gato', 'Rosa pone un cojín']),
+    ],
+    vocab: [term(3, 'cuento', 'Atlas', 'Libro con mapas'), term(3, 'cuento', 'Estante', 'Mueble con repisas para guardar libros'), term(3, 'cuento', 'Atigrado', 'Con rayas como un tigre'), term(3, 'cuento', 'Tibio', 'Ni frío ni caliente')],
+  },
+  {
+    id: 'volcan',
+    title: 'La expedición al volcán dormido',
+    emoji: '🌋',
+    world: 'El sendero del volcán',
+    minGrade: 5,
+    text:
+      'El curso de quinto básico partió temprano hacia el parque nacional. La guía, una vulcanóloga llamada Antonia, les explicó que el volcán que veían a lo lejos estaba "dormido": no había hecho erupción en cientos de años, pero los científicos lo vigilaban igual.\n\n' +
+      'Durante la caminata, Joaquín encontró una piedra liviana y llena de agujeros. "¡Flota en el agua!", exclamó al ponerla en un arroyo. Antonia sonrió: "Es piedra pómez. Se forma cuando la lava se enfría muy rápido y quedan atrapadas burbujas de gas".\n\n' +
+      'Más arriba, el sendero se volvió empinado y Florencia se cansó. Sus compañeros decidieron esperarla y repartieron agua y fruta. "Una expedición avanza al ritmo del más lento", dijo Antonia, "así nadie se queda atrás".\n\n' +
+      'Desde el mirador, vieron el cráter cubierto de nieve y un valle verde a sus pies. De vuelta en el bus, todos acordaron que lo mejor del viaje no había sido solo el volcán, sino haber llegado juntos.',
+    questions: [
+      mc(5, 'personajes', '¿Cuál es la profesión de Antonia?', 'Vulcanóloga', ['Profesora de música', 'Bombera', 'Doctora']),
+      mc(5, 'hechos', '¿Por qué dicen que el volcán está "dormido"?', 'Porque no ha hecho erupción en cientos de años', ['Porque está apagado para siempre', 'Porque solo funciona de noche', 'Porque está cubierto de nieve']),
+      mc(5, 'hechos', '¿Qué encontró Joaquín?', 'Una piedra pómez', ['Un fósil de dinosaurio', 'Una pluma de cóndor', 'Una moneda antigua']),
+      mc(5, 'hechos', '¿Qué tenía de especial la piedra?', 'Era liviana y flotaba en el agua', ['Brillaba en la oscuridad', 'Estaba caliente', 'Era de oro']),
+      mc(5, 'hechos', '¿Cómo se forma la piedra pómez, según Antonia?', 'Cuando la lava se enfría rápido con burbujas de gas atrapadas', ['Cuando el agua se congela', 'Cuando los árboles se vuelven piedra', 'Cuando cae un meteorito']),
+      mc(5, 'personajes', '¿Quién se cansó en el sendero?', 'Florencia', ['Joaquín', 'Antonia', 'El chofer del bus']),
+      mc(5, 'hechos', '¿Qué hicieron los compañeros cuando Florencia se cansó?', 'La esperaron y repartieron agua y fruta', ['Siguieron sin ella', 'Volvieron al bus', 'Llamaron a sus papás']),
+      mc(6, 'hechos', '¿Qué significa "una expedición avanza al ritmo del más lento"?', 'Que el grupo se cuida y nadie se queda atrás', ['Que hay que caminar muy lento siempre', 'Que el más lento debe ir adelante', 'Que las expediciones son aburridas']),
+      mc(5, 'lugar', '¿Qué vieron desde el mirador?', 'El cráter con nieve y un valle verde', ['El mar y un puerto', 'Una ciudad grande', 'Un desierto de arena']),
+      mc(6, 'hechos', 'Según el final, ¿qué fue lo mejor del viaje?', 'Haber llegado juntos', ['Comer en el bus', 'Encontrar la piedra', 'Ver nieve por primera vez']),
+      tf(5, 'hechos', 'Los científicos ya no vigilan el volcán porque está dormido.', false, 'Lo vigilan igual.'),
+      tf(5, 'hechos', 'Joaquín probó la piedra en un arroyo.', true),
+      order(5, 'orden', 'Ordena la expedición', ['Llegan al parque nacional', 'Joaquín encuentra la piedra pómez', 'Florencia se cansa y la esperan', 'Ven el cráter desde el mirador', 'Vuelven en el bus']),
+    ],
+    vocab: [term(5, 'cuento', 'Expedición', 'Viaje para explorar o investigar un lugar'), term(5, 'cuento', 'Cráter', 'Abertura en la cima de un volcán'), term(5, 'cuento', 'Empinado', 'Que sube con mucha inclinación'), term(5, 'cuento', 'Vulcanólogo', 'Científico que estudia los volcanes')],
+  },
 ];

@@ -21,10 +21,35 @@ import { def as sopa } from './games/sopa';
 import { def as suma10 } from './games/suma10';
 import { def as sudoku } from './games/sudoku';
 import { def as timbiriche } from './games/timbiriche';
+import { def as burbujas } from './games/burbujas';
+import { def as carrera } from './games/carrera';
+import { def as cocina } from './games/cocina';
+import { def as laberinto } from './games/laberinto';
+import { def as pandiSalta } from './games/pandi-salta';
+import { def as pesca } from './games/pesca';
+import { def as ritmo } from './games/ritmo';
+import { def as topos } from './games/topos';
+import { def as torre } from './games/torre';
+import { def as creaBicho } from './games/crea-bicho';
+import { def as mascota } from './games/mascota';
+import { def as pintaAdivina } from './games/pinta-adivina';
 import { daySeed } from './rng';
 import type { Category, GameDef } from './types';
 
 export const GAMES: GameDef[] = [
+  // new games with characters
+  pandiSalta,
+  topos,
+  ritmo,
+  carrera,
+  pesca,
+  burbujas,
+  laberinto,
+  torre,
+  cocina,
+  mascota,
+  pintaAdivina,
+  creaBicho,
   // fiesta first: the most fun with friends
   empujones,
   monedas,

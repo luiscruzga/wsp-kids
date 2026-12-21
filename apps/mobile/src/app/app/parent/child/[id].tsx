@@ -16,6 +16,7 @@ import { mapsUrl } from '@/lib/location';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { ChildStudyCard } from '@/features/learn/ChildStudyCard';
 import { ChildSkinsCard } from '@/features/skins/ChildSkinsCard';
+import { ChildProgressCard } from '@/features/progress/ChildProgressCard';
 import { ChildProfilePanel } from '@/features/profile/ChildProfilePanel';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
@@ -372,6 +373,7 @@ export default function ChildDetail() {
       {tab === 'summary' && <SummaryTab child={child} />}
       {tab === 'summary' && <ChildStudyCard childId={child.id} childName={child.displayName} />}
       {tab === 'summary' && <ChildSkinsCard childId={child.id} childName={child.displayName} />}
+      {tab === 'summary' && <ChildProgressCard childId={child.id} childName={child.displayName} />}
       {tab === 'rooms' && <RoomsTab child={child} />}
       {tab === 'controls' && <ControlsTab child={child} />}
       {tab === 'profile' && <ProfileTab child={child} />}

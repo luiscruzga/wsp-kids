@@ -6,6 +6,7 @@ import Animated, { Easing, FadeIn, useAnimatedStyle, useReducedMotion, useShared
 
 import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
+import { BurstOnChange } from './effects';
 import { candy, palette, radius } from '@/theme/tokens';
 
 export function Stars({ value, size = 18, gap = 2 }: { value: number; size?: number; gap?: number }) {
@@ -102,7 +103,7 @@ export function OptionButton({ label, index, state = 'idle', onPress, disabled, 
 export function Feedback({ ok, text, sub }: { ok: boolean; text: string; sub?: string | null }) {
   const { theme } = useTheme();
   return (
-    <Animated.View entering={FadeIn.duration(160)} style={[styles.feedback, { backgroundColor: ok ? palette.mint : theme.colors.notice, borderColor: theme.colors.border }]} accessibilityLiveRegion="polite">
+    <Animated.View entering={ok ? ZoomIn.springify().damping(11) : FadeIn.duration(160)} style={[styles.feedback, { backgroundColor: ok ? palette.mint : theme.colors.notice, borderColor: theme.colors.border, boxShadow: ok ? `3px 3px 0px ${theme.colors.shadow}` : undefined }]} accessibilityLiveRegion="polite">
       <Text variant="bodyBold" color={palette.ink}>
         {text}
       </Text>
@@ -111,6 +112,7 @@ export function Feedback({ ok, text, sub }: { ok: boolean; text: string; sub?: s
           {sub}
         </Text>
       )}
+      {ok && <BurstOnChange trigger={`${text}|${sub ?? ''}`} />}
     </Animated.View>
   );
 }
@@ -168,15 +170,15 @@ export function FloatingPoints({ points }: { points: number }) {
   );
 }
 
-/** Shake when `trigger` changes (wrong answer). */
+/** Gentle wobble when `trigger` changes (wrong answer): a soft tilt, never a scary shake. */
 export function useShake(trigger: unknown) {
   const reduced = useReducedMotion();
   const x = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    x.value = withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withSpring(0));
+    x.value = withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.5, { duration: 110 }), withSpring(0, { damping: 8 }));
   }, [reduced, trigger, x]);
-  return useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  return useAnimatedStyle(() => ({ transform: [{ translateX: x.value * 5 }, { rotate: `${x.value * 1.5}deg` }] }));
 }
 
 /** Prompt card: the question in a big sticker. */

@@ -187,4 +187,6 @@ export interface GameOutcome {
   /** ids of the questions used (to create a challenge) */
   questionIds?: string[];
   headline?: string;
+  /** played by several kids on one device: not saved as this kid's result */
+  local?: boolean;
 }

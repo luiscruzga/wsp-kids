@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -10,7 +12,7 @@ import { fmt, formatClock } from './kit';
 /** Short player-count badges: "👤 1", "🤖 vs compu", "👥 2–4 por turnos", "🎉 1–4 fiesta". */
 export function playerBadges(def: GameDef): string[] {
   const out: string[] = [];
-  if (def.category === 'fiesta') return [`🎉 1–${def.maxPlayers} fiesta`];
+  if (def.category === 'fiesta') return [`🎉 ${Math.max(1, def.minPlayers)}–${def.maxPlayers} fiesta`];
   if (def.modes.includes('solo')) out.push('👤 1');
   if (def.modes.includes('vs-cpu')) out.push('🤖 vs compu');
   if (def.modes.includes('turnos')) out.push(`👥 ${Math.max(2, def.minPlayers)}–${def.maxPlayers} por turnos`);
@@ -28,7 +30,24 @@ export function bestLabel(def: GameDef, stats?: GameStats): string | null {
   return `🎮 ${fmt(stats.plays)} ${stats.plays === 1 ? 'partida' : 'partidas'}`;
 }
 
-export function GameCard({ def, width, stats, saved, onPress, onContinue }: { def: GameDef; width: number; stats?: GameStats; saved?: boolean; onPress: () => void; onContinue?: () => void }) {
+/** Card art: the game's own animated character, or its emoji with a gentle wiggle. */
+function Thumb({ def, size, index }: { def: GameDef; size: number; index: number }) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (reduced || def.thumb) return;
+    t.value = withDelay((index % 6) * 220, withRepeat(withSequence(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: 900, easing: Easing.inOut(Easing.sin) })), -1, false));
+    return () => cancelAnimation(t);
+  }, [reduced, def.thumb, index, t]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: -t.value * 5 }, { rotate: `${-6 + t.value * 8}deg` }, { scale: 1 + t.value * 0.06 }] }));
+  if (def.thumb) {
+    const T = def.thumb;
+    return <T size={size * 1.25} reducedMotion={reduced} />;
+  }
+  return <Animated.Text style={[{ fontSize: size, lineHeight: size * 1.2 }, style]}>{def.emoji}</Animated.Text>;
+}
+
+export function GameCard({ def, width, stats, saved, onPress, onContinue, index = 0 }: { def: GameDef; width: number; stats?: GameStats; saved?: boolean; onPress: () => void; onContinue?: () => void; index?: number }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const best = bestLabel(def, stats);
@@ -50,7 +69,16 @@ export function GameCard({ def, width, stats, saved, onPress, onContinue }: { de
       })}
     >
       <View style={{ backgroundColor: def.color, height: art + 34, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: c.border }}>
-        <Text style={{ fontSize: art, lineHeight: art * 1.2, transform: [{ rotate: '-6deg' }] }}>{def.emoji}</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', left: -10, bottom: -14, width: art * 0.9, height: art * 0.9, borderRadius: art, backgroundColor: 'rgba(255,255,255,0.22)' }} />
+        <View pointerEvents="none" style={{ position: 'absolute', right: 14, top: 10, width: art * 0.35, height: art * 0.35, borderRadius: art, backgroundColor: 'rgba(255,255,255,0.28)' }} />
+        <Thumb def={def} size={art} index={index} />
+        {def.isNew && !saved && (
+          <View style={{ position: 'absolute', top: 8, left: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.danger, transform: [{ rotate: '-6deg' }], boxShadow: `2px 2px 0px ${palette.ink}` }}>
+            <Text variant="tiny" color={palette.cream}>
+              ¡NUEVO!
+            </Text>
+          </View>
+        )}
         {saved && (
           <View style={{ position: 'absolute', top: 8, right: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream }}>
             <Text variant="tiny" color={palette.ink}>

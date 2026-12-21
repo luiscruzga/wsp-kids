@@ -28,6 +28,7 @@ import {
 } from '@/features/avatar3d/catalog';
 import { uploadPng, useAvatarTexture, useSkinImg } from '@/features/avatar3d/hooks';
 import { ColorRow, OptionGrid } from '@/features/avatar3d/ui';
+import { useLocks } from '@/features/progress/cosmetics';
 import { SkinTile } from '@/features/skins/SkinTile';
 import { useMe, useMyAvatar, useSaveAvatar, useSkin, useSkins } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
@@ -83,6 +84,27 @@ export default function AvatarCreator() {
     setConfig({ ...cfg, ...patch });
   };
   const part = (key: 'hair' | 'top' | 'bottom' | 'shoes' | 'hat' | 'glasses' | 'back', p: Partial<AvatarPart>) => update({ [key]: { ...cfg[key], ...p } });
+  // progress: some options unlock with the level (kept if the saved avatar already has them)
+  const locks = useLocks();
+  const saved = mine.data?.config as Record<string, unknown> | null | undefined;
+  const savedStyle = (slot: string) => {
+    const v = saved?.[slot];
+    return typeof v === 'string' ? v : ((v as { style?: string } | undefined)?.style ?? null);
+  };
+  const lockFor = (slot: string) => (id: string) => (savedStyle(slot) === id ? null : locks.lockLevel(`avatar:${slot}:${id}`));
+  const withoutLocked = (c: AvatarConfig): AvatarConfig => {
+    const out = { ...c };
+    if (lockFor('body')(out.body)) out.body = 'clasico';
+    if (lockFor('eyes')(out.eyes)) out.eyes = 'happy';
+    const fallback = { hair: 'short', top: 'tee', hat: 'none', glasses: 'none', back: 'none' } as const;
+    for (const slot of Object.keys(fallback) as (keyof typeof fallback)[]) if (lockFor(slot)(out[slot].style)) out[slot] = { ...out[slot], style: fallback[slot] };
+    return out;
+  };
+  const guard = (slot: string, id: string, apply: () => void) => {
+    const lv = lockFor(slot)(id);
+    if (lv) toast.error('🔒 Todavía no', `Se desbloquea en el nivel ${lv}. ¡Sigue jugando para conseguirlo!`);
+    else apply();
+  };
   const undo = () => {
     const prev = history[history.length - 1];
     if (!prev) return;
@@ -147,14 +169,14 @@ export default function AvatarCreator() {
           {cat === 'cuerpo' && (
             <>
               <SectionTitle title="Forma del cuerpo" />
-              <OptionGrid options={BODY_PRESETS} value={cfg.body} onChange={(body) => update({ body })} />
+              <OptionGrid options={BODY_PRESETS} value={cfg.body} onChange={(body) => guard('body', body, () => update({ body }))} lockLevel={lockFor('body')} />
               <ColorRow label="Color de piel" colors={SKIN_TONES} value={cfg.skinTone} onChange={(skinTone) => update({ skinTone })} />
             </>
           )}
           {cat === 'cara' && (
             <>
               <SectionTitle title="Ojos" />
-              <OptionGrid options={EYES} value={cfg.eyes} onChange={(eyes) => update({ eyes })} size={64} />
+              <OptionGrid options={EYES} value={cfg.eyes} onChange={(eyes) => guard('eyes', eyes, () => update({ eyes }))} size={64} lockLevel={lockFor('eyes')} />
               <ColorRow label="Color de ojos" colors={EYE_COLORS} value={cfg.eyeColor} onChange={(eyeColor) => update({ eyeColor })} />
               <SectionTitle title="Boca" />
               <OptionGrid options={MOUTHS} value={cfg.mouth} onChange={(mouth) => update({ mouth })} size={64} />
@@ -166,13 +188,13 @@ export default function AvatarCreator() {
           {cat === 'pelo' && (
             <>
               <SectionTitle title="Peinado" />
-              <OptionGrid options={HAIR} value={cfg.hair.style} onChange={(style) => part('hair', { style })} size={64} />
+              <OptionGrid options={HAIR} value={cfg.hair.style} onChange={(style) => guard('hair', style, () => part('hair', { style }))} size={64} lockLevel={lockFor('hair')} />
               <ColorRow label="Color" colors={HAIR_COLORS} value={cfg.hair.color} onChange={(color) => part('hair', { color })} />
             </>
           )}
           {cat === 'ropa' && (
             <>
-              <PartSection title="Arriba" options={TOPS} value={cfg.top} onChange={(p) => part('top', p)} second="Detalles" />
+              <PartSection title="Arriba" options={TOPS} value={cfg.top} onChange={(p) => (p.style ? guard('top', p.style, () => part('top', p)) : part('top', p))} second="Detalles" lockLevel={lockFor('top')} />
               <PartSection title="Abajo" options={BOTTOMS} value={cfg.bottom} onChange={(p) => part('bottom', p)} />
               <PartSection title="Zapatos" options={SHOES} value={cfg.shoes} onChange={(p) => part('shoes', p)} second="Suela" />
               {cfg.skinId && <Text variant="small" muted>Tienes una skin puesta: la ropa se ve cuando la quitas en "Skins".</Text>}
@@ -180,9 +202,9 @@ export default function AvatarCreator() {
           )}
           {cat === 'accesorios' && (
             <>
-              <PartSection title="Cabeza" options={HATS} value={cfg.hat} onChange={(p) => part('hat', p)} second="Detalles" />
-              <PartSection title="Lentes" options={GLASSES} value={cfg.glasses} onChange={(p) => part('glasses', p)} />
-              <PartSection title="Espalda" options={BACKS} value={cfg.back} onChange={(p) => part('back', p)} second="Detalles" />
+              <PartSection title="Cabeza" options={HATS} value={cfg.hat} onChange={(p) => (p.style ? guard('hat', p.style, () => part('hat', p)) : part('hat', p))} second="Detalles" lockLevel={lockFor('hat')} />
+              <PartSection title="Lentes" options={GLASSES} value={cfg.glasses} onChange={(p) => (p.style ? guard('glasses', p.style, () => part('glasses', p)) : part('glasses', p))} lockLevel={lockFor('glasses')} />
+              <PartSection title="Espalda" options={BACKS} value={cfg.back} onChange={(p) => (p.style ? guard('back', p.style, () => part('back', p)) : part('back', p))} second="Detalles" lockLevel={lockFor('back')} />
             </>
           )}
           {cat === 'skins' && <SkinsPicker cfg={cfg} onChange={update} loadingSkin={!!cfg.skinId && (skin.isLoading || skinImg.isLoading)} />}
@@ -200,7 +222,7 @@ export default function AvatarCreator() {
       actions={
         <>
           <Button icon={Undo2} label="Deshacer" size="sm" variant="secondary" disabled={!history.length} onPress={undo} />
-          <Button icon={Shuffle} label="Al azar" size="sm" variant="sunshine" onPress={() => update({ ...randomAvatar(), skinId: null })} />
+          <Button icon={Shuffle} label="Al azar" size="sm" variant="sunshine" onPress={() => update({ ...withoutLocked(randomAvatar()), skinId: null })} />
           <Button icon={Save} label="Guardar" size="sm" loading={saving} disabled={!config} onPress={onSave} />
         </>
       }
@@ -222,11 +244,11 @@ export default function AvatarCreator() {
   );
 }
 
-function PartSection({ title, options, value, onChange, second }: { title: string; options: Option[]; value: AvatarPart; onChange: (p: Partial<AvatarPart>) => void; second?: string }) {
+function PartSection({ title, options, value, onChange, second, lockLevel }: { title: string; options: Option[]; value: AvatarPart; onChange: (p: Partial<AvatarPart>) => void; second?: string; lockLevel?: (id: string) => number | null }) {
   return (
     <View style={{ gap: 10 }}>
       <SectionTitle title={title} />
-      <OptionGrid options={options} value={value.style} onChange={(style) => onChange({ style })} size={64} />
+      <OptionGrid options={options} value={value.style} onChange={(style) => onChange({ style })} size={64} lockLevel={lockLevel} />
       {value.style !== 'none' && (
         <>
           <ColorRow label="Color" colors={CLOTH_COLORS} value={value.color} onChange={(color) => onChange({ color })} size={30} />

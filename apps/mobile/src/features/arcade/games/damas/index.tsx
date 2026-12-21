@@ -6,11 +6,27 @@ import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { FxSpot, useOnChange } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import type { GameDef } from '../../types';
 import { PlayerScores, TurnBanner, useStage } from '../../ui/kit';
 import { countPieces, game, isKing, movesFor, owner, type DamasAction, type DamasState } from './logic';
 
-export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnBoardProps<DamasState, DamasAction>) {
+export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: TurnBoardProps<DamasState, DamasAction>) {
+  useOnChange(state, (p, s) => {
+    if (!s.last || s.moves === p.moves) return;
+    const crowned = isKing(s.board[s.last.to]) && !isKing(p.board[s.last.from]);
+    if (s.last.captured !== null) {
+      fx.play('hit');
+      fx.haptic('heavy');
+      juice.shake(7);
+      juice.flash('#FFFFFF', 0.2);
+    } else fx.play('click');
+    if (crowned) {
+      fx.play('levelup');
+      juice.banner('¡Coronada!', { emoji: '👑', color: players[owner(s.board[s.last.to])]?.color });
+    }
+  });
   const { theme } = useTheme();
   const c = theme.colors;
   const stage = useStage();
@@ -98,7 +114,9 @@ export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnB
                           transform: [{ translateY: isSel ? -3 : 0 }],
                         }}
                       >
-                        <Text style={{ fontSize: cell * 0.36, lineHeight: cell * 0.46 }}>{isKing(p) ? '👑' : players[who].emoji}</Text>
+                        <FxSpot immediate when={state.last?.to === i && state.last.captured !== null} effect="burst" color={players[who].color} anim="squash" reducedMotion={reducedMotion}>
+                          <Text style={{ fontSize: cell * 0.36, lineHeight: cell * 0.46 }}>{isKing(p) ? '👑' : players[who].emoji}</Text>
+                        </FxSpot>
                       </Animated.View>
                     )}
                   </Pressable>

@@ -7,21 +7,23 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
 import type { Option } from './catalog';
+import { LockTag } from '@/features/progress/ui';
 
-export function OptionGrid({ options, value, onChange, size = 72 }: { options: Option[]; value: string; onChange: (id: string) => void; size?: number }) {
+export function OptionGrid({ options, value, onChange, size = 72, lockLevel }: { options: Option[]; value: string; onChange: (id: string) => void; size?: number; /** progress: level that unlocks an option (null = free) */ lockLevel?: (id: string) => number | null }) {
   const { theme } = useTheme();
   const c = theme.colors;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {options.map((o) => {
         const sel = o.id === value;
+        const lock = sel ? null : (lockLevel?.(o.id) ?? null);
         return (
           <Pressable
             key={o.id}
             onPress={() => onChange(o.id)}
             accessibilityRole="button"
             accessibilityState={{ selected: sel }}
-            accessibilityLabel={o.label}
+            accessibilityLabel={lock ? `${o.label} (se desbloquea en el nivel ${lock})` : o.label}
             style={({ pressed }) => ({
               width: size,
               height: size + 10,
@@ -36,7 +38,8 @@ export function OptionGrid({ options, value, onChange, size = 72 }: { options: O
               transform: [{ translateX: sel || pressed ? 2 : 0 }, { translateY: sel || pressed ? 2 : 0 }],
             })}
           >
-            <Text style={{ fontSize: size * 0.4, lineHeight: size * 0.5 }}>{o.emoji}</Text>
+            <Text style={{ fontSize: size * 0.4, lineHeight: size * 0.5, opacity: lock ? 0.45 : 1 }}>{o.emoji}</Text>
+            {!!lock && <LockTag level={lock} />}
             <Text variant="tiny" color={sel ? palette.ink : c.text} numberOfLines={1} style={{ paddingHorizontal: 2 }}>
               {o.label}
             </Text>

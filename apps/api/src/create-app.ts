@@ -22,7 +22,9 @@ import { roomRoutes } from './routes/rooms.js';
 import { chatExtrasRoutes } from './routes/chat-extras.js';
 import { stickerRoutes } from './routes/stickers.js';
 import { parentScreenTimeRoutes, screenTimeRoutes } from './routes/screen-time.js';
+import { parentSchoolRoutes, schoolRoutes } from './routes/school.js';
 import { parentStudyRoutes, studyRoutes } from './routes/study.js';
+import { parentProgressRoutes, progressRoutes } from './routes/progress.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import type { AppEnv } from './types.js';
 
@@ -93,14 +95,18 @@ export function createApp() {
   authed.route('/', gameRoutes);
   authed.route('/', gifRoutes);
   authed.route('/', screenTimeRoutes);
+  authed.route('/', schoolRoutes);
   authed.route('/', studyRoutes);
   authed.route('/', profileRoutes);
   authed.route('/', avatarRoutes);
+  authed.route('/', progressRoutes); // XP, levels, challenges, wall, leaderboards
   authed.route('/parent', parentRoutes);
   authed.route('/parent', parentScreenTimeRoutes);
+  authed.route('/parent', parentSchoolRoutes);
   authed.route('/parent', parentStudyRoutes);
   authed.route('/parent', parentProfileRoutes);
   authed.route('/parent', parentAvatarRoutes);
+  authed.route('/parent', parentProgressRoutes);
   authed.route('/admin', adminRoutes);
   v1.route('/', authed);
   app.route('/v1', v1);

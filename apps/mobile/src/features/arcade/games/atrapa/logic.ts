@@ -63,7 +63,7 @@ export interface CatchInput {
   target: number | null;
 }
 
-const DIFF = { facil: { speed: 26, spawn: 1.15, bad: 0.7 }, normal: { speed: 34, spawn: 1, bad: 1 }, dificil: { speed: 44, spawn: 0.85, bad: 1.3 } } as const;
+const DIFF = { facil: { speed: 21, spawn: 1.35, bad: 0.6 }, normal: { speed: 34, spawn: 1, bad: 1 }, dificil: { speed: 44, spawn: 0.85, bad: 1.3 } } as const;
 
 export function initCatch(seed: number, difficulty: Difficulty): CatchState {
   return {

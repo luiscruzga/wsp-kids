@@ -7,6 +7,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import type { GameDef, GameProps } from '../../types';
 import { BoardFrame, formatClock, HudRow, StatPill, useGameClock, useStage } from '../../ui/kit';
+import { juice } from '../../fx/juice';
 import { generate, lineCells, matchSelection, snapLine, starsFor, THEMES, type SopaState } from './logic';
 
 const FOUND_COLORS = [palette.mint, palette.sky, palette.bubblegum, palette.tangerine, palette.lime, palette.grape, palette.sunshine];
@@ -53,6 +54,8 @@ function Sopa({ setup, resume, onSave, onFinish, paused, fx }: GameProps) {
       found[w] = true;
       setSt({ ...st, found, time: secs });
       fx.good();
+      fx.play('match');
+      juice.popup(`¡${st.words[w].word}!`, undefined, undefined, { color: '#2EC4A6', big: true });
       return true;
     }
     if (cells.length > 1) fx.bad();

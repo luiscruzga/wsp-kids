@@ -11,6 +11,7 @@ import { assertTimeLeft } from './screen-time.js';
 import { assertNotSpamming } from './antispam.js';
 import { applyStickerToMessage } from './stickers.js';
 import { toMessage } from './serialize.js';
+import { bumpChallenges } from './progress.js';
 
 let termsLoadedAt = 0;
 export async function refreshTerms(db: DB, force = false) {
@@ -121,6 +122,8 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   // new-message push for the other kids (short preview, masked)
   const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : '✨ Sticker';
   tasks.push(sendPush(db, others, { title: `${user.displayName} · ${room.emoji} ${room.name}`, body: preview, data: { type: 'message', roomId }, channelId: 'default' }));
+  // progress: "Manda un sticker a un amigo" challenges
+  if (input.kind === 'sticker' && user.role === 'child' && others.length) tasks.push(bumpChallenges(db, user.id, [{ metric: 'sticker_sent', amount: 1 }]));
   await Promise.allSettled(tasks);
 
   const umap = new Map([[user.id, user]]);

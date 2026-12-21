@@ -11,6 +11,7 @@ import { approvedFriendIds, getSettings, isParentOf, requireRoomMember, roomMemb
 import { sendMessage } from '../services/messages.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toUser } from '../services/serialize.js';
+import { assertWallpaperUnlocked } from '../services/progress.js';
 import type { AppEnv } from '../types.js';
 
 export const roomRoutes = new Hono<AppEnv>();
@@ -177,6 +178,7 @@ roomRoutes.put('/rooms/:id/wallpaper', rateLimit('wallpaper', 30, 60_000), async
   const room = await requireRoomMember(db, param(c, 'id'), user.id);
   const input = await body(c, z.object({ scope: z.enum(['room', 'me']), wallpaper: zWallpaper.nullable() }).strict());
   const wallpaper: Wallpaper | null = input.wallpaper;
+  if (user.role === 'child') await assertWallpaperUnlocked(db, user.id, wallpaper); // progress: level-locked wallpapers
   if (wallpaper?.kind === 'photo') {
     if (user.role === 'child' && !(await getSettings(db, user.id)).canImages) throw disabled('Tus papás desactivaron las fotos. Elige un fondo de Pandi 🎨');
     await checkPhotoWallpaper(db, wallpaper.value, c.get('origin'), room.id, user.id);

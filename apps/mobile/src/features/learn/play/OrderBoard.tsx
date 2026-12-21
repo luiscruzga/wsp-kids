@@ -15,7 +15,7 @@ import { Feedback, useShake } from '../ui/kit';
  * Tap-to-place ordering board (works the same with touch, mouse and screen readers).
  * Reports once: `onDone(firstTry)` after the right order, or `onDone(false)` after revealing it.
  */
-export function OrderBoard({ items, seed, letters, onDone, explanation }: { items: string[]; seed: number; letters?: boolean; explanation?: string | null; onDone: (firstTry: boolean) => void }) {
+export function OrderBoard({ items, seed, letters, onDone, explanation, advanceMs = 900 }: { items: string[]; seed: number; letters?: boolean; explanation?: string | null; onDone: (firstTry: boolean) => void; advanceMs?: number }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const shuffled = useMemo(() => scramble(items.map((text, id) => ({ id, text })), new Rng(seed), (a, b) => a.text === b.text), [items, seed]);
@@ -36,7 +36,7 @@ export function OrderBoard({ items, seed, letters, onDone, explanation }: { item
       if (ok) {
         learnFx.good();
         setStatus('right');
-        setTimeout(() => onDone(tries === 0), 900);
+        setTimeout(() => onDone(tries === 0), advanceMs);
       } else {
         learnFx.bad();
         setFlash((f) => f + 1);

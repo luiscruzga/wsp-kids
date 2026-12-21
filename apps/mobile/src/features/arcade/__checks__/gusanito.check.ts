@@ -52,5 +52,5 @@ assert.equal(b.alive, false);
 const a1 = stepSnake(initSnake(7, 'facil'), 1);
 const a2 = stepSnake(initSnake(7, 'facil'), 1);
 assert.deepEqual(a1, a2);
-assert.ok(a1.moves >= 5);
+assert.ok(a1.moves >= 4); // facil is slow on purpose (6–9 year olds)
 console.log('gusanito ok');

@@ -5,6 +5,8 @@ import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { FxSpot, useOnChange } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import type { GameDef } from '../../types';
 import { TurnBanner, useStage } from '../../ui/kit';
 import { CARD_RATIO, CardView, SUIT_COLORS, SuitGlyph } from '../cartas/CardView';
@@ -27,7 +29,21 @@ function lastText(s: OchoState, names: string[]): string {
   }
 }
 
-export function Board({ state, dispatch, players, myPlayerIndex, canAct, reducedMotion }: TurnBoardProps<OchoState, OchoAction>) {
+export function Board({ state, dispatch, players, myPlayerIndex, canAct, reducedMotion, fx }: TurnBoardProps<OchoState, OchoAction>) {
+  useOnChange(state, (p, s) => {
+    if (!s.last || s.last === p.last) return;
+    if (s.last.kind === 'play') {
+      fx.play('whoosh');
+      if (s.last.card !== undefined && s.last.card % 13 === 7) {
+        fx.play('power');
+        juice.banner('¡Ocho loco!', { emoji: '🌀', color: palette.grape });
+      }
+      const left = s.hands[s.last.by]?.length ?? 0;
+      if (left === 1) juice.banner('¡Última carta!', { emoji: players[s.last.by]?.emoji, color: players[s.last.by]?.color });
+    } else if (s.last.kind === 'draw') fx.play('flip');
+    else if (s.last.kind === 'suit') fx.play('sparkle');
+    else fx.play('tick');
+  });
   const { theme } = useTheme();
   const c = theme.colors;
   const stage = useStage();
@@ -114,7 +130,9 @@ export function Board({ state, dispatch, players, myPlayerIndex, canAct, reduced
           </View>
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Animated.View key={topCard} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14)}>
-              <CardView card={topCard} width={pileW} />
+              <FxSpot immediate when={state.last?.kind === 'play'} effect={topCard % 13 === 7 ? 'confetti' : 'ring'} color={players[state.last?.by ?? 0]?.color} anim="squash" reducedMotion={reducedMotion}>
+                <CardView card={topCard} width={pileW} />
+              </FxSpot>
             </Animated.View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: radius.sm, borderWidth: 2, borderColor: c.border, backgroundColor: palette.cream }}>
               <Text variant="tiny" color={palette.ink}>

@@ -4,9 +4,10 @@
  * `net.ts`; this hook only plugs a LiveKit room into it and drives the host clock.
  */
 import { RoomEvent, type RemoteParticipant, type Room } from 'livekit-client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useActivity } from '@/features/presence/activity';
+import { trackPlay } from '@/features/progress/track';
 
 import { GameNet, type GameTransport } from './net';
 import { GAMES } from './registry';
@@ -86,6 +87,20 @@ export function useCallGame(room: Room | null, hidden: boolean): CallGameApi {
 
   // Friends see "📞 En videollamada · 🎮 <juego>" while a mini-game is running.
   useActivity(session && !hidden ? { kind: 'playing', label: GAMES[session.game]?.title ?? null } : null);
+
+  // Progress: each player reports a finished game once (XP, "gana juegos en videollamada" challenges).
+  const tracked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!session?.over || !me || !session.players.includes(me) || tracked.current.has(session.sid)) return;
+    tracked.current.add(session.sid);
+    trackPlay({
+      kind: 'call',
+      gameId: session.game,
+      score: session.scores[me],
+      won: session.winners.includes(me),
+      durationSec: Math.round((Date.now() - session.startedAt) / 1000),
+    });
+  }, [session, me]);
 
   // Host loop: timers (CPU seats, reveals…) + heartbeat.
   const isHost = !!session && !!me && session.host === me;

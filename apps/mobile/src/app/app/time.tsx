@@ -5,6 +5,7 @@ import { Card, Screen, SkeletonCard, Text } from '@/components/ui';
 import { useScreenTime } from '@/features/screen-time/api';
 import { KidTaskList, RequestTimeCard } from '@/features/screen-time/KidTime';
 import { useRemainingSeconds } from '@/features/screen-time/ScreenTimeGuard';
+import { KidDuties } from '@/features/school/KidDuties';
 import { formatCountdown, formatDuration } from '@/lib/format';
 import { palette } from '@/theme/tokens';
 
@@ -43,6 +44,7 @@ export default function MyTime() {
         </Card>
       )}
       {!!s && s.limitMinutes > 0 && <RequestTimeCard status={s} />}
+      <KidDuties />
       <Text variant="h2">Misiones ⭐</Text>
       <Text muted>Haz las tareas que te pongan tus papás y gana más minutos.</Text>
       <KidTaskList tasks={s?.tasks ?? []} />

@@ -78,7 +78,7 @@ function Half({ s, player, onBuzz, rotated }: { s: DuelState; player: 0 | 1; onB
   );
 }
 
-export default function DuelGame({ pack, seed, paused, onFinish }: GameProps) {
+export default function DuelGame({ pack, seed, paused, onFinish, pace }: GameProps) {
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const rotate = width < 768;
@@ -86,14 +86,15 @@ export default function DuelGame({ pack, seed, paused, onFinish }: GameProps) {
   const [s, dispatch] = useReducer(duelReducer, items, duelInit);
   const [started, setStarted] = useState(false);
   const item = s.items[s.index];
-  const limit = 15000;
+  // 2 players need a clock, but Tranquilo/Normal give a lot more time
+  const limit = Math.round(15000 * pace.hardTimerScale);
   const { remaining } = useCountdown(limit, started && s.phase === 'question' && !paused, s.index, () => dispatch({ type: 'timeout' }));
 
   useEffect(() => {
     if (s.phase !== 'reveal' || paused) return;
-    const t = setTimeout(() => dispatch({ type: 'next' }), 1600);
+    const t = setTimeout(() => dispatch({ type: 'next' }), 1600 + pace.advanceMs);
     return () => clearTimeout(t);
-  }, [s.phase, s.index, paused]);
+  }, [s.phase, s.index, paused, pace.advanceMs]);
 
   useFinishWhen(
     s.phase === 'done',

@@ -16,7 +16,7 @@ import { useFinishWhen } from './useFinish';
 
 const ROUNDS = 6;
 
-export default function FillGame({ pack, seed, missed, onFinish }: GameProps) {
+export default function FillGame({ pack, seed, missed, onFinish, pace }: GameProps) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const words = useMemo(() => {
@@ -56,9 +56,9 @@ export default function FillGame({ pack, seed, missed, onFinish }: GameProps) {
     const t = setTimeout(() => {
       if (index + 1 >= words.length) setDone(true);
       else setIndex(index + 1);
-    }, 900);
+    }, pace.advanceMs);
     return () => clearTimeout(t);
-  }, [status, index, words.length]);
+  }, [status, index, words.length, pace.advanceMs]);
 
   useFinishWhen(done, () => ({ score, correct, total: words.length, missedIds }), onFinish);
 

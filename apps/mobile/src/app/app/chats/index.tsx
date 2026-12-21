@@ -16,6 +16,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
 import { stickerPreview } from '@/features/stickers/catalog';
+import { UserLevelBadge } from '@/features/progress/UserLevelBadge';
 
 function preview(room: Room, meId?: string) {
   const m = room.lastMessage;
@@ -26,6 +27,7 @@ function preview(room: Room, meId?: string) {
   if (m.kind === 'buzz') return m.sender?.id === meId ? '📳 Mandaste un zumbido' : `📳 ¡${m.sender?.displayName.split(' ')[0] ?? 'Alguien'} te mandó un zumbido!`;
   if (m.kind === 'poll') return `${who}📊 ${m.body}`;
   if (m.kind === 'skin') return `${who}👕 Skin: ${m.body}`;
+  if (m.kind === 'challenge_card') return `${who}🏆 ${m.body}`;
   const body =
     m.kind === 'image' ? '📸 Foto' : m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? 'Juego'}` : m.kind === 'sticker' ? stickerPreview(m) : m.kind === 'parent_notice' ? '📣 Aviso de un adulto' : m.body;
   return `${who}${body}`;
@@ -67,9 +69,11 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
         )}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text variant="bodyBold" numberOfLines={1} style={{ flex: 1 }}>
+            <Text variant="bodyBold" numberOfLines={1} style={{ flexShrink: 1 }}>
               {title}
             </Text>
+            {room.kind === 'direct' && <UserLevelBadge userId={others[0]?.id} />}
+            <View style={{ flex: 1 }} />
             <Text variant="tiny" color={room.unreadCount ? c.primary : c.textMuted}>
               {formatChatStamp(room.lastMessage?.createdAt ?? room.updatedAt)}
             </Text>

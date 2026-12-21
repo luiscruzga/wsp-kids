@@ -9,6 +9,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
+import { juice } from '../../fx/juice';
 import { CHAIN, creature, isFusionState, move, newGame, starsFor, undo, type Dir, type FusionState, type FusionTile } from './logic';
 
 const LEVEL_COLORS = [palette.cream, palette.sunshine, palette.tangerine, palette.bubblegum, palette.sky, palette.mint, palette.grape, palette.lime] as const;
@@ -102,8 +103,12 @@ function FusionGame({ setup, resume, onSave, onFinish, paused, fx, reducedMotion
       fx.bump();
       return;
     }
-    if (next.lastGain > 0) fx.good();
-    else fx.tap();
+    fx.play('whoosh', { volume: 0.6 });
+    if (next.lastGain > 0) {
+      fx.good();
+      juice.popup(`+${next.lastGain}`, undefined, undefined, { color: next.lastGain >= 64 ? '#FF7AA8' : '#FFC83D', big: next.lastGain >= 64 });
+      if (next.lastGain >= 64) juice.shake(4);
+    } else fx.tap();
     if (next.reachedTarget && !state.reachedTarget && !state.keepPlaying) setCelebrate(true);
     setState(next);
   };

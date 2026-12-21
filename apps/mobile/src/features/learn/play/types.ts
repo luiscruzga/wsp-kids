@@ -1,5 +1,6 @@
 import type { StudyPack } from '@/lib/api-types';
 import type { GameOutcome } from '../logic/pool';
+import type { Pace } from '../pace';
 
 export interface GameProps {
   pack: StudyPack;
@@ -14,4 +15,6 @@ export interface GameProps {
   onFinish: (o: GameOutcome) => void;
   /** kid's avatar for Aventura */
   me?: { avatarUrl: string | null; displayName: string } | null;
+  /** kid's "Velocidad": timers, preview times, motion speed */
+  pace: Pace;
 }

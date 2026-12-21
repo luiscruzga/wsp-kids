@@ -5,6 +5,7 @@ import { analyze, severityRank, type Category } from '../moderation/index.js';
 import type { DB } from './client.js';
 import { upsertCatalog } from './catalog.js';
 import { seedStudyDemo } from './seed-study.js';
+import { seedProgressDemo } from './seed-progress.js';
 import {
   alerts,
   choreTasks,
@@ -124,6 +125,7 @@ export async function seed(db: DB) {
   if (already) {
     await seedScreenTimeDemo(db);
     await seedStudyDemo(db);
+    await seedProgressDemo(db);
     return { skipped: true };
   }
 
@@ -326,6 +328,7 @@ export async function seed(db: DB) {
   await db.update(games).set({ recommendCount: sql`${games.recommendCount} + 3` }).where(eq(games.name, 'Doors'));
   await seedScreenTimeDemo(db);
   await seedStudyDemo(db);
+  await seedProgressDemo(db);
 
   return { skipped: false };
 }

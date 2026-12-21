@@ -21,6 +21,7 @@ import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, ZoomIn, ty
 import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
+import { juice } from '../fx/juice';
 import { cpuPlayer } from '../players';
 import type { Difficulty, Fx, GameProps, GameResult, PlayerProfile } from '../types';
 
@@ -380,6 +381,8 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const players = useRef(arenaPlayers(setup.players)).current;
   const humanSlots = players.map((p, i) => (p.cpu ? -1 : i)).filter((i) => i >= 0);
   const rounds = setup.variant === '1' ? 1 : setup.variant === '5' ? 5 : 3;
+  /** "Fácil" runs the whole arena a bit slower for the youngest kids. */
+  const speed = setup.difficulty === 'facil' ? 0.85 : 1;
 
   const [round, setRound] = useState(1);
   const [phase, setPhase] = useState<Phase>('countdown');
@@ -412,7 +415,10 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
     }
     const t = setTimeout(() => {
       setCount((c) => c - 1);
-      fx.tap();
+      if (count === 1) {
+        fx.play('go');
+        juice.punch(0.05);
+      } else fx.play('tick', { pitch: 1 + (3 - count) * 0.1 });
     }, 750);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -430,7 +436,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
       if (!alive) return;
       const dt = last ? Math.min(0.1, (t - last) / 1000) : STEP;
       last = t;
-      acc += dt;
+      acc += dt * juice.timeScale() * speed;
       let s = stateRef.current;
       let steps = 0;
       while (acc >= STEP && steps < 6) {
@@ -452,6 +458,12 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         const now = t;
         for (const e of events) {
           if (e.type === 'shake' || e.type === 'out') shakeAmp.current = reducedMotion ? 0 : 2.2;
+          if (e.type === 'out') {
+            juice.hitStop(90);
+            juice.flash('#FFFFFF', 0.25);
+          } else if (e.type === 'good' && e.player !== undefined && !players[e.player]?.cpu) {
+            juice.comboHit();
+          }
         }
         if (now - lastHaptic.current > 90) {
           lastHaptic.current = now;
@@ -489,7 +501,12 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         setRoundWinner(winner);
         setTally((tl) => tl.map((v, i) => (i === winner ? v + 1 : v)));
         setPhase('roundEnd');
-        if (!players[winner]?.cpu) fx.win();
+        juice.punch(0.06);
+        juice.flash('#FFF7EC', 0.35);
+        if (!players[winner]?.cpu) {
+          fx.win();
+          juice.confetti(30);
+        } else fx.play('lose', { volume: 0.6 });
         return;
       }
       raf = requestAnimationFrame(loop);
@@ -682,7 +699,7 @@ export function useFixedLoop(running: boolean, tick: (dt: number) => void) {
       if (!alive) return;
       const dt = last ? Math.min(0.1, (t - last) / 1000) : STEP;
       last = t;
-      acc += dt;
+      acc += dt * juice.timeScale();
       let n = 0;
       while (acc >= STEP && n < 6) {
         fn.current(STEP);

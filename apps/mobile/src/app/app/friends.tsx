@@ -13,6 +13,7 @@ import { FriendProfileSheet } from '@/features/profile/FriendProfileSheet';
 import { formatDate } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
+import { UserLevelBadge } from '@/features/progress/UserLevelBadge';
 
 export default function Friends() {
   const { theme } = useTheme();
@@ -92,7 +93,10 @@ export default function Friends() {
                   >
                     <Avatar uri={f.user.avatarUrl} name={f.user.displayName} size={52} online={isOnline(f.user, presence.get(f.user.id))} />
                     <View style={{ flex: 1 }}>
-                      <Text variant="bodyBold">{f.user.displayName}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text variant="bodyBold" style={{ flexShrink: 1 }}>{f.user.displayName}</Text>
+                        <UserLevelBadge userId={f.user.id} />
+                      </View>
                       {(() => {
                         const p = presence.get(f.user.id);
                         const act = activityText(p);

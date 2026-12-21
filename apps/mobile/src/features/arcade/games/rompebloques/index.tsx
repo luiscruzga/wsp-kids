@@ -7,6 +7,8 @@ import { palette } from '@/theme/tokens';
 import { hash01, hideSprite, Sprite, TINTS, useFixedLoop, writeSprite } from '../../engine/arena';
 import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
+import { useFieldMap } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale } from '../atrapa/ui';
 import {
   BALL_R,
@@ -58,6 +60,7 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
   const [blocks, setBlocks] = useState(() => snapshot(sim.current.blocks));
   const [hud, setHud] = useState({ score: 0, lives: 3, level: 1, stuck: true });
   const [toast, setToast] = useState<string | null>(null);
+  const field = useFieldMap();
 
   const pack = () => {
     const s = sim.current;
@@ -104,11 +107,34 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
     input.current.launch = false;
     if (s.events.length) {
       const ev = s.events;
+      const ball = s.balls.find((b) => b.active);
+      const [bx, by] = ball ? field.map(2 + ball.x * scale, 2 + ball.y * scale) : field.map(2 + s.paddleX * scale, 2 + PADDLE_Y * scale);
       if (ev.includes('lose')) {
         fx.bad();
+        fx.play('lose', { volume: 0.6 });
+        juice.comboReset();
+        juice.flash('#F2384B', 0.25);
+        juice.shake(9);
         if (!reducedMotion) shake.current = 2.5;
-      } else if (ev.includes('break') || ev.includes('level') || ev.includes('power')) fx.good();
-      else if (ev.includes('paddle') || ev.includes('hit')) fx.tap();
+      } else if (ev.includes('break') || ev.includes('level') || ev.includes('power')) {
+        fx.good();
+        if (ev.includes('break')) {
+          const n = juice.comboHit();
+          fx.play('pop', { pitch: 1 + Math.min(12, n) * 0.06 });
+          juice.burst(bx, by, { count: 10, speed: 240 });
+          if (n >= 3) juice.popup(`x${n}`, bx, by - 12, { color: '#FF7AA8' });
+          juice.hitStop(28);
+        }
+        if (ev.includes('power')) fx.play('power');
+        if (ev.includes('level')) {
+          fx.play('levelup');
+          juice.celebrate();
+        }
+      } else if (ev.includes('paddle')) {
+        fx.play('boing', { volume: 0.5, pitch: 1.4 });
+        juice.ring(...field.map(2 + s.paddleX * scale, 2 + PADDLE_Y * scale), '#4DA8FF', 50);
+      } else if (ev.includes('hit')) fx.play('bump');
+      if (ev.includes('wall')) fx.play('tick', { volume: 0.5 });
       if (ev.includes('power')) {
         const caught = powersBefore.findIndex((k, i) => k >= 0 && !s.powers[i].active && s.powers[i].y < H);
         if (caught >= 0) setToast(POWER_NAMES[powersBefore[caught]]);
@@ -193,7 +219,7 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
         {scale > 0 && (
           <View>
             <GestureDetector gesture={pan}>
-              <View accessible accessibilityLabel="Zona de juego: arrastra para mover la paleta y toca para lanzar">
+              <View ref={field.ref} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la paleta y toca para lanzar">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.night3}>
                   {blocks.map((b, i) =>
                     b.hp > 0 ? (
@@ -277,6 +303,7 @@ export const def: GameDef = {
   minPlayers: 1,
   maxPlayers: 1,
   difficulty: true,
+  juice: 'manual',
   scoring: 'score',
   rules: [
     'Arrastra el dedo para mover la paleta (o usa las flechas). Toca o aprieta Espacio para lanzar la pelota.',

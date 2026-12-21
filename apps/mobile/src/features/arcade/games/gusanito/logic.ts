@@ -16,7 +16,7 @@ export const FOOD_EMOJI = ['🍎', '🍓', '🍇', '🍌', '🍒', '🥝'] as co
 export const DELTA: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 export const OPPOSITE: Record<Dir, Dir> = { up: 'down', down: 'up', left: 'right', right: 'left' };
 
-const SPEED = { facil: { interval: 0.17, min: 0.09, points: 10 }, normal: { interval: 0.13, min: 0.07, points: 15 }, dificil: { interval: 0.095, min: 0.055, points: 20 } } as const;
+const SPEED = { facil: { interval: 0.22, min: 0.13, points: 10 }, normal: { interval: 0.13, min: 0.07, points: 15 }, dificil: { interval: 0.095, min: 0.055, points: 20 } } as const;
 
 export interface SnakeState {
   n: number;

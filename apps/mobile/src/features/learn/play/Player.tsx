@@ -5,7 +5,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppModal, Button, EmptyState, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
+import { AppModal, Button, EmptyState, IconButton, PandiLoader, Segmented, Text, useDialog, useToast } from '@/components/ui';
 import { useMe } from '@/hooks/queries';
 import { ApiError } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
@@ -17,9 +17,25 @@ import { GAMES, availableGames, isGameId, type GameId } from '../games';
 import { starsFor, type GameOutcome } from '../logic/pool';
 import { newSeed } from '../rng';
 import { getMissed, updateMissed } from '../store';
+import { PACE_OPTIONS } from '../pace';
+import { usePace } from '../usePace';
+import { trackPlay } from '@/features/progress/track';
+import { Critter } from '../ui/Critters';
+import { Sunburst } from '../ui/effects';
 import { learnFx } from '../ui/fx';
 import { BigStars, Confetti, Pill } from '../ui/kit';
 import AdventureGame from './AdventureGame';
+import BoardGame from './BoardGame';
+import CookingGame from './CookingGame';
+import EscapeGame from './EscapeGame';
+import FishingGame from './FishingGame';
+import PetGame from './PetGame';
+import PictureWordGame from './PictureWordGame';
+import RunnerGame from './RunnerGame';
+import ShopGame from './ShopGame';
+import SnailRaceGame from './SnailRaceGame';
+import SpaceGame from './SpaceGame';
+import TowersGame from './TowersGame';
 import CardsGame from './CardsGame';
 import DetectiveGame from './DetectiveGame';
 import DuelGame from './DuelGame';
@@ -40,6 +56,17 @@ const COMPONENTS: Record<GameId, ComponentType<GameProps>> = {
   cards: CardsGame,
   duel: DuelGame,
   detective: DetectiveGame,
+  runner: RunnerGame,
+  fishing: FishingGame,
+  space: SpaceGame,
+  pet: PetGame,
+  towers: TowersGame,
+  cooking: CookingGame,
+  snails: SnailRaceGame,
+  escape: EscapeGame,
+  board: BoardGame,
+  shop: ShopGame,
+  picture: PictureWordGame,
 };
 
 export interface PlayerParams {
@@ -70,6 +97,7 @@ export function Player(params: PlayerParams) {
   const dialog = useDialog();
   const toast = useToast();
   const me = useMe();
+  const pace = usePace();
   const q = usePack(params.packId);
   const saveResult = useSaveResult();
   const [seed, setSeed] = useState(newSeed);
@@ -103,11 +131,13 @@ export function Player(params: PlayerParams) {
   const onFinish = async (outcome: GameOutcome) => {
     if (!pack || !gameId) return;
     const stars = outcome.stars ?? starsFor(outcome.correct, outcome.total);
-    if (stars >= 2) learnFx.win();
-    const local = gameId === 'duel';
+    if (stars === 3) learnFx.level();
+    else if (stars >= 2) learnFx.win();
+    const local = gameId === 'duel' || !!outcome.local;
     setFinished({ outcome, stars, save: local ? 'none' : 'saving' });
     if (local) return;
     const durationSec = Math.round((Date.now() - started.current) / 1000);
+    trackPlay({ kind: 'learn', gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, category: pack.subject }); // progress: XP ×2, challenges
     const right = (outcome.questionIds ?? []).filter((id) => !outcome.missedIds.includes(id));
     updateMissed(pack.id, outcome.missedIds, right).catch(() => {});
     const status = await saveResult(pack.id, { game: gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, missedIds: outcome.missedIds.length ? outcome.missedIds : undefined }, stars);
@@ -176,7 +206,7 @@ export function Player(params: PlayerParams) {
   );
 
   let body: ReactNode;
-  if (q.isLoading || missed === null) body = <PandiLoader />;
+  if (q.isLoading || missed === null || !pace.ready) body = <PandiLoader />;
   else if (!pack || !gameId || !meta) {
     body = <EmptyState emoji="🧩" title="No encontramos este juego" message={q.error instanceof ApiError && q.error.status === 0 ? 'Parece que no hay internet y este material no está descargado.' : 'Puede que ya no esté disponible.'} action={<Button label="Volver a Aprender" icon={Home} onPress={() => router.replace('/app/learn')} />} />;
   } else if (!availableGames(pack).includes(gameId) && !ids) {
@@ -185,6 +215,8 @@ export function Player(params: PlayerParams) {
     const o = finished.outcome;
     body = (
       <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15)} style={{ alignItems: 'center', gap: 14, paddingTop: 8 }}>
+        {finished.stars >= 2 && <Sunburst size={340} color={finished.stars === 3 ? palette.sunshine : palette.mint} style={{ position: 'absolute', top: -60 }} />}
+        {meta?.character && <Critter id={meta.character} mood={finished.stars >= 2 ? 'party' : finished.stars === 1 ? 'happy' : 'think'} size={96} react={round + 1} />}
         <BigStars value={finished.stars} />
         <Text variant="h1" center>
           {o.headline ?? (finished.stars === 3 ? '¡Increíble! 🌟' : finished.stars === 2 ? '¡Muy bien! 🎉' : finished.stars === 1 ? '¡Buen intento! 💪' : '¡A seguir practicando! 🌱')}
@@ -195,7 +227,7 @@ export function Player(params: PlayerParams) {
               {formatNumber(Math.round(o.score))} pts
             </Text>
           </Pill>
-          {gameId !== 'duel' && (
+          {gameId !== 'duel' && !o.local && (
             <Pill color={palette.sky}>
               <Text variant="bodyBold" color={palette.ink}>
                 ✅ {o.correct}/{o.total}
@@ -241,7 +273,7 @@ export function Player(params: PlayerParams) {
     );
   } else {
     const Game = COMPONENTS[gameId];
-    body = <Game key={`${round}-${seed}`} pack={pack} seed={seed} paused={paused} missed={missed} ids={ids} challenge={challengeMode} onFinish={onFinish} me={me.data ? { avatarUrl: me.data.avatarUrl, displayName: me.data.displayName } : null} />;
+    body = <Game key={`${round}-${seed}`} pack={pack} seed={seed} paused={paused} missed={missed} ids={ids} challenge={challengeMode} onFinish={onFinish} pace={pace.pace} me={me.data ? { avatarUrl: me.data.avatarUrl, displayName: me.data.displayName } : null} />;
   }
 
   const fullBleed = gameId === 'duel' && !finished && !!pack;
@@ -264,6 +296,11 @@ export function Player(params: PlayerParams) {
         subtitle="Tómate un respiro. El tiempo está detenido."
         maxWidth={380}
       >
+        <Text variant="bodyBold">Velocidad</Text>
+        <Segmented value={pace.id} onChange={(v) => pace.set(v)} options={PACE_OPTIONS.map((p) => ({ value: p.value, label: `${p.emoji} ${p.label}` }))} />
+        <Text variant="small" muted>
+          {PACE_OPTIONS.find((p) => p.value === pace.id)?.blurb}. Se aplica desde la próxima pregunta o partida.
+        </Text>
         <Button label="Seguir jugando" icon={Play} size="lg" onPress={() => setPaused(false)} />
         <Button
           label="Salir"

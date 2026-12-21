@@ -27,21 +27,39 @@ export interface MemoState {
   moves: number;
   set: number;
   seed: number;
+  /** All cards are shown face up at the start for `previewMs` (look-and-remember time). */
+  peek?: boolean;
+  /** Timings chosen by difficulty (kids 6–9 need time to look). */
+  previewMs?: number;
+  mismatchMs?: number;
+  /** "Pista": a pair shown for a moment. */
+  hint?: number[];
+  hintsLeft?: number;
 }
 
-export type MemoAction = { type: 'flip'; i: number } | { type: 'hide' };
+export type MemoAction = { type: 'flip'; i: number } | { type: 'hide' } | { type: 'endPeek' } | { type: 'hint' } | { type: 'endHint' };
+
+/** Look time by difficulty: preview of all cards (ms), how long a wrong pair stays visible (ms) and hints. */
+export const MEMO_TIMING: Record<Difficulty, { previewMs: number; mismatchMs: number; hints: number }> = {
+  facil: { previewMs: 5000, mismatchMs: 2000, hints: 3 },
+  normal: { previewMs: 4000, mismatchMs: 1600, hints: 2 },
+  dificil: { previewMs: 3000, mismatchMs: 1200, hints: 1 },
+};
+/** Extra preview time per card beyond 12 (bigger boards need more looking). */
+const PREVIEW_PER_EXTRA_CARD = 120;
 
 export function columnsFor(count: number): number {
   return count <= 12 ? 4 : count <= 16 ? 4 : count <= 20 ? 5 : 6;
 }
 
-function initialState(players: { length: number }, seed: number, opts: { variant?: string }): MemoState {
+function initialState(players: { length: number }, seed: number, opts: { variant?: string; difficulty?: Difficulty }): MemoState {
   const count = Math.max(8, Math.min(24, Number(opts.variant) || 16));
   const pairs = count / 2;
   const rng = new Rng(seed);
   const set = rng.int(EMOJI_SETS.length);
   const symbols = rng.shuffle(Array.from({ length: 12 }, (_, i) => i)).slice(0, pairs);
   const cards = rng.shuffle([...symbols, ...symbols]);
+  const timing = MEMO_TIMING[opts.difficulty ?? 'normal'];
   return {
     cards,
     owner: cards.map(() => -1),
@@ -54,18 +72,46 @@ function initialState(players: { length: number }, seed: number, opts: { variant
     moves: 0,
     set,
     seed: rng.seed,
+    peek: true,
+    previewMs: timing.previewMs + Math.max(0, count - 12) * PREVIEW_PER_EXTRA_CARD,
+    mismatchMs: timing.mismatchMs,
+    hint: [],
+    hintsLeft: timing.hints,
   };
 }
 
 const pendingMismatch = (s: MemoState) => s.flipped.length === 2;
 const isOver = (s: MemoState) => s.owner.every((o) => o >= 0);
 
+const hinting = (s: MemoState) => (s.hint?.length ?? 0) > 0;
+/** Cards shown face up right now (matched, flipped, preview or hint). */
+export function isFaceUp(s: MemoState, i: number): boolean {
+  return !!s.peek || s.owner[i] >= 0 || s.flipped.includes(i) || !!s.hint?.includes(i);
+}
+
 function reduce(s: MemoState, a: MemoAction, by: number): MemoState {
   if (a.type === 'hide') {
     if (by !== -1 || !pendingMismatch(s)) return s;
     return { ...s, flipped: [], current: (s.current + 1) % s.players };
   }
-  if (by !== s.current || isOver(s) || pendingMismatch(s)) return s;
+  if (a.type === 'endPeek') {
+    if (by !== -1 || !s.peek) return s;
+    return { ...s, peek: false };
+  }
+  if (a.type === 'endHint') {
+    if (by !== -1 || !hinting(s)) return s;
+    return { ...s, hint: [] };
+  }
+  if (a.type === 'hint') {
+    if (by !== s.current || s.peek || hinting(s) || isOver(s) || pendingMismatch(s) || s.flipped.length || (s.hintsLeft ?? 0) <= 0) return s;
+    const open = s.cards.map((_, i) => i).filter((i) => s.owner[i] < 0);
+    if (!open.length) return s;
+    const rng = new Rng(s.seed);
+    const first = rng.pick(open);
+    const mate = open.find((i) => i !== first && s.cards[i] === s.cards[first])!;
+    return { ...s, hint: [first, mate], hintsLeft: (s.hintsLeft ?? 0) - 1, seed: rng.seed };
+  }
+  if (by !== s.current || isOver(s) || pendingMismatch(s) || s.peek || hinting(s)) return s;
   const i = a.i;
   if (i < 0 || i >= s.cards.length || s.owner[i] >= 0 || s.flipped.includes(i)) return s;
   const flips = s.flips + 1;
@@ -86,7 +132,7 @@ function reduce(s: MemoState, a: MemoAction, by: number): MemoState {
 }
 
 function legalMoves(s: MemoState): MemoAction[] {
-  if (isOver(s) || pendingMismatch(s)) return [];
+  if (isOver(s) || pendingMismatch(s) || s.peek || hinting(s)) return [];
   return s.cards.map((_, i) => i).filter((i) => s.owner[i] < 0 && !s.flipped.includes(i)).map((i) => ({ type: 'flip' as const, i }));
 }
 
@@ -131,7 +177,7 @@ export const game: TurnBasedGame<MemoState, MemoAction> = {
   maxPlayers: 4,
   initialState,
   reduce,
-  currentPlayer: (s) => (isOver(s) || pendingMismatch(s) ? -1 : s.current),
+  currentPlayer: (s) => (isOver(s) || pendingMismatch(s) || s.peek || hinting(s) ? -1 : s.current),
   legalMoves,
   outcome(s) {
     if (!isOver(s)) return null;
@@ -145,6 +191,10 @@ export const game: TurnBasedGame<MemoState, MemoAction> = {
     return { winners, ranking, scores: s.scores, draw: winners.length === s.players, summary: winners.length > 1 ? `¡Empate con ${best} pares!` : `¡${best} pares encontrados!` };
   },
   cpuMove,
-  autoStep: (s) => (pendingMismatch(s) && !isOver(s) ? { action: { type: 'hide' }, delayMs: 950 } : null),
+  autoStep: (s) => {
+    if (s.peek) return { action: { type: 'endPeek' }, delayMs: s.previewMs ?? 4000 };
+    if (hinting(s)) return { action: { type: 'endHint' }, delayMs: 1500 };
+    return pendingMismatch(s) && !isOver(s) ? { action: { type: 'hide' }, delayMs: s.mismatchMs ?? 1600 } : null;
+  },
   cpuDelayMs: 700,
 };

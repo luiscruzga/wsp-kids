@@ -8,6 +8,7 @@ import type { GameResult } from '@/lib/api-types';
 import { formatNumber } from '@/lib/format';
 import { reportExternalGame } from '@/features/presence/activity';
 import { useMe } from '@/hooks/queries';
+import { useHomeworkGate } from '@/features/school/HomeworkGate';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { PLATFORM_LABEL, SOURCE_META } from './api';
@@ -29,12 +30,17 @@ export function GameTile({ game, width = 220, onPress, action, rank }: { game: G
   const c = theme.colors;
   const rating = game.contentRating ?? (game.minAge ? `${game.minAge}+` : null);
   const isKid = useMe().data?.role === 'child';
-  const play = () => {
+  const gate = useHomeworkGate();
+  const isStore = game.source === 'steam' || game.source === 'appstore';
+  const open = () => {
     // "Jugando Roblox: Adopt Me!" for friends (up to 2 h or until the kid comes back). Store links are not "playing".
-    if (isKid && game.source !== 'steam' && game.source !== 'appstore') reportExternalGame(game.platform === 'roblox' || game.platform === 'minecraft' ? PLATFORM_LABEL[game.platform] : null, game.name);
+    if (isKid && !isStore) reportExternalGame(game.platform === 'roblox' || game.platform === 'minecraft' ? PLATFORM_LABEL[game.platform] : null, game.name);
     void Linking.openURL(game.url!);
   };
+  // "¿Ya estudiaste?" first when school duties are coming (store pages are not "playing").
+  const play = () => (isStore ? open() : void gate.guard(open, game.name));
   return (
+    <>
     <Pressable
       onPress={onPress}
       disabled={!onPress}
@@ -116,5 +122,7 @@ export function GameTile({ game, width = 220, onPress, action, rank }: { game: G
           ) : null)}
       </View>
     </Pressable>
+    {gate.element}
+    </>
   );
 }

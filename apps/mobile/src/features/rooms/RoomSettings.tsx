@@ -15,17 +15,20 @@ import { candy, radius } from '@/theme/tokens';
 import { IconPicker, type IconChoice } from './IconPicker';
 import { RoomIcon } from './RoomIcon';
 import { ANIMATED, PRESETS, WallpaperSwatch } from './wallpapers';
+import { useLocks } from '@/features/progress/cosmetics';
+import { LockTag } from '@/features/progress/ui';
 
 type Scope = 'me' | 'room';
 type Section = 'fondo' | 'sala';
 
-function Swatch({ wallpaper, label, selected, onPress, animated }: { wallpaper: Wallpaper; label: string; selected: boolean; onPress: () => void; animated?: boolean }) {
+function Swatch({ wallpaper, label, selected, onPress, animated, lockLevel }: { wallpaper: Wallpaper; label: string; selected: boolean; onPress: () => void; animated?: boolean; lockLevel?: number | null }) {
   const { theme } = useTheme();
   const c = theme.colors;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Fondo ${label}`} accessibilityState={{ selected }} style={({ pressed }) => ({ alignItems: 'center', gap: 4, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
       <View style={{ borderRadius: radius.md, borderWidth: selected ? 3 : 2, borderColor: selected ? c.primary : c.border, overflow: 'hidden', boxShadow: selected ? `3px 3px 0px ${c.shadow}` : undefined }}>
         <WallpaperSwatch wallpaper={wallpaper} size={78} preview />
+        {!!lockLevel && <LockTag level={lockLevel} />}
         {animated && (
           <View style={{ position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 8, paddingHorizontal: 5 }}>
             <Text variant="tiny" color="#fff">
@@ -50,6 +53,12 @@ export function RoomSettings({ room, visible, onClose }: { room: Room; visible: 
   const { theme } = useTheme();
   const c = theme.colors;
   const toast = useToast();
+  const locks = useLocks(); // progress: some wallpapers unlock with the level
+  const tryApply = (w: Wallpaper) => {
+    const lv = locks.lockLevel(`wallpaper:${w.value}`);
+    if (lv) return toast.error('🔒 Todavía no', `Este fondo se desbloquea en el nivel ${lv}. ¡Sigue jugando!`);
+    void apply(w);
+  };
   const qc = useQueryClient();
   const me = useMe();
   const isChild = me.data?.role === 'child';
@@ -151,7 +160,7 @@ export function RoomSettings({ room, visible, onClose }: { room: Room; visible: 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
             {PRESETS.map((p) => {
               const w: Wallpaper = { kind: 'preset', value: p.id };
-              return <Swatch key={p.id} wallpaper={w} label={p.label} selected={same(w)} onPress={() => apply(w)} />;
+              return <Swatch key={p.id} wallpaper={w} label={p.label} selected={same(w)} onPress={() => tryApply(w)} lockLevel={locks.lockLevel(`wallpaper:${p.id}`)} />;
             })}
           </ScrollView>
 
@@ -159,7 +168,7 @@ export function RoomSettings({ room, visible, onClose }: { room: Room; visible: 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
             {ANIMATED.map((a) => {
               const w: Wallpaper = { kind: 'animated', value: a.id };
-              return <Swatch key={a.id} wallpaper={w} label={a.label} selected={same(w)} onPress={() => apply(w)} animated />;
+              return <Swatch key={a.id} wallpaper={w} label={a.label} selected={same(w)} onPress={() => tryApply(w)} animated lockLevel={locks.lockLevel(`wallpaper:${a.id}`)} />;
             })}
           </ScrollView>
 

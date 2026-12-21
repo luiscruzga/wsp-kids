@@ -179,3 +179,15 @@ export async function addCoins(n: number): Promise<Wallet> {
   await setWallet(next);
   return next;
 }
+
+// ---------- Pet ("Mi mascota sabia", local only) ----------
+export interface PetData {
+  xp: number;
+  color: string | null;
+  name: string;
+  fed: number;
+}
+
+export const PET_EMPTY: PetData = { xp: 0, color: null, name: 'Bolita', fed: 0 };
+export const getPet = () => read<PetData>('learn:pet', PET_EMPTY);
+export const setPet = (p: PetData) => write('learn:pet', p);

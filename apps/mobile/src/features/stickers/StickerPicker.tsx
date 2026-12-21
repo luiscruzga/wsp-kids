@@ -12,6 +12,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { pushRecentSticker, uploadStickerAudio, useDeletePack, useDeleteSticker, useRecentStickers, useStickerFavorites, useStickerPacks, useToggleFavorite, type StickerSend } from './api';
 import { getSticker, searchStickers, STICKER_PACKS, type StickerDef } from './catalog';
+import { useLocks } from '@/features/progress/cosmetics';
 import { SoundRecorder, type Clip } from './SoundRecorder';
 import { playStickerSound, setStickerSoundsMuted, SOUNDS, useStickerSoundsMuted, VOICE_EFFECTS } from './sounds';
 import { StickerArt } from './StickerArt';
@@ -75,6 +76,8 @@ export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; 
   const delPack = useDeletePack();
   const delSticker = useDeleteSticker();
   const muted = useStickerSoundsMuted();
+  const locks = useLocks(); // progress: some packs unlock with the level
+  const packLock = (packId: string) => locks.lockLevel(`sticker:${packId}`);
 
   const [tab, setTab] = useState<string>('pandi');
   const [q, setQ] = useState('');
@@ -116,6 +119,10 @@ export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; 
   };
 
   const choose = (p: Picked) => {
+    if (p.kind === 'builtin') {
+      const lv = packLock(p.def.id.split(':')[0]!);
+      if (lv) return toast.error('🔒 Todavía no', `Este pack se desbloquea en el nivel ${lv}. ¡Sigue jugando y aprendiendo!`);
+    }
     if (p.kind === 'custom' && !canImages) return toast.error('Uy', 'Tus papás desactivaron las imágenes');
     if (soundMode) {
       setPicked(p);
@@ -319,7 +326,7 @@ export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; 
                 <Chip label="🕘 Recientes" selected={tab === 'recent'} onPress={() => setTab('recent')} small />
                 <Chip label="🎨 Mis stickers" selected={tab === 'mine'} onPress={() => setTab('mine')} small />
                 {STICKER_PACKS.map((p) => (
-                  <Chip key={p.id} label={`${p.emoji} ${p.name}`} selected={tab === p.id} onPress={() => setTab(p.id)} small />
+                  <Chip key={p.id} label={`${packLock(p.id) ? '🔒 ' : ''}${p.emoji} ${p.name}`} selected={tab === p.id} onPress={() => setTab(p.id)} small />
                 ))}
               </ScrollView>
             )}

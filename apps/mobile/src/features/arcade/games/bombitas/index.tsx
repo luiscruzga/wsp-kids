@@ -6,6 +6,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 import type { GameDef, GameProps } from '../../types';
 import { BoardFrame, formatClock, HudRow, StatPill, Tile, useGameClock, useStage } from '../../ui/kit';
+import { juice } from '../../fx/juice';
 import { chord, countAround, createBoard, flagsUsed, reveal, starsFor, toggleFlag, type BombState } from './logic';
 
 const NUM_COLORS = ['', palette.sky, '#15967D', palette.tangerineDark, palette.grape, palette.danger, palette.bubblegum, palette.ink, palette.ink];
@@ -22,7 +23,16 @@ function Bombitas({ setup, resume, onSave, onFinish, paused, fx }: GameProps) {
   const update = (next: BombState) => {
     if (next === st) return;
     setSt(next);
-    if (next.status === 'lost') fx.bad();
+    if (next.status === 'lost') {
+      fx.bad();
+      fx.play('hit');
+      fx.haptic('heavy');
+      juice.burst(undefined, undefined, { count: 26, speed: 420, colors: ['#FF6B3D', '#FFC83D', '#F2384B', '#1E1B2E'] });
+      juice.smoke();
+      juice.shake(15);
+      juice.flash('#FF6B3D', 0.45);
+      juice.hitStop(120);
+    }
     else if (next.status === 'won') fx.win();
     else if (next.flags !== st.flags) fx.tap();
     else fx.good();

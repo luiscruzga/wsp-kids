@@ -20,6 +20,7 @@ import { sendPush } from '../services/push.js';
 import { avatarMediaUrl, toMessage, toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
 import { deleteMedia } from './media.js';
+import { assertAvatarUnlocked, recordAchievement } from '../services/progress.js';
 
 export const MAX_SKINS_PER_USER = 100;
 
@@ -149,6 +150,11 @@ avatarRoutes.put('/avatar', rateLimit('avatar', 30, 60_000), async (c) => {
   const user = c.get('user');
   const input = await body(c, z.object({ config: avatarConfigSchema, snapshotMediaId: z.string().uuid().nullable().optional() }).strict());
   if (input.config.skinId) await loadVisibleSkin(db, user, input.config.skinId);
+  if (user.role === 'child') {
+    // progress: some options unlock with the level (kept if the avatar already had them)
+    const [prev] = await db.select({ config: avatarProfiles.config }).from(avatarProfiles).where(eq(avatarProfiles.userId, user.id)).limit(1);
+    await assertAvatarUnlocked(db, user.id, input.config as Record<string, unknown>, prev?.config ?? null);
+  }
   let avatarUrl: string | undefined;
   if (input.snapshotMediaId) {
     const [m] = await db.select({ ownerId: media.ownerId, kind: media.kind }).from(media).where(eq(media.id, input.snapshotMediaId)).limit(1);
@@ -233,6 +239,7 @@ avatarRoutes.post('/skins', rateLimit('skins', 30, 60_000), async (c) => {
   const [{ n }] = (await db.select({ n: count() }).from(skins).where(eq(skins.ownerId, user.id))) as [{ n: number }];
   if (Number(n) >= MAX_SKINS_PER_USER) throw conflict(`Ya tienes ${MAX_SKINS_PER_USER} skins. Borra alguna para crear otra.`);
   const [row] = await db.insert(skins).values({ id: newId(), ownerId: user.id, name: input.name, mediaId: input.mediaId, source: input.source, shared: input.shared }).returning();
+  if (user.role === 'child') await recordAchievement(db, user.id, 'skin', { skinId: row!.id, name: row!.name }).catch(() => {}); // shareable on the wall
   return c.json((await serializeSkins(db, [row!], c.get('origin'), user))[0], 201);
 });
 

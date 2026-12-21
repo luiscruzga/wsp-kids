@@ -40,6 +40,9 @@ export const PRESETS: PresetDef[] = [
   { id: 'noche', label: 'Noche', colors: ['#1A1838', '#3A2F6B'], pattern: ['🌙', '⭐'], dark: true },
   { id: 'helados', label: 'Helados', colors: ['#FFF3F8', '#C9F1FF'], pattern: ['🍦', '🍧', '🍨'] },
   { id: 'bloques', label: 'Bloques', colors: ['#9BD86B', '#6B4A2B'], pattern: ['🟩', '🟫', '⛏️'] },
+  // progress rewards (unlock with the level)
+  { id: 'bambu', label: 'Bambú', colors: ['#E4F7D2', '#A6E22E'], pattern: ['🎋', '🐼'] },
+  { id: 'medallas', label: 'Medallas', colors: ['#FFF1C9', '#FFC83D'], pattern: ['🏅', '🥇', '🏆'] },
 ];
 
 export type AnimatedKind = 'bubbles' | 'stars' | 'hearts' | 'snow' | 'confetti' | 'fireflies' | 'emoji-rain' | 'balloons' | 'leaves' | 'galaxy';
@@ -66,6 +69,11 @@ export const ANIMATED: AnimatedDef[] = [
   { id: 'galaxia', label: 'Galaxia', colors: ['#120B2E', '#4B1F7A', '#0B3A6B'], kind: 'galaxy', items: ['🪐', '🌟', '☄️', '🛸'], dark: true },
   { id: 'dulces', label: 'Dulces', colors: ['#FFF0F6', '#E8DBFF'], kind: 'emoji-rain', items: ['🍬', '🍭', '🧁', '🍩'] },
   { id: 'mar', label: 'Bajo el mar', colors: ['#6FD3F5', '#1C5FA8'], kind: 'bubbles', items: ['🐠', '🐟', '🐡'] },
+  // progress rewards (unlock with the level)
+  { id: 'lluvia-pandas', label: 'Lluvia de pandas', colors: ['#F4E9DA', '#FFF7EC'], kind: 'emoji-rain', items: ['🐼', '🎋', '🐾'] },
+  { id: 'cometas', label: 'Cometas', colors: ['#0E0C26', '#24185A'], kind: 'galaxy', items: ['☄️', '🌠', '✨'], dark: true },
+  { id: 'lluvia-trofeos', label: 'Lluvia de trofeos', colors: ['#1E1B2E', '#3A2F6B'], kind: 'emoji-rain', items: ['🏆', '🥇', '⭐', '👑'], dark: true },
+  { id: 'aurora', label: 'Aurora', colors: ['#0B1E3A', '#1C6B5A', '#7C5CFF'], kind: 'galaxy', items: ['✨', '💫', '🌠'], dark: true },
 ];
 
 export const findPreset = (id: string) => PRESETS.find((p) => p.id === id);

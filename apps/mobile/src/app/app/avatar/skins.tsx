@@ -11,6 +11,8 @@ import { uploadPng } from '@/features/avatar3d/hooks';
 import { BUILTIN_SKINS, builtinSkinImg, type BuiltinSkin } from '@/features/skins/builtins';
 import { SkinDetailModal, SkinPreview3D } from '@/features/skins/SkinDetailModal';
 import { SkinTile } from '@/features/skins/SkinTile';
+import { useLocks } from '@/features/progress/cosmetics';
+import { LockTag } from '@/features/progress/ui';
 import { useMyAvatar, useSaveAvatar, useSkinMutations, useSkins } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import type { Skin } from '@/lib/api-types';
@@ -24,6 +26,8 @@ export default function SkinsHub() {
   const [builtin, setBuiltin] = useState<BuiltinSkin | null>(null);
   const list = useSkins(tab === 'gallery' ? 'mine' : tab, page, 30);
   const items = tab === 'gallery' ? [] : (list.data?.items ?? []);
+  const locks = useLocks(); // progress: some gallery skins unlock with the level
+  const toast = useToast();
 
   return (
     <Screen
@@ -55,7 +59,17 @@ export default function SkinsHub() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
           {BUILTIN_SKINS.map((s, i) => (
             <Animated.View key={s.id} entering={FadeInDown.delay(Math.min(i, 12) * 40)}>
-              <SkinTile name={`${s.emoji} ${s.name}`} img={builtinSkinImg(s.id)} width={110} onPress={() => setBuiltin(s)} />
+              <SkinTile
+                name={`${s.emoji} ${s.name}`}
+                img={builtinSkinImg(s.id)}
+                width={110}
+                onPress={() => {
+                  const lv = locks.lockLevel(`skin:${s.id}`);
+                  if (lv) toast.error('🔒 Todavía no', `Esta skin se desbloquea en el nivel ${lv}. ¡Sigue jugando!`);
+                  else setBuiltin(s);
+                }}
+              />
+              {!!locks.lockLevel(`skin:${s.id}`) && <LockTag level={locks.lockLevel(`skin:${s.id}`)!} />}
             </Animated.View>
           ))}
         </View>

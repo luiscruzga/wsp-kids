@@ -4,6 +4,7 @@ import { Button, EmptyState, Screen } from '@/components/ui';
 import { gameById } from '@/features/arcade/registry';
 import { GamePlayer } from '@/features/arcade/ui/GamePlayer';
 import { useActivity } from '@/features/presence/activity';
+import { HomeworkGate } from '@/features/school/HomeworkGate';
 
 export default function ArcadeGameScreen() {
   const params = useLocalSearchParams<{ game: string; continue?: string }>();
@@ -16,5 +17,9 @@ export default function ArcadeGameScreen() {
       </Screen>
     );
   }
-  return <GamePlayer key={def.id} def={def} continueSaved={params.continue === '1'} />;
+  return (
+    <HomeworkGate key={def.id} game={def.title}>
+      <GamePlayer key={def.id} def={def} continueSaved={params.continue === '1'} />
+    </HomeworkGate>
+  );
 }

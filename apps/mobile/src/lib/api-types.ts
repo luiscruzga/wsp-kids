@@ -183,7 +183,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card';
 
 export interface Message {
   id: string;
@@ -216,6 +216,8 @@ export interface Message {
     skinTextureUrl?: string;
     /** kind 'poll' (chat extras) */
     poll?: Poll;
+    /** kind 'challenge_card' ("Retar"): beat my score */
+    dare?: { kind: PlayKind; gameId: string; score: number };
     clientId?: string;
   } | null;
   flagged: boolean;
@@ -657,4 +659,178 @@ export interface StickerFavorite {
   ref: string;
   createdAt: string;
   sticker: CustomSticker | null;
+}
+
+// ---------- Colegio (Betel+) ----------
+export interface SchoolLink {
+  id: string;
+  schoolHost: string;
+  usernameHint: string;
+  status: 'active' | 'expired';
+  mine: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface SchoolProfile {
+  id: string;
+  alias: string;
+  schoolHost: string;
+  studentName: string;
+  courseName: string;
+  lastSyncAt: string | null;
+  lastSyncStatus: string;
+}
+export interface SchoolGateSettings {
+  gateEnabled: boolean;
+  mode: 'strict' | 'remind';
+  daysAhead: number;
+}
+export interface ChildSchool {
+  childId: string;
+  child: User;
+  link: { linkId: string; betelProfileId: string; studentName: string; courseName: string; schoolHost: string; status: 'active' | 'expired' } | null;
+  settings: SchoolGateSettings;
+  sync: { lastSyncAt: string | null; status: 'never' | 'ok' | 'error' | 'expired'; error: string | null };
+  pendingRequests: number;
+}
+export interface SchoolOverview {
+  available: boolean;
+  schools: { host: string; name: string }[];
+  links: SchoolLink[];
+  children: ChildSchool[];
+}
+export type DutyKind = 'test' | 'assignment' | 'bring' | 'sign' | 'other';
+export type DutyAnswer = 'done' | 'not_yet';
+export interface SchoolDuty {
+  key: string;
+  kind: DutyKind;
+  title: string;
+  subject: string;
+  pandiSubject: Subject | null;
+  dueOn: string | null;
+  source: 'event' | 'task' | 'action';
+  answerToday: DutyAnswer | null;
+}
+export interface SchoolCheck {
+  id: string;
+  childId: string;
+  child?: User;
+  day: string;
+  game: string | null;
+  items: { dutyKey: string; kind: DutyKind; title: string; subject: string; dueOn: string | null; answer: DutyAnswer; pandiSubject: Subject | null }[];
+  mode: 'strict' | 'remind';
+  outcome: 'play' | 'not_yet' | 'request';
+  requestStatus: 'pending' | 'approved' | 'denied' | null;
+  decisionNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+export interface SchoolKidStatus {
+  linked: boolean;
+  enabled: boolean;
+  mode: 'strict' | 'remind';
+  daysAhead: number;
+  window: { from: string; to: string };
+  today: string;
+  needsCheck: boolean;
+  approvedToday: boolean;
+  pendingRequest: SchoolCheck | null;
+  gate: SchoolDuty[];
+  upcoming: SchoolDuty[];
+  lastSyncAt: string | null;
+}
+export interface SchoolCheckResult {
+  check: SchoolCheck | null;
+  canPlay: boolean;
+  status: SchoolKidStatus;
+}
+
+// ───────────── Progress: XP, levels, challenges, wall, leaderboards ─────────────
+export type PlayKind = 'arcade' | 'learn' | 'call' | 'party';
+export interface PlayInput {
+  clientId: string;
+  kind: PlayKind;
+  gameId: string;
+  category?: string;
+  score?: number;
+  won?: boolean;
+  durationSec: number;
+  correct?: number;
+  total?: number;
+  playedAt?: string;
+}
+export interface LevelInfo { level: number; xp: number; xpIntoLevel: number; xpForNext: number; maxLevel: number }
+export type RewardKind = 'avatar' | 'sticker_pack' | 'wallpaper' | 'skin' | 'frame' | 'badge' | 'title' | 'chest';
+export interface RewardDef { ref: string; kind: RewardKind; name: string; emoji: string }
+export interface League { id: string; name: string; emoji: string; minXp: number; nextAt: number | null; nextName: string | null }
+export interface ProgressSummary extends LevelInfo {
+  userId: string;
+  todayXp: number;
+  todayPlayXp: number;
+  dailyPlayCap: number;
+  weekXp: number;
+  league: League;
+  title: RewardDef | null;
+  frame: string | null;
+  badge: RewardDef | null;
+  trophies: number;
+  streak: number;
+  chestIds: string[];
+  unlocked: string[];
+  nextReward: { level: number; rewards: RewardDef[] } | null;
+  wallSharing: boolean;
+}
+export interface XpResult { gained: number; before: LevelInfo; after: LevelInfo; levelUps: { level: number; rewards: RewardDef[] }[] }
+export interface PlayReport {
+  results: { clientId: string; xp: number; capped: string | null; duplicate?: boolean }[];
+  xp: XpResult;
+  newBest: { kind: PlayKind; gameId: string; score: number }[];
+  trophies: { kind: PlayKind; gameId: string; mastery: number }[];
+  challengesCompleted: number;
+}
+export interface RoadLevel { level: number; xpRequired: number; rewards: RewardDef[]; reached: boolean }
+export interface RewardRoad { items: RoadLevel[]; level: number; cosmetics: RewardDef[] }
+export interface Trophy { kind: PlayKind; gameId: string; plays: number; wins: number; stars3: number; best: number | null; mastery: number; updatedAt: string }
+export interface Challenge {
+  id: string;
+  period: 'daily' | 'weekly';
+  templateId: string;
+  text: string;
+  emoji: string;
+  metric: string;
+  param: string | null;
+  target: number;
+  progress: number;
+  xp: number;
+  chest: boolean;
+  completed: boolean;
+  claimed: boolean;
+  resetsAt: string;
+}
+export interface ChallengesState { daily: Challenge[]; weekly: Challenge[]; canReroll: boolean; dayResetsAt: string; weekResetsAt: string; streak: number }
+export interface ClaimResult { challenge: Challenge; xp: XpResult; chestId: string | null; sweep: boolean }
+export interface ChestOpenResult { id: string; reward: { ref: string | null; def: RewardDef | null; xp: number }; xp: XpResult | null }
+export type AchievementKind = 'level_up' | 'trophy' | 'top_score' | 'challenge_streak' | 'skin' | 'league' | 'chest';
+export interface Achievement { id: string; kind: AchievementKind; data: Record<string, unknown>; postId: string | null; createdAt: string }
+export interface WallPost {
+  id: string;
+  user: User | null;
+  level: number;
+  frame: string | null;
+  kind: AchievementKind;
+  data: Record<string, unknown>;
+  reactions: { reaction: string; count: number; label: string | null }[];
+  myReaction: string | null;
+  mine: boolean;
+  createdAt: string;
+}
+export type LeaderboardBoard = 'week' | 'level' | 'stars' | 'game';
+export interface LeaderboardEntry { rank: number; user: User; value: number; level: number; frame: string | null; league: League | null; me: boolean }
+export interface Leaderboard extends Paginated<LeaderboardEntry> { board: LeaderboardBoard; week: string; resetsAt: string; myRank: number | null }
+export interface UserLevel { userId: string; level: number; frame: string | null }
+export interface ChildProgress {
+  summary: ProgressSummary;
+  days: { date: string; xp: number; plays: number; playMinutes: number; learnMinutes: number; screenMinutes: number }[];
+  recentPlays: { kind: PlayKind; gameId: string; score: number | null; won: boolean | null; durationSec: number; correct: number | null; total: number | null; xp: number; capped: string | null; at: string }[];
+  wallSharing: boolean;
 }

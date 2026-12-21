@@ -22,6 +22,7 @@ import { ScreenStage, type ScreenShareItem } from '@/features/call/ScreenStage';
 import { cameraPublication, localCameraTrack, SCREEN_SHARE_SUPPORTED, screenPublication, useLiveKitCall } from '@/features/call/useLiveKitCall';
 import { VideoTile } from '@/features/call/VideoTile';
 import { useQuickShare } from '@/features/quick-share/QuickShareProvider';
+import { useHomeworkGate } from '@/features/school/HomeworkGate';
 import { post, useMe, useRoom } from '@/hooks/queries';
 import { ApiError, errorMessage } from '@/lib/api';
 import type { CallToken } from '@/lib/api-types';
@@ -48,6 +49,7 @@ export default function CallScreen() {
 
   const [panel, setPanel] = useState<'filters' | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const homework = useHomeworkGate();
   const [area, setArea] = useState({ w: 0, h: 0 });
   const [width, setWidth] = useState(0);
   const [stageId, setStageId] = useState<string | null>(null);
@@ -309,7 +311,7 @@ export default function CallScreen() {
           )}
           {!hidden && (
             <CallBtn
-              onPress={() => (game.session ? toast.show({ title: 'Ya hay un juego en curso 🎲', message: game.isHost ? 'Termínalo para elegir otro.' : 'Espera a que termine o únete.', tone: 'info' }) : setPickerOpen(true))}
+              onPress={() => (game.session ? toast.show({ title: 'Ya hay un juego en curso 🎲', message: game.isHost ? 'Termínalo para elegir otro.' : 'Espera a que termine o únete.', tone: 'info' }) : void homework.guard(() => setPickerOpen(true), 'un juego en la llamada'))}
               label="Juegos"
               bg={game.session ? palette.grape : '#3B3752'}
               size={btnSize}
@@ -324,6 +326,7 @@ export default function CallScreen() {
         </View>
       )}
 
+      {homework.element}
       {!hidden && (
         <GamePicker
           visible={pickerOpen}

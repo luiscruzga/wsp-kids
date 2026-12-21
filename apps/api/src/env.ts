@@ -47,6 +47,10 @@ export const env = {
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
   giphyApiKey: process.env.GIPHY_API_KEY || '',
   pushEnabled: bool(process.env.PUSH_ENABLED, true),
+  /** Base URL of the Betel+ API (school portal bridge), without /v1. Empty = "Colegio" not available. */
+  betelApiUrl: (process.env.BETEL_API_URL || '').trim().replace(/\/+$/, ''),
+  /** AES-256-GCM key for stored Betel+ tokens (`openssl rand -base64 32`). */
+  betelTokenKey: process.env.BETEL_TOKEN_KEY || '',
 };
 
 export const livekitEnabled = () => Boolean(env.livekitUrl && env.livekitKey && env.livekitSecret);

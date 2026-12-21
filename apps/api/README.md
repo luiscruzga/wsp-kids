@@ -70,6 +70,25 @@ Los adultos suben fotos/PDF/texto del colegio o de un libro y la API genera un p
   pasa por la moderación y se descartan preguntas inválidas. Los tests usan un generador falso (`setStudyGenerator`), sin red.
 - Packs integrados de la app (`builtin:*`) no viven en la BD; su práctica se guarda con `POST /v1/study/builtin-results`.
 
+## Colegio: Betel+ y "¿Ya estudiaste?" antes de jugar (opcional)
+
+Los padres vinculan la cuenta del portal escolar (colegio + RUN del alumno sin puntos, guion ni DV + clave) y Pandi lee
+pruebas, trabajos y pendientes a través de la API de **Betel+** (`src/services/betel.ts`, `src/services/school.ts`,
+rutas en `src/routes/school.ts`). Antes de jugar, el niño confirma sus deberes y los padres reciben el aviso.
+
+| Variable | Para qué |
+| --- | --- |
+| `BETEL_API_URL` | URL base de la API de Betel+ (sin `/v1`). Vacía = "Colegio" no disponible y nunca se bloquea jugar |
+| `BETEL_TOKEN_KEY` | AES-256-GCM para los tokens de Betel+ guardados (`openssl rand -base64 32`). **Obligatoria en producción** |
+
+- La clave del portal solo se reenvía a `POST {BETEL_API_URL}/v1/auth/sign-in`; no se guarda ni se registra. Se guarda el
+  token de Betel+ cifrado; el RUN no se guarda (hash + 3 últimos dígitos).
+- Respeto al portal: Pandi solo lee `/v1/profiles` y `/v1/profiles/:id/agenda`, como máximo cada 30 min por niño y de a
+  uno; nunca pide sincronizar ni abre comunicaciones (eso las marca como leídas en el portal).
+- Prueba local: en el repo de Betel+, `cd apps/api && npm run dev` (puerto 8787, PGlite y colegio `demo`, cuya clave es
+  igual al usuario, p. ej. `22222222`), y aquí `BETEL_API_URL=http://localhost:8787 npm run dev`. Los tests usan un
+  Betel+ falso (`__setBetelFetch`), sin red.
+
 ## Seguridad (resumen)
 
 - Autorización explícita en cada ruta: membresía de sala, vínculo padre→hijo, rol admin; recursos ajenos responden 404.

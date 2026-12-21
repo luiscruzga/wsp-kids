@@ -7,6 +7,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import type { GameDef, GameProps } from '../../types';
 import { BoardFrame, formatClock, HudRow, StatPill, useGameClock, useStage } from '../../ui/kit';
+import { juice } from '../../fx/juice';
 import { isSolved, parseVariant, shuffled, slide, slideCount, starsFor, type SlideState } from './logic';
 
 const ROW_COLORS = [palette.tangerine, palette.sky, palette.mint, palette.bubblegum];
@@ -85,7 +86,8 @@ function Deslizante({ setup, resume, onSave, onFinish, paused, fx, reducedMotion
     if (paused || won) return;
     const next = slide(st.tiles, n, i);
     if (!next) return fx.bad();
-    fx.tap();
+    fx.play('whoosh', { volume: 0.7, pitch: 1.2 });
+    fx.haptic('light');
     setSt({ ...st, tiles: next, moves: st.moves + slideCount(st.tiles, n, i) });
   };
 

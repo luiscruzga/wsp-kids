@@ -11,7 +11,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { useDownloadActions, useDownloads, useKidPacks, useLocalProgress, usePack } from '@/features/learn/api';
 import { isBuiltin } from '@/features/learn/content/builtin';
-import { availableGames, GAMES, type GameId } from '@/features/learn/games';
+import { availableGames, type GameId } from '@/features/learn/games';
+import { GameRowCard } from '@/features/learn/ui/GameCard';
 import { mergeProgress } from '@/features/learn/store';
 import { subjectMeta } from '@/features/learn/subjects';
 import { Stars } from '@/features/learn/ui/kit';
@@ -148,28 +149,18 @@ export default function PackScreen() {
       </Card>
 
       <Text variant="h2">Elige un juego</Text>
+      <Text variant="small" muted>
+        {games.length} juegos para este material. Solo te mostramos los que calzan con sus preguntas.
+      </Text>
       {!games.length ? (
         <EmptyState emoji="🧩" title="Este material aún no tiene juegos" message="Pídele a tus papás que revisen el material." />
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          {games.map((g, i) => {
-            const m = GAMES[g];
-            return (
-              <Animated.View key={g} entering={FadeInDown.delay(i * 50)} style={{ width: gameW as any, flexGrow: cols === 1 ? 1 : 0 }}>
-                <Card lift={3} onPress={() => play(g)} accessibilityLabel={`Jugar ${m.title}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ width: 54, height: 54, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 28, lineHeight: 34 }}>{m.emoji}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyBold">{m.title}</Text>
-                    <Text variant="small" muted>
-                      {m.blurb}
-                    </Text>
-                  </View>
-                </Card>
-              </Animated.View>
-            );
-          })}
+          {games.map((g, i) => (
+            <Animated.View key={g} entering={FadeInDown.delay(Math.min(i, 12) * 40)} style={{ width: gameW as any, flexGrow: cols === 1 ? 1 : 0 }}>
+              <GameRowCard id={g} onPress={() => play(g)} />
+            </Animated.View>
+          ))}
         </View>
       )}
 

@@ -9,7 +9,7 @@ Fuente de verdad compartida entre `apps/api` (Hono) y `apps/mobile` (Expo). Si c
 - Auth: `Authorization: Bearer <token>`.
   - `AUTH_MODE=clerk`: token de sesión de Clerk (verificado con `@clerk/backend`).
   - `AUTH_MODE=mock` (por defecto si no hay `CLERK_SECRET_KEY`): JWT HS256 firmado con `MOCK_JWT_SECRET` emitido por `/v1/auth/mock/*`.
-- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack" | "slow_down", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
+- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack" | "slow_down" | "school_unavailable" | "school_login_failed" | "school_expired" | "locked", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
 - Listados paginados (tablas): query `page` (1..), `pageSize` (1..100, def 20), `sort` (campo), `order` (`asc|desc`), filtros específicos. Respuesta:
   `{ "items": T[], "page": 1, "pageSize": 20, "total": 123, "totalPages": 7 }`
 - Listados por cursor (mensajes): `{ "items": T[], "nextCursor": string | null }`.
@@ -45,7 +45,7 @@ interface Room { id: string; kind: 'direct' | 'group'; name: string; emoji: stri
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
   createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
-type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz';
+type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card';
 interface Message { id: string; roomId: string; sender: User | null; kind: MessageKind; body: string /* ya enmascarado si aplica */;
   meta: { mediaId?: string; mediaUrl?: string /* firmada, expira */; width?: number; height?: number; game?: Game;
           sticker?: string; noticePreset?: string; callKind?: 'voice' | 'video';
@@ -303,6 +303,89 @@ interface AvatarProfile { userId: string; config: AvatarConfig | null; avatarUrl
 - `POST /v1/skins/:id/send { roomId, clientId? }` → **201** `{ message: Message }`: tarjeta de skin en la sala (`kind: 'skin'`, `body` = nombre, `meta: { skinId, skinName, skinTextureUrl, clientId? }`). Solo miembros (404), skin visible (404), horario/tiempo como los mensajes (423), `source: 'image'` respeta `canImages` (403). Push "👕 Te compartió una skin".
 - Padres: `GET /v1/parent/children/:id/skins?source&page&pageSize` → paginado `Skin` (todas las del hijo, como el registro de imágenes; ajeno → 404).
 - `MessageKind` incluye `'skin'`.
+
+### Progreso: niveles, desafíos, muro y ranking
+Progresión propia de Pandi (cosmética, **nunca** se compra nada ni hay dinero real). El XP lo calcula **el servidor** a partir de partidas reportadas por la app, con límites anti-trampa (`services/progress-catalog.ts` → `XP_RULES`). Solo niños (`role=child`; adultos → 403), salvo las vistas de padres. Día/semana en `APP_TZ` (America/Santiago): diarios se reinician a las 00:00, semanales el lunes 00:00.
+```ts
+type PlayKind = 'arcade' | 'learn' | 'call' | 'party';
+interface LevelInfo { level: number /* 1..100 */; xp: number /* total */; xpIntoLevel: number; xpForNext: number /* 0 en nivel 100 */; maxLevel: 100; }
+interface RewardDef { ref: string /* 'avatar:hat:crown' | 'sticker:nivel' | 'wallpaper:bambu' | 'skin:galaxia' | 'frame:sol' | 'badge:cohete' | 'title:rayo' | 'chest' */;
+  kind: 'avatar' | 'sticker_pack' | 'wallpaper' | 'skin' | 'frame' | 'badge' | 'title' | 'chest'; name: string; emoji: string; }
+interface League { id: string; name: string /* 'Liga Bambú' */; emoji: string; minXp: number; nextAt: number | null; nextName: string | null; }
+interface ProgressSummary extends LevelInfo { userId: string; todayXp: number; todayPlayXp: number; dailyPlayCap: number; weekXp: number; league: League;
+  title: RewardDef | null; frame: string | null; badge: RewardDef | null; trophies: number /* suma de estrellas de maestría */; streak: number /* días seguidos con todos los diarios */;
+  chestIds: string[] /* cofres sin abrir */; unlocked: string[] /* refs desbloqueados (camino + cofres) */; nextReward: { level: number; rewards: RewardDef[] } | null; wallSharing: boolean; }
+interface XpResult { gained: number; before: LevelInfo; after: LevelInfo; levelUps: { level: number; rewards: RewardDef[] }[]; }
+interface Challenge { id: string; period: 'daily' | 'weekly'; templateId: string; text: string; emoji: string; metric: string; param: string | null; target: number; progress: number;
+  xp: number; chest: boolean /* semanales */; completed: boolean; claimed: boolean; resetsAt: string; }
+interface Achievement { id: string; kind: 'level_up' | 'trophy' | 'top_score' | 'challenge_streak' | 'skin' | 'league' | 'chest'; data: Record<string, unknown>; postId: string | null; createdAt: string; }
+interface WallPost { id: string; user: User | null; level: number; frame: string | null; kind: Achievement['kind']; data: Record<string, unknown>;
+  reactions: { reaction: string; count: number; label: string | null }[]; myReaction: string | null; mine: boolean; createdAt: string; }
+interface LeaderboardEntry { rank: number; user: User; value: number; level: number; frame: string | null; league: League | null /* board=week */; me: boolean; }
+```
+- **XP por partida** (`xpForPlay`): base 10 + hasta 10 por duración (+2 cada 30 s); ganar +6 (arcade) / +8 (llamada/fiesta); jugar con amigos +4; **Aprender ×2** (+1 cada 2 correctas, máx. 10; +5 si ≥ 95 % con ≥ 5 preguntas). Máx. **60 por partida**. < **10 s** ⇒ 0 XP (`too_short`, tampoco cuenta para trofeos/desafíos). Por juego (kind+gameId) en una hora móvil: máx. **150 XP** y 12 partidas con XP (`game_hour`). Por día: máx. **500 XP de partidas** (`daily_cap`), 300 partidas y 16 h de juego reportado (`budget`). Desafíos, cofres y buen comportamiento no cuentan para ese tope.
+- **Buen comportamiento** (solo servidor): tarea de casa aprobada por un adulto +30 XP (máx. 3/día) y cuenta para desafíos `chore_approved`; confirmación de deberes antes de jugar +15 XP (máx. 3/día) vía `awardBehaviorXp(db, childId, 'homework', refId)`.
+- **Niveles**: XP para pasar de n a n+1 = `round(50 + 10·(n−1)^1.15)`. Cada nivel 2..100 da algo del **Camino de premios** (títulos, marcos, insignias, opciones del avatar, packs de stickers, fondos, plantillas de skin y cofres; cofre cada 5 niveles). La app lo celebra a pantalla completa.
+- **Bloqueos por nivel** (403 `locked`, `details.level`; solo niños): opciones del avatar 3D (`PUT /v1/avatar`; se conservan si el avatar ya las tenía), packs de stickers `nivel:*` y `leyenda:*` (`POST /messages`), fondos `bambu`, `lluvia-pandas`, `medallas`, `cometas`, `lluvia-trofeos`, `aurora` (`PUT /rooms/:id/wallpaper`). Las plantillas de skin bloqueadas solo se controlan en la app.
+- `POST /v1/progress/plays { plays: PlayInput[1..20] }` (`PlayInput = { clientId: [\w-]{6,64} /* idempotencia */, kind, gameId: [a-z0-9:_-]{1,60}, category?: [a-z0-9_-]{1,30} /* categoría del arcade o asignatura */, score?, won?, durationSec: 0..86400, correct?, total?, playedAt?: iso }`, `.strict()`) → `{ results: { clientId, xp, capped: string | null, duplicate?: true }[], xp: XpResult, newBest: { kind, gameId, score }[], trophies: { kind, gameId, mastery }[], challengesCompleted: number }`. Un `clientId` repetido no suma (`duplicate`). La app los encola sin conexión y los reenvía.
+- `GET /v1/progress/me` → `ProgressSummary` (la primera vez de la semana liquida la liga anterior: top 3 entre amigos ⇒ cofre + logro `league`).
+- `GET /v1/progress/road` → `{ items: { level, xpRequired, rewards: RewardDef[], reached }[] /* 99 niveles */, level, cosmetics: RewardDef[] /* títulos, marcos, insignias (incluye los de cofre) */ }` (cualquier rol).
+- `PATCH /v1/progress/equip { title?, frame?, badge?: ref | null }` → `ProgressSummary`. Solo refs desbloqueados (403 `locked`).
+- `GET /v1/progress/levels?ids=a,b` → `{ items: { userId, level, frame }[] }` (uno mismo y amigos aprobados; padres: sus hijos; el resto se omite).
+- `GET /v1/progress/trophies?page&pageSize (≤ 50)&kind&sort=mastery|plays|updatedAt&order` → paginado `{ kind, gameId, plays, wins, stars3, best, mastery /* 0..3 */, updatedAt }`. Maestría: 1★ 3 partidas · 2★ 10 partidas y (3 victorias o 2 veces 3★) · 3★ 25 partidas y (10 victorias o 5 veces 3★).
+- **Desafíos**: 3 diarios + 5 semanales por niño, generados de plantillas (deterministas por niño+periodo). Métricas: `plays`, `wins`, `correct`, `stars3`, `sticker_sent` (mandar un sticker en una sala con otros), `chore_approved`, `xp`, `daily_sweep`, `distinct_games`, `learn_minutes`; filtros por tipo (`learn`, `call`, `friends` = llamada o fiesta) y por categoría/asignatura (`param`).
+  - `GET /v1/challenges` → `{ daily: Challenge[], weekly: Challenge[], canReroll, dayResetsAt, weekResetsAt, streak }`.
+  - `POST /v1/challenges/:id/reroll` → `Challenge` (nuevo, distinto). **1 por día** en total (409). Completado → 409. Ajeno o de otro periodo → 404.
+  - `POST /v1/challenges/:id/claim` → `{ challenge, xp: XpResult, chestId: string | null, sweep: boolean }`. Sin completar o ya reclamado → 409. Los semanales dan un cofre; reclamar los 3 diarios da un cofre extra, suma racha y crea el logro `challenge_streak`.
+- **Cofres sorpresa**: `POST /v1/chests/:id/open` → `{ id, reward: { ref: string | null, def: RewardDef | null, xp: number }, xp: XpResult | null }`. 45 % un cosmético exclusivo de cofre que aún no tiene; si no, 20–60 XP. Ya abierto → 409; ajeno → 404. No se compran ni se venden.
+- **Logros**: `GET /v1/progress/achievements?page&pageSize&shared=true|false` → paginado `Achievement`. Se crean solos: subir de nivel, trofeo (maestría ≥ 2), récord personal (desde la 3ª partida, uno por juego y día), racha de diarios, skin nueva, podio de liga, cosmético de cofre.
+- **Muro de amigos** (solo amigos aprobados; sin texto libre):
+  - `GET /v1/wall?page&pageSize&userId?` → paginado `WallPost` (míos + amigos; `userId` que no es amigo → 404). Los posts de un niño con `wallSharing=false` solo los ve él.
+  - `POST /v1/wall { achievementId }` → **201** `WallPost` ("¡Compartir en el muro!"). Logro ajeno → 404; ya compartido → 409; `wallSharing=false` → 403 `disabled`.
+  - `DELETE /v1/wall/:id` → `{ ok }` (solo el autor; si no 404; el logro se puede volver a compartir).
+  - `PUT /v1/wall/:id/reaction { reaction }` → `WallPost`. `reaction` ∈ emojis `👏 🔥 ⭐ 😮 💪 🎉` o vítores `genial | crack | vamos | wow | reto | felicitaciones` (otra cosa → 400). Una por niño y post (reemplaza). `DELETE /v1/wall/:id/reaction` → `WallPost`. Post no visible → 404.
+- **Ranking**: `GET /v1/leaderboard?board=week|level|stars|game&kind&gameId&page&pageSize` → paginado `LeaderboardEntry` + `{ board, week, resetsAt, myRank }`. Solo yo y mis amigos aprobados. `week` = XP de la semana (con su liga), `level` = XP total, `stars` = estrellas de Aprender de la semana, `game` = mejor puntaje en `kind`+`gameId` (requeridos, si no 400; solo quienes lo jugaron).
+- **Retar**: `POST /v1/progress/dares { friendId, kind, gameId, score?, clientId? }` → **201** `{ message, roomId }`. Manda una tarjeta `kind: 'challenge_card'` (`body` "¡Te reto a superar N puntos! 🏆", `meta.dare: { kind, gameId, score }`) al chat directo con ese amigo (lo crea si no existe). Amigo no aprobado → 404; sin puntaje en ese juego → 404; `score` mayor que mi récord → 400. Horario/tiempo como los mensajes (423). Push "te retó 🏆". `MessageKind` incluye `'challenge_card'`.
+- Padres (hijo ajeno → 404):
+  - `GET /v1/parent/children/:id/progress?days=1..31 (def 14)` → `{ summary: ProgressSummary, days: { date, xp, plays, playMinutes, learnMinutes, screenMinutes }[], recentPlays: { kind, gameId, score, won, durationSec, correct, total, xp, capped, at }[] /* 20 */, wallSharing }`.
+  - `PUT /v1/parent/children/:id/progress-settings { wallSharing: boolean }` → `{ wallSharing }`.
+  - `GET /v1/parent/children/:id/wall?page&pageSize` → paginado `WallPost` (publicaciones del hijo con sus reacciones).
+
+### Colegio (Betel+): deberes y "¿Ya estudiaste?" antes de jugar
+Integración servidor a servidor con la API de **Betel+** (app del mismo autor que lee el portal escolar "Betel Colegios"; contrato en su repo `apps/api/docs/API.md`). La API de Pandi la llama en `BETEL_API_URL`; sin esa variable todo responde "no disponible" y nunca se bloquea a los niños.
+```ts
+interface SchoolLink { id: string; schoolHost: string; usernameHint: string /* '•••• 678' */; status: 'active' | 'expired'; mine: boolean /* la vinculó quien consulta */; createdAt: string; updatedAt: string; }
+interface SchoolProfile { id: string /* id del alumno en Betel+ */; alias: string; schoolHost: string; studentName: string; courseName: string; lastSyncAt: string | null; lastSyncStatus: string; } // nunca el RUN
+interface SchoolGateSettings { gateEnabled: boolean; mode: 'strict' /* debe confirmar */ | 'remind' /* solo recordatorio */; daysAhead: 1 | 2 | 3 /* días hábiles */; }
+interface ChildSchool { childId: string; child: User; link: { linkId: string; betelProfileId: string; studentName: string; courseName: string; schoolHost: string; status: 'active' | 'expired' } | null;
+  settings: SchoolGateSettings; sync: { lastSyncAt: string | null; status: 'never' | 'ok' | 'error' | 'expired'; error: string | null }; pendingRequests: number; }
+type DutyKind = 'test' | 'assignment' | 'bring' | 'sign' | 'other';
+interface SchoolDuty { key: string /* 'ev:<id>' | 'msg:<id>' | 'act:<msgId>:<kind>' */; kind: DutyKind; title: string; subject: string /* asignatura del colegio o '' */;
+  pandiSubject: Subject | null /* para "Repasar jugando" en Aprender */; dueOn: string | null /* YYYY-MM-DD */; source: 'event' | 'task' | 'action'; answerToday: 'done' | 'not_yet' | null; }
+interface SchoolCheck { id: string; childId: string; child?: User /* vistas de padres */; day: string; game: string | null;
+  items: { dutyKey: string; kind: DutyKind; title: string; subject: string; dueOn: string | null; answer: 'done' | 'not_yet'; pandiSubject: Subject | null }[];
+  mode: 'strict' | 'remind'; outcome: 'play' | 'not_yet' | 'request'; requestStatus: 'pending' | 'approved' | 'denied' | null; decisionNote: string | null; createdAt: string; resolvedAt: string | null; }
+interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y control activo */; mode: 'strict' | 'remind'; daysAhead: number; window: { from: string; to: string }; today: string;
+  needsCheck: boolean /* mostrar el control antes de jugar */; approvedToday: boolean; pendingRequest: SchoolCheck | null; gate: SchoolDuty[] /* pruebas y trabajos de la ventana */;
+  upcoming: SchoolDuty[] /* "Mis deberes": próximos 7 días (máx. 12) */; lastSyncAt: string | null; }
+```
+- **Privacidad**: la clave del portal solo viaja en `POST /v1/parent/school/links` hacia Betel+ y no se guarda ni se registra. Se guarda solo el token de Betel+, cifrado (AES-256-GCM, `BETEL_TOKEN_KEY`). El RUN no se guarda (solo un hash para reconocer la cuenta y los 3 últimos dígitos). Los datos del colegio solo los ven el niño y sus padres; no se envían a IA ni a otros niños.
+- **Datos**: `GET {BETEL}/v1/profiles/:id/agenda` (evaluaciones de la semana, pendientes marcados y acciones detectadas en comunicaciones ya leídas). Pandi **no** abre detalles de comunicaciones (eso las marca como leídas en el portal) ni pide sincronizar el portal (Betel+ lo hace cada 30 min). Se cachea una lista normalizada por niño y se refresca como máximo cada **30 min**, a demanda (manual: cada 5 min). Tipos: evaluación → `test` (o `assignment` si es entrega/trabajo/informe/disertación); pendiente → según su texto (`sign`, `bring`, `test`, `assignment`); acción detectada `study`→`test`, `deliver`→`assignment`, `bring`, `sign` (pagos y reuniones se omiten). Horizonte: hoy a 21 días.
+- **Control**: bloquea solo `test` y `assignment` con fecha entre mañana y `daysAhead` días hábiles. `strict`: hay que responder "¡Sí!" a todos (o tener un permiso aprobado hoy). `remind`: se pregunta una vez al día por deber y siempre se puede jugar. Aprender nunca se bloquea.
+- Padres (`parent`/`admin`; hijos propios, si no **404**):
+  - `GET /v1/parent/school` → `{ available: boolean, schools: { host, name }[] /* de Betel+ /v1/config, caché 1 h */, links: SchoolLink[] /* propios + los que usan mis hijos */, children: ChildSchool[] }`.
+  - `POST /v1/parent/school/links { schoolHost: [a-z0-9-]{2,40}, username: RUN sin puntos, guion ni DV (5..9 dígitos), password }` → **201** `{ link: SchoolLink, profiles: SchoolProfile[] }` (**200** si la misma cuenta ya estaba: renueva el token). Errores: 422 `school_login_failed` (mensaje del portal), 429 `rate_limited`, 502 `school_unavailable`, 503 si no está configurado. Límite 6 cada 10 min.
+  - `GET /v1/parent/school/links/:id/profiles` → `{ items: SchoolProfile[] }` (solo quien la vinculó). Token vencido → 409 `school_expired` y la cuenta queda `expired` (notificación in-app `school_link_expired`; se vuelve a vincular con `POST /links`).
+  - `DELETE /v1/parent/school/links/:id` → **204** (solo quien la vinculó; quita las asociaciones y los deberes en caché; no cierra la sesión en Betel+).
+  - `PUT /v1/parent/school/children/:id { linkId /* propia */, betelProfileId }` → `ChildSchool` (un alumno por niño; ese alumno ya asociado a otro hijo → 409; sincroniza enseguida). `DELETE /v1/parent/school/children/:id` → `ChildSchool`.
+  - `PATCH /v1/parent/school/children/:id/settings Partial<SchoolGateSettings>` → `ChildSchool` (sin vínculo → 409).
+  - `POST /v1/parent/school/children/:id/sync` → `ChildSchool` (429 si se actualizó hace < 5 min).
+  - `GET /v1/parent/school/children/:id/duties?kind&page&pageSize (≤ 50)` → paginado `SchoolDuty` (orden `dueOn asc`; `answerToday` = respuesta de hoy).
+  - `GET /v1/parent/school/checks?childId&outcome&pending=true&page&pageSize` → paginado `SchoolCheck` (con `child`, más nuevos primero): registro de confirmaciones y permisos.
+  - `POST /v1/parent/school/checks/:id/resolve { approve: boolean, message?: ≤ 120 }` → `SchoolCheck`. Aprobar = puede jugar **hoy**. Ya respondida → 409. Notifica al niño (`school_play_approved` / `school_play_denied`).
+- Niños (`child`; otros roles → 403):
+  - `GET /v1/school` → `SchoolKidStatus` (refresca si pasaron 30 min, espera hasta 6 s y si no usa la caché).
+  - `POST /v1/school/checks { game?: ≤ 60, answers: { key, answer: 'done' | 'not_yet' }[] (≤ 30), request?: boolean }` → **201** `{ check: SchoolCheck | null, canPlay: boolean, status: SchoolKidStatus }`. Guarda las respuestas de hoy (claves que no están en `gate` se ignoran). `outcome`: `play` si puede jugar → notifica a los padres (push + in-app, `school_play`): "🎮 Sofía va a jugar Gato" / "Confirmó: estudió para Matemática (jueves 12-03) y terminó el trabajo de Ciencias (mañana)." (en `remind` agrega "Aún le falta: …"); `request` (con `request: true` y algo pendiente) crea un permiso `pending` y notifica (`school_play_request`); una pendiente por día → 409 `already_pending`; `not_yet` no notifica. Sin vínculo o control apagado → `{ check: null, canPlay: true }`. Límite 20 cada 10 min.
 
 ### Padres
 - `GET /v1/parent/children` → `{ items: (User & { settings: ChildSettings; unreadAlerts: number; lastLocation: {lat,lng,accuracy,updatedAt} | null })[] }`

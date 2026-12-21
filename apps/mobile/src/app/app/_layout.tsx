@@ -3,6 +3,7 @@ import { Redirect, Stack } from 'expo-router';
 import { AppShell } from '@/components/layout/AppShell';
 import { PandiLoader } from '@/components/ui';
 import { GlobalEffects } from '@/features/GlobalEffects';
+import { ProgressHost } from '@/features/progress/ProgressHost';
 import { QuickShareFab } from '@/features/quick-share/QuickShareFab';
 import { QuickShareProvider } from '@/features/quick-share/QuickShareProvider';
 import { ScreenTimeGuard } from '@/features/screen-time/ScreenTimeGuard';
@@ -24,6 +25,7 @@ export default function AppLayout() {
       <AppShell>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.bg }, animation: 'slide_from_right' }} />
         <GlobalEffects />
+        <ProgressHost />
       </AppShell>
       <QuickShareFab />
       <ScreenTimeGuard />

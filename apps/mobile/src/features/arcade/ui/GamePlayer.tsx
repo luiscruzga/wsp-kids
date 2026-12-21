@@ -4,15 +4,19 @@
  */
 import { router } from 'expo-router';
 import { ArrowLeft, CircleHelp, DoorOpen, Pause, Play, RotateCcw, Users, Volume2, VolumeX } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppModal, Button, IconButton, PandiLoader, Text, useDialog } from '@/components/ui';
+import { trackPlay } from '@/features/progress/track';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
-import { fx } from '../fx';
+import { fx, makeGameFx, preloadSfx } from '../fx';
+import { Backdrop } from '../fx/anim';
+import { FxLayer } from '../fx/FxLayer';
+import { juice } from '../fx/juice';
 import { newSeed } from '../rng';
 import { loadSave, recordResult, setSettings, statKey, useArcade, writeSave } from '../store';
 import type { GameDef, GameResult, GameSetup } from '../types';
@@ -75,6 +79,16 @@ export function GamePlayer({ def, continueSaved }: { def: GameDef; continueSaved
 
   const exit = () => (router.canGoBack() ? router.back() : router.replace('/app/arcade' as never));
 
+  const startedAt = useRef(Date.now());
+  const gameFx = useMemo(() => (setup ? makeGameFx(def, setup) : fx), [def, setup]);
+  useEffect(() => {
+    preloadSfx();
+  }, []);
+  useEffect(() => {
+    startedAt.current = Date.now();
+    juice.comboReset();
+  }, [runKey]);
+
   const start = (s: GameSetup) => {
     if (def.savable) writeSave(def.id, null);
     setSetup(s);
@@ -113,7 +127,17 @@ export function GamePlayer({ def, continueSaved }: { def: GameDef; continueSaved
   const onFinish = (r: GameResult) => {
     if (!setup) return;
     const record = recordResult(def.id, statKey(setup.difficulty, setup.variant), r, def.scoring);
-    if (r.won || record) fx.win();
+    const humans = setup.players.filter((p) => !p.cpu).length;
+    trackPlay({
+      kind: humans > 1 ? 'party' : 'arcade',
+      gameId: def.id,
+      score: r.score,
+      won: r.won,
+      durationSec: Math.max(1, Math.round((Date.now() - startedAt.current) / 1000)),
+      category: def.category,
+    });
+    if (r.won || record) gameFx.win();
+    else fx.play('lose', { volume: 0.7 });
     setResult({ r, record });
   };
 
@@ -155,7 +179,10 @@ export function GamePlayer({ def, continueSaved }: { def: GameDef; continueSaved
         {booting ? (
           <PandiLoader />
         ) : setup ? (
-          <Game key={runKey} setup={setup} resume={resume} onSave={onSave} onFinish={onFinish} paused={paused} fx={fx} reducedMotion={reducedMotion} />
+          <FxLayer reducedMotion={reducedMotion}>
+            {!def.arena && <Backdrop reducedMotion={reducedMotion} colors={[def.color, palette.sunshine, palette.sky, palette.bubblegum]} />}
+            <Game key={runKey} setup={setup} resume={resume} onSave={onSave} onFinish={onFinish} paused={paused} fx={gameFx} reducedMotion={reducedMotion} />
+          </FxLayer>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }}>
             <Text style={{ fontSize: 72, lineHeight: 84 }}>{def.emoji}</Text>

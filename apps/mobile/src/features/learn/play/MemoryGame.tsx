@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useReducer } from 'react';
+import { Eye } from 'lucide-react-native';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 import Animated, { FlipInYLeft, useReducedMotion } from 'react-native-reanimated';
 
-import { Text } from '@/components/ui';
+import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { memoryDone, memoryInit, memoryReducer, memoryScore, memoryStars } from '../logic/memory';
 import { pairPool } from '../logic/pool';
 import { learnFx } from '../ui/fx';
-import { Pill } from '../ui/kit';
+import { BurstOnChange } from '../ui/effects';
+import { Pill, ProgressBar } from '../ui/kit';
 import type { GameProps } from './types';
 import { useFinishWhen } from './useFinish';
 
-export default function MemoryGame({ pack, seed, paused, onFinish }: GameProps) {
+export default function MemoryGame({ pack, seed, paused, onFinish, pace }: GameProps) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const { width } = useWindowDimensions();
@@ -23,11 +25,32 @@ export default function MemoryGame({ pack, seed, paused, onFinish }: GameProps) 
   const avail = Math.min(width, 720) - 32;
   const cardW = Math.floor((avail - gap * (cols - 1)) / cols);
 
+  // look time: all cards face up at the start, plus 2 "Mirar otra vez" peeks
+  const [peekLeft, setPeekLeft] = useState(2);
+  const [peekUntil, setPeekUntil] = useState(() => Date.now() + pace.memoryPreviewMs);
+  const [now, setNow] = useState(() => Date.now());
+  const [peekTotal, setPeekTotal] = useState(pace.memoryPreviewMs);
+  const peeking = now < peekUntil;
+  useEffect(() => {
+    if (!peeking || paused) return;
+    const t = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(t);
+  }, [peeking, paused, peekUntil]);
+  const peek = () => {
+    if (peeking || peekLeft <= 0) return;
+    learnFx.tap();
+    setPeekLeft((n) => n - 1);
+    setNow(Date.now());
+    const ms = Math.max(1500, pace.memoryPreviewMs / 2);
+    setPeekTotal(ms);
+    setPeekUntil(Date.now() + ms);
+  };
+
   useEffect(() => {
     if (s.open.length !== 2) return;
-    const t = setTimeout(() => dispatch({ type: 'hide' }), 950);
+    const t = setTimeout(() => dispatch({ type: 'hide' }), pace.mismatchMs);
     return () => clearTimeout(t);
-  }, [s.open]);
+  }, [s.open, pace.mismatchMs]);
 
   useFinishWhen(
     memoryDone(s),
@@ -50,25 +73,38 @@ export default function MemoryGame({ pack, seed, paused, onFinish }: GameProps) 
           <Text variant="small">Intentos {s.moves}</Text>
         </Pill>
       </View>
-      <Text variant="small" muted>
-        Da vuelta dos tarjetas: una palabra y su significado. 🔵 = palabra · 🩷 = significado
-      </Text>
+      {peeking ? (
+        <View style={{ gap: 6 }}>
+          <Text variant="bodyBold">👀 ¡Mira bien dónde está cada una! {Math.ceil((peekUntil - now) / 1000)}…</Text>
+          <ProgressBar value={(peekUntil - now) / peekTotal} color={palette.sky} height={10} />
+          <Button label="¡Listo, a jugar!" size="sm" variant="secondary" onPress={() => setPeekUntil(0)} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Text variant="small" muted style={{ flex: 1, minWidth: 200 }}>
+            Da vuelta dos tarjetas: una palabra y su significado. 🔵 = palabra · 🩷 = significado
+          </Text>
+          {peekLeft > 0 && s.matched.length < s.pairs && <Button label={`Mirar otra vez (${peekLeft})`} icon={Eye} size="sm" variant="ghost" onPress={peek} />}
+        </View>
+      )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
+        <BurstOnChange trigger={s.matched.length ? `m${s.matched.length}` : null} emoji={s.matched.length === s.pairs ? '🎉' : '✨'} big={s.matched.length === s.pairs} />
         {s.cards.map((card, i) => {
           const open = s.open.includes(i);
           const matched = s.matched.includes(card.pairId);
-          const shown = open || matched;
+          const shown = open || matched || peeking;
           const bg = matched ? palette.mint : shown ? (card.side === 'a' ? palette.sky : palette.bubblegum) : palette.sunshine;
           return (
             <Pressable
               key={card.key}
               accessibilityRole="button"
               accessibilityLabel={shown ? card.text : 'Tarjeta tapada'}
-              disabled={paused || shown || s.open.length >= 2}
+              disabled={paused || peeking || shown || s.open.length >= 2}
               onPress={() => {
                 learnFx.tap();
                 const other = s.open[0];
                 if (other !== undefined && s.cards[other]!.pairId === card.pairId) learnFx.good();
+                else if (other !== undefined) learnFx.bad();
                 dispatch({ type: 'flip', index: i });
               }}
               style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.95 : 1 }] })}

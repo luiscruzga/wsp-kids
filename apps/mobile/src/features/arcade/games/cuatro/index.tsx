@@ -6,6 +6,8 @@ import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { turnBasedComponent, type TurnBoardProps } from '../../engine/turn';
+import { FxSpot, useOnChange } from '../../fx/anim';
+import { juice } from '../../fx/juice';
 import type { GameDef, PlayerProfile } from '../../types';
 import { TurnBanner, useStage } from '../../ui/kit';
 import { COLS, dropRow, game, ROWS, type CuatroAction, type CuatroState } from './logic';
@@ -33,12 +35,31 @@ function Disc({ player, size, win, dropFrom, reducedMotion }: { player: PlayerPr
         boxShadow: `2px 2px 0px ${palette.ink}`,
       }}
     >
-      <Text style={{ fontSize: size * 0.5, lineHeight: size * 0.62 }}>{player.emoji}</Text>
+      <FxSpot when={!!win} effect="sparkle" color={player.color} anim="jump" reducedMotion={reducedMotion}>
+        <Text style={{ fontSize: size * 0.5, lineHeight: size * 0.62 }}>{player.emoji}</Text>
+      </FxSpot>
     </Animated.View>
   );
 }
 
-export function Board({ state, dispatch, players, canAct, reducedMotion }: TurnBoardProps<CuatroState, CuatroAction>) {
+export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: TurnBoardProps<CuatroState, CuatroAction>) {
+  useOnChange(state, (p, s) => {
+    if (s.last !== null && s.last !== p.last) {
+      fx.play('drop', { pitch: 0.9 + (s.last % COLS) * 0.04 });
+      const row = Math.floor(s.last / COLS);
+      setTimeout(() => {
+        fx.play('bump');
+        fx.haptic('light');
+        juice.shake(2 + row * 0.6);
+        if (s.winner !== null) {
+          fx.play('match');
+          juice.shake(8);
+          juice.flash('#FFF7EC', 0.3);
+          juice.banner('¡4 en línea!', { emoji: players[s.winner].emoji, color: players[s.winner].color });
+        }
+      }, reducedMotion ? 0 : 200 + row * 70);
+    }
+  });
   const { theme } = useTheme();
   const c = theme.colors;
   const stage = useStage();

@@ -1,21 +1,23 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Swords, WifiOff } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 
-import { Avatar, Button, Card, Chip, EmptyState, Screen, SectionTitle, Skeleton, Text } from '@/components/ui';
+import { AppModal, Avatar, Button, Card, Chip, EmptyState, Screen, SectionTitle, Skeleton, Text } from '@/components/ui';
 import { useMe } from '@/hooks/queries';
 import type { StudyChallenge, StudyPackSummary, Subject } from '@/lib/api-types';
 import { formatNumber } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { isOfflineError, learnKeys, useChallenges, useDownloads, useFlushResults, useKidPacks, useLocalProgress } from '@/features/learn/api';
-import { builtinCatalog } from '@/features/learn/content/builtin';
+import { builtinCatalog, getBuiltinPack } from '@/features/learn/content/builtin';
+import { availableGames, GAMES, NEW_GAMES, type GameId } from '@/features/learn/games';
+import { GameTile, PacePicker } from '@/features/learn/ui/GameCard';
 import { PackCard, SubjectChips } from '@/features/learn/ui/PackCard';
 import { mergeProgress, getGrade, setGrade } from '@/features/learn/store';
-import { GRADES, SUBJECTS, gradeLabel } from '@/features/learn/subjects';
+import { GRADES, SUBJECTS, gradeLabel, SUBJECT_BY_ID } from '@/features/learn/subjects';
 
 function gradeFromBirthday(b: string | null | undefined): number {
   if (!b) return 3;
@@ -92,7 +94,12 @@ export default function Learn() {
   const qc = useQueryClient();
   const { width } = useWindowDimensions();
   const me = useMe();
-  const [subject, setSubject] = useState<Subject | ''>('');
+  // `?subject=matematicas` comes from "Repasar jugando" (school homework check).
+  const { subject: subjectParam } = useLocalSearchParams<{ subject?: string }>();
+  const [subject, setSubject] = useState<Subject | ''>(() => (SUBJECTS.some((s) => s.id === subjectParam) ? (subjectParam as Subject) : ''));
+  useEffect(() => {
+    if (subjectParam && SUBJECTS.some((s) => s.id === subjectParam)) setSubject(subjectParam as Subject);
+  }, [subjectParam]);
   const [grade, setGradeState] = useState<number | null>(null);
   const packs = useKidPacks();
   const downloads = useDownloads();
@@ -127,6 +134,16 @@ export default function Learn() {
   const pendingCount = chall.filter((c) => c.to.id === meId && c.toScore === null && c.status === 'pending').length;
 
   const open = (id: string) => router.push({ pathname: '/app/learn/[packId]', params: { packId: id } });
+  // new games: which built-in packs (this grade / subject) can feed each one
+  const [pickFor, setPickFor] = useState<GameId | null>(null);
+  const compatible = useMemo(() => {
+    if (!pickFor) return [];
+    return practice.filter((p) => {
+      const full = getBuiltinPack(p.id);
+      return !!full && availableGames(full).includes(pickFor);
+    });
+  }, [pickFor, practice]);
+  const showcase = NEW_GAMES.filter((g) => !GAMES[g].subject || !subject || GAMES[g].subject === subject);
 
   return (
     <Screen
@@ -159,6 +176,26 @@ export default function Learn() {
           </Row>
         </View>
       )}
+
+      {!!grade && !!showcase.length && (
+        <View style={{ gap: 4 }}>
+          <SectionTitle title="¡Juegos nuevos! ✨" subtitle="Elige un juego y luego con qué quieres repasar" />
+          <Row>
+            {showcase.map((g, i) => (
+              <Animated.View key={g} entering={FadeInRight.delay(Math.min(i, 8) * 40)}>
+                <GameTile id={g} onPress={() => setPickFor(g)} />
+              </Animated.View>
+            ))}
+          </Row>
+        </View>
+      )}
+
+      <Card lift={0} tint={theme.colors.surfaceAlt}>
+        <View style={{ gap: 8 }}>
+          <Text variant="h3">⏱️ Velocidad de los juegos</Text>
+          <PacePicker />
+        </View>
+      </Card>
 
       <View style={{ gap: 8 }}>
         <SectionTitle title="De tu colegio" subtitle="Juegos hechos con el material que subieron tus papás" />
@@ -215,6 +252,35 @@ export default function Learn() {
           )
         )}
       </View>
+      <AppModal visible={!!pickFor} onClose={() => setPickFor(null)} title={pickFor ? `${GAMES[pickFor].emoji} ${GAMES[pickFor].title}` : ''} subtitle="¿Con qué quieres jugar?" maxWidth={520}>
+        {!compatible.length ? (
+          <EmptyState emoji="🧩" title="No hay material para este juego" message={grade ? `Prueba con otro curso u otra materia. Estás en ${gradeLabel(grade)}.` : undefined} />
+        ) : (
+          compatible.slice(0, 30).map((p) => (
+            <Card
+              key={p.id}
+              lift={2}
+              onPress={() => {
+                const g = pickFor!;
+                setPickFor(null);
+                router.push({ pathname: '/app/learn/play/[packId]/[game]', params: { packId: p.id, game: g } });
+              }}
+              accessibilityLabel={`Jugar con ${p.title}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            >
+              <Text style={{ fontSize: 28, lineHeight: 34 }}>{p.theme.emoji}</Text>
+              <View style={{ flex: 1 }}>
+                <Text variant="bodyBold" numberOfLines={1}>
+                  {p.title}
+                </Text>
+                <Text variant="small" muted numberOfLines={1}>
+                  {SUBJECT_BY_ID[p.subject]?.label ?? ''} · {p.grade}
+                </Text>
+              </View>
+            </Card>
+          ))
+        )}
+      </AppModal>
     </Screen>
   );
 }

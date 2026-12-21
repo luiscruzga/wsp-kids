@@ -175,6 +175,8 @@ export type MessageMeta = {
   skinId?: string;
   skinName?: string;
   skinMediaId?: string;
+  /** kind 'challenge_card' ("Retar"): beat my score in a game */
+  dare?: { kind: 'arcade' | 'learn' | 'call' | 'party'; gameId: string; score: number };
 };
 
 /** Chat extras: a replaced version of an edited message. */
@@ -186,7 +188,7 @@ export const messages = pgTable(
     id: text().primaryKey(),
     roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
     senderId: text().references(() => users.id, { onDelete: 'set null' }),
-    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin'] }).notNull(),
+    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card'] }).notNull(),
     body: text().notNull().default(''),
     bodyOriginal: text(),
     meta: jsonb().$type<MessageMeta>(),
@@ -756,3 +758,286 @@ export type StudyPackRow = typeof studyPacks.$inferSelect;
 export type StudyChallengeRow = typeof studyChallenges.$inferSelect;
 export type PollRow = typeof polls.$inferSelect;
 export type PollVoteRow = typeof pollVotes.$inferSelect;
+
+// ───────────────────────────── Colegio (Betel+) ─────────────────────────────
+
+/** A parent's Betel+ session (school portal account). Only the Betel+ token is kept, AES-256-GCM encrypted; never the password or the RUN. */
+export const schoolLinks = pgTable(
+  'school_links',
+  {
+    id: text().primaryKey(),
+    parentId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    schoolHost: text().notNull(),
+    /** HMAC of `schoolHost:username`, to recognize a re-link without storing the RUN. */
+    accountHash: text().notNull(),
+    /** "•••• 678" (last 3 digits) so the parent can tell accounts apart. */
+    usernameHint: text().notNull(),
+    tokenEnc: text(),
+    status: text({ enum: ['active', 'expired'] }).notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('school_links_account_uq').on(t.parentId, t.accountHash), index('school_links_parent_idx').on(t.parentId)],
+);
+
+/** Pandi child ↔ Betel+ student profile (one per child) + homework-gate settings and sync state. */
+export const schoolChildLinks = pgTable(
+  'school_child_links',
+  {
+    childId: text().primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+    linkId: text().notNull().references(() => schoolLinks.id, { onDelete: 'cascade' }),
+    betelProfileId: text().notNull(),
+    studentName: text().notNull().default(''),
+    courseName: text().notNull().default(''),
+    gateEnabled: boolean().notNull().default(true),
+    gateMode: text({ enum: ['strict', 'remind'] }).notNull().default('strict'),
+    daysAhead: integer().notNull().default(2),
+    lastSyncAt: ts(),
+    lastSyncStatus: text({ enum: ['never', 'ok', 'error', 'expired'] }).notNull().default('never'),
+    lastSyncError: text(),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('school_child_links_profile_uq').on(t.linkId, t.betelProfileId)],
+);
+
+/** Normalized "school duties" cache per child (replaced on each sync). */
+export const schoolDuties = pgTable(
+  'school_duties',
+  {
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Stable key from the source: `ev:<eventId>`, `msg:<messageId>`, `act:<messageId>:<kind>`. */
+    dutyKey: text().notNull(),
+    kind: text({ enum: ['test', 'assignment', 'bring', 'sign', 'other'] }).notNull(),
+    title: text().notNull(),
+    subject: text().notNull().default(''),
+    dueOn: date({ mode: 'string' }),
+    source: text({ enum: ['event', 'task', 'action'] }).notNull(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.childId, t.dutyKey] }), index('school_duties_due_idx').on(t.childId, t.dueOn)],
+);
+
+/** Kid's answer per duty per day ("¡Sí, ya estudié!" / "Todavía no"). */
+export const schoolConfirmations = pgTable(
+  'school_confirmations',
+  {
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    dutyKey: text().notNull(),
+    day: date({ mode: 'string' }).notNull(),
+    answer: text({ enum: ['done', 'not_yet'] }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.childId, t.dutyKey, t.day] })],
+);
+
+/** Each homework check before playing (log for parents) and permission requests. */
+export const schoolChecks = pgTable(
+  'school_checks',
+  {
+    id: text().primaryKey(),
+    childId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    day: date({ mode: 'string' }).notNull(),
+    game: text(),
+    /** Snapshot of the duties asked and the answers. */
+    items: jsonb().$type<{ dutyKey: string; kind: string; title: string; subject: string; dueOn: string | null; answer: 'done' | 'not_yet' }[]>().notNull().default([]),
+    mode: text({ enum: ['strict', 'remind'] }).notNull(),
+    outcome: text({ enum: ['play', 'not_yet', 'request'] }).notNull(),
+    requestStatus: text({ enum: ['pending', 'approved', 'denied'] }),
+    decisionNote: text(),
+    resolvedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    resolvedAt: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('school_checks_child_idx').on(t.childId, t.createdAt), index('school_checks_day_idx').on(t.childId, t.day)],
+);
+
+export type SchoolLinkRow = typeof schoolLinks.$inferSelect;
+export type SchoolChildLinkRow = typeof schoolChildLinks.$inferSelect;
+export type SchoolDutyRow = typeof schoolDuties.$inferSelect;
+export type SchoolCheckRow = typeof schoolChecks.$inferSelect;
+
+// ───────────────────────────── Progress: XP, levels, challenges, wall ─────────────────────────────
+
+/** One row per kid: total XP/level, equipped cosmetics and parent switches. */
+export const userProgress = pgTable('user_progress', {
+  userId: text().primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  xp: integer().notNull().default(0),
+  level: integer().notNull().default(1),
+  title: text(),
+  frame: text(),
+  badge: text(),
+  /** Day (APP_TZ) of the last challenge reroll (1 per day). */
+  rerollDay: date({ mode: 'string' }),
+  /** Consecutive days with every daily challenge claimed. */
+  streak: integer().notNull().default(0),
+  lastSweepDay: date({ mode: 'string' }),
+  /** Monday (YYYY-MM-DD) of the last week whose league result was settled. */
+  leagueSettledWeek: date({ mode: 'string' }),
+  /** Parent switch: posts on the friends wall. */
+  wallSharing: boolean().notNull().default(true),
+  updatedAt: ts().notNull().defaultNow(),
+});
+
+/** Each reported game play (client-reported, sanity-limited server-side). */
+export const plays = pgTable(
+  'plays',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    clientId: text().notNull(),
+    kind: text({ enum: ['arcade', 'learn', 'call', 'party'] }).notNull(),
+    gameId: text().notNull(),
+    category: text(),
+    score: integer(),
+    won: boolean(),
+    durationSec: integer().notNull(),
+    correct: integer(),
+    total: integer(),
+    stars: integer().notNull().default(0),
+    xp: integer().notNull().default(0),
+    /** Why the play gave less XP than the formula ('too_short' | 'game_hour' | 'daily_cap' | 'budget'). */
+    capped: text(),
+    day: date({ mode: 'string' }).notNull(),
+    playedAt: ts().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('plays_user_client_idx').on(t.userId, t.clientId),
+    index('plays_user_created_idx').on(t.userId, t.createdAt),
+    index('plays_user_day_idx').on(t.userId, t.day),
+  ],
+);
+
+/** Every XP grant (plays, challenges, chests, good behavior, league). Week/day in APP_TZ. */
+export const xpEvents = pgTable(
+  'xp_events',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    source: text({ enum: ['play', 'challenge', 'chest', 'chore', 'homework', 'league'] }).notNull(),
+    refId: text(),
+    xp: integer().notNull(),
+    day: date({ mode: 'string' }).notNull(),
+    week: date({ mode: 'string' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('xp_events_user_week_idx').on(t.userId, t.week), index('xp_events_user_day_idx').on(t.userId, t.day, t.source)],
+);
+
+/** Per-game stats: best score and mastery ("trofeos", 0..3). */
+export const gameStats = pgTable(
+  'game_stats',
+  {
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text({ enum: ['arcade', 'learn', 'call', 'party'] }).notNull(),
+    gameId: text().notNull(),
+    plays: integer().notNull().default(0),
+    wins: integer().notNull().default(0),
+    stars3: integer().notNull().default(0),
+    best: integer(),
+    bestAt: ts(),
+    mastery: integer().notNull().default(0),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.gameId] })],
+);
+
+/** Daily (3) and weekly (5) challenges generated per kid. periodKey = day or Monday (APP_TZ). */
+export const challenges = pgTable(
+  'challenges',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    period: text({ enum: ['daily', 'weekly'] }).notNull(),
+    periodKey: date({ mode: 'string' }).notNull(),
+    templateId: text().notNull(),
+    param: text(),
+    target: integer().notNull(),
+    progress: integer().notNull().default(0),
+    xp: integer().notNull(),
+    chest: boolean().notNull().default(false),
+    /** distinct_games: game keys already counted. */
+    seen: jsonb().$type<string[]>().notNull().default([]),
+    /** 0..n-1 while active; a rerolled challenge moves to a negative slot (unique per period). */
+    slot: integer().notNull().default(0),
+    completedAt: ts(),
+    claimedAt: ts(),
+    replacedAt: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('challenges_user_period_idx').on(t.userId, t.period, t.periodKey), uniqueIndex('challenges_slot_idx').on(t.userId, t.period, t.periodKey, t.slot)],
+);
+
+/** "Cofres sorpresa": cosmetic rewards only (never purchasable). */
+export const chests = pgTable(
+  'chests',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    source: text().notNull(),
+    reward: jsonb().$type<{ ref: string | null; xp: number }>(),
+    openedAt: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('chests_user_idx').on(t.userId, t.openedAt)],
+);
+
+/** Cosmetics unlocked outside the level road (chests). */
+export const unlocks = pgTable(
+  'unlocks',
+  {
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    ref: text().notNull(),
+    source: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.ref] })],
+);
+
+/** Things a kid achieved; they choose which ones to share on the wall. */
+export const achievements = pgTable(
+  'achievements',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text({ enum: ['level_up', 'trophy', 'top_score', 'challenge_streak', 'skin', 'league', 'chest'] }).notNull(),
+    data: jsonb().$type<Record<string, unknown>>().notNull(),
+    postId: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('achievements_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const wallPosts = pgTable(
+  'wall_posts',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    achievementId: text().notNull(),
+    kind: text().notNull(),
+    data: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('wall_posts_user_idx').on(t.userId, t.createdAt), uniqueIndex('wall_posts_achievement_idx').on(t.achievementId)],
+);
+
+/** One reaction per kid and post: a fixed emoji or a preset cheer (no free text). */
+export const wallReactions = pgTable(
+  'wall_reactions',
+  {
+    postId: text().notNull().references(() => wallPosts.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    reaction: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.userId] })],
+);
+
+export type UserProgressRow = typeof userProgress.$inferSelect;
+export type PlayRow = typeof plays.$inferSelect;
+export type ChallengeRow = typeof challenges.$inferSelect;
+export type ChestRow = typeof chests.$inferSelect;
+export type AchievementRow = typeof achievements.$inferSelect;
+export type WallPostRow = typeof wallPosts.$inferSelect;

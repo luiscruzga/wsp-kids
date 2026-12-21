@@ -187,6 +187,7 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
       outMeta.skinName = meta.skinName ?? '';
       if (meta.skinMediaId) outMeta.skinTextureUrl = avatarMediaUrl(ctx.origin, meta.skinMediaId);
     }
+    if (meta.dare) outMeta.dare = meta.dare; // progress: "Retar" card
   }
   const out: Record<string, unknown> = {
     id: m.id,

@@ -18,6 +18,7 @@ import { newId } from '../lib/ids.js';
 import { analyze } from '../moderation/index.js';
 import { isParentOf, usersMap } from './access.js';
 import { signedMediaUrl, toUser } from './serialize.js';
+import { assertStickerUnlocked } from './progress.js';
 
 /** Original sticker ids from before the sticker library (still valid). */
 export const LEGACY_STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
@@ -145,6 +146,7 @@ export async function applyStickerToMessage(db: DB, user: UserRow, settings: Chi
   if (chosen !== 1) throw badRequest('Elige un sticker');
   if (input.sticker) {
     if (!isBuiltinSticker(input.sticker)) throw badRequest('Sticker inválido');
+    if (user.role === 'child') await assertStickerUnlocked(db, user.id, input.sticker); // progress: level-locked packs
     meta.sticker = input.sticker;
   } else if (input.stickerId) {
     if (settings && !settings.canImages) throw disabled('Tus papás desactivaron las imágenes, así que no puedes enviar stickers creados');

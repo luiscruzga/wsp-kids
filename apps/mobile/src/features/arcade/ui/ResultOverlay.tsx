@@ -1,5 +1,6 @@
 /** End-of-game card: stars/score for solo games, a podium for multiplayer. */
 import { DoorOpen, RotateCcw, Users } from 'lucide-react-native';
+import { useEffect } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, ZoomIn } from 'react-native-reanimated';
 
@@ -7,6 +8,8 @@ import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { arenaPlayers } from '../engine/arena';
+import { fx } from '../fx';
+import { CountUp, StarBurst, useJuicy } from '../fx/anim';
 import type { GameDef, GameResult, GameSetup, PlayerProfile } from '../types';
 import { Confetti } from './Confetti';
 import { fmt, formatClock } from './kit';
@@ -63,6 +66,10 @@ function Podium({ players, ranking, reducedMotion }: { players: PlayerProfile[];
 }
 
 function Stars({ n }: { n: number }) {
+  useEffect(() => {
+    const ts = [0, 1, 2].filter((i) => i < n).map((i) => setTimeout(() => fx.play('star', { pitch: 1 + i * 0.12 }), 300 + i * 180));
+    return () => ts.forEach(clearTimeout);
+  }, [n]);
   return (
     <View style={{ flexDirection: 'row', gap: 6, justifyContent: 'center' }} accessible accessibilityLabel={`${n} de 3 estrellas`}>
       {[0, 1, 2].map((i) => (
@@ -127,8 +134,9 @@ export function ResultOverlay({
           overflow: 'hidden',
         }}
       >
-        <View style={{ backgroundColor: winner?.color ?? def.color, paddingVertical: 14, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: theme.colors.border }}>
-          <Text style={{ fontSize: 40, lineHeight: 48 }}>{winner && !result.draw ? winner.emoji : def.emoji}</Text>
+        <View style={{ backgroundColor: winner?.color ?? def.color, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: theme.colors.border, overflow: 'hidden' }}>
+          {celebrate && <StarBurst size={320} color={palette.cream} reducedMotion={reducedMotion} />}
+          <HeroEmoji emoji={winner && !result.draw ? winner.emoji : def.emoji} happy={celebrate} reducedMotion={reducedMotion} />
           <Text variant="h1" center color={palette.ink} accessibilityRole="header">
             {title}
           </Text>
@@ -143,8 +151,9 @@ export function ResultOverlay({
           )}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
             {result.time !== undefined && <Stat label="Tiempo" value={formatClock(result.time)} />}
-            {result.score !== undefined && def.scoring !== 'wins' && <Stat label={def.arena ? 'Rondas' : 'Puntos'} value={fmt(result.score)} />}
+            {result.score !== undefined && def.scoring !== 'wins' && <Stat label={def.arena ? 'Rondas' : 'Puntos'} value={fmt(result.score)} count={result.score} />}
           </View>
+          {record && <RecordSound />}
           {record && (
             <Animated.View entering={ZoomIn.delay(400).springify()} style={{ alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sunshine, transform: [{ rotate: '-3deg' }] }}>
               <Text variant="bodyBold" color={palette.ink}>
@@ -165,14 +174,24 @@ export function ResultOverlay({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function HeroEmoji({ emoji, happy, reducedMotion }: { emoji: string; happy: boolean; reducedMotion: boolean }) {
+  const j = useJuicy({ idle: happy ? 'bob' : 'breathe', reducedMotion });
+  useEffect(() => {
+    const t = setTimeout(() => (happy ? j.jump(30) : j.wobble()), 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Animated.Text style={[{ fontSize: 48, lineHeight: 58 }, j.style]}>{emoji}</Animated.Text>;
+}
+
+function Stat({ label, value, count }: { label: string; value: string; count?: number }) {
   const { theme } = useTheme();
   return (
     <View style={{ alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceAlt }}>
       <Text variant="tiny" muted>
         {label.toUpperCase()}
       </Text>
-      <Text variant="h2">{value}</Text>
+      {count !== undefined && count > 0 ? <CountUp value={count} format={fmt} onTick={() => fx.play('tick', { volume: 0.4 })} /> : <Text variant="h2">{value}</Text>}
     </View>
   );
 }
@@ -180,4 +199,12 @@ function Stat({ label, value }: { label: string; value: string }) {
 /** Arena games always have 4 critters (bots fill empty seats); mirror ArenaHost's list. */
 function arenaList(players: PlayerProfile[], result: GameResult): PlayerProfile[] {
   return (result.ranking?.length ?? 0) > players.length ? arenaPlayers(players) : players;
+}
+
+function RecordSound() {
+  useEffect(() => {
+    const t = setTimeout(() => fx.play('levelup'), 500);
+    return () => clearTimeout(t);
+  }, []);
+  return null;
 }

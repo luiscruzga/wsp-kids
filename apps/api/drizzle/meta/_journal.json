@@ -57,6 +57,20 @@
       "when": 1797814363821,
       "tag": "0007_chat_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797816473441,
+      "tag": "0008_school_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797816649506,
+      "tag": "0009_progress",
+      "breakpoints": true
     }
   ]
 }

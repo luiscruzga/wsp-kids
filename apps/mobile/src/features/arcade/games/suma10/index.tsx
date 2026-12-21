@@ -8,6 +8,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
+import { juice } from '../../fx/juice';
 import { addNumbers, canRemove, COLS, findPair, isSuma10State, newGame, remove, starsFor, takeHint, type Suma10State } from './logic';
 
 /** Pair families share a color on "Fácil" so peques learn the pairs that add up to 10. */
@@ -83,6 +84,7 @@ function Suma10Game({ setup, resume, onSave, onFinish, paused, fx, reducedMotion
     if (canRemove(state, sel, i)) {
       const next = remove(state, sel, i);
       fx.good();
+      juice.popup('= 10 ✨', undefined, undefined, { color: '#2EC4A6' });
       setPop({ key: Date.now(), text: `+${next.lastGain}${next.lastRows ? ` · ¡Fila${next.lastRows > 1 ? 's' : ''}!` : ''}` });
       setSel(null);
       setHintPair(null);

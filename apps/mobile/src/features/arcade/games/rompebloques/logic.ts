@@ -86,7 +86,7 @@ export interface BreakInput {
   launch: boolean;
 }
 
-const BASE_SPEED = { facil: 55, normal: 68, dificil: 82 } as const;
+const BASE_SPEED = { facil: 46, normal: 68, dificil: 82 } as const;
 
 export function blockRect(b: Block) {
   return { x: b.x, y: b.y, w: BLOCK_W, h: BLOCK_H };

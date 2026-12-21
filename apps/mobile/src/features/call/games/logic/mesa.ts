@@ -32,7 +32,7 @@ export const TABLETOP_IDS = Object.keys(TABLETOP);
 /** Extra redaction for games whose own `viewFor` doesn't hide what a call needs hidden. */
 const EXTRA_VIEW: Record<string, (state: any, seat: number) => any> = {
   // Memorice keeps every card face in the state: hide the ones that aren't face up.
-  memorice: (s: MemoState) => ({ ...s, cards: s.cards.map((c, i) => (s.owner[i] >= 0 || s.flipped.includes(i) ? c : -1)) }),
+  memorice: (s: MemoState) => ({ ...s, cards: s.cards.map((c, i) => (s.peek || s.owner[i] >= 0 || s.flipped.includes(i) || s.hint?.includes(i) ? c : -1)) }),
 };
 
 /** Seat index used to compute the public view (no seat sees its secrets). */
