@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Trash2 } from 'lucide-react-native';
+import { ListPlus, Plus, Search, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { AppModal, Badge, Button, DataTable, IconButton, Screen, Segmented, Select, Switch, Text, TextField, useDialog, useToast, type Column, type SortState } from '@/components/ui';
-import { del, patch, post, useAdminTerms } from '@/hooks/queries';
+import { AppModal, Badge, Button, Card, DataTable, IconButton, Screen, Segmented, Select, Switch, Text, TextField, useDialog, useToast, type Column, type SortState } from '@/components/ui';
+import { del, patch, post, useAdminTermPacks, useAdminTerms } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
-import { CATEGORY_LABEL, SEVERITY_LABEL, type AlertCategory, type ModerationTerm } from '@/lib/api-types';
+import { formatNumber } from '@/lib/format';
+import { CATEGORY_LABEL, SEVERITY_LABEL, type AlertCategory, type ModerationTerm, type TermPack } from '@/lib/api-types';
+import { palette } from '@/theme/tokens';
 
 const CATS = Object.entries(CATEGORY_LABEL)
   .filter(([k]) => k !== 'sos')
@@ -21,6 +23,8 @@ export default function AdminTerms() {
   const [sort, setSort] = useState<SortState>({ key: 'term', order: 'asc' });
   const [f, setF] = useState({ q: '', category: '' });
   const terms = useAdminTerms({ ...f, page, pageSize, sort: sort.key, order: sort.order });
+  const packs = useAdminTermPacks();
+  const [importing, setImporting] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [n, setN] = useState({ term: '', category: 'profanity' as AlertCategory, severity: 'medium' as ModerationTerm['severity'] });
 
@@ -66,8 +70,42 @@ export default function AdminTerms() {
     },
   ];
 
+  const importPack = async (p: TermPack) => {
+    const ok = await dialog.confirm({
+      title: `¿Agregar ${formatNumber(p.missing)} palabras?`,
+      message: `${p.description} Después puedes editarlas, apagarlas o borrarlas una por una.`,
+      confirmLabel: 'Agregar',
+    });
+    if (!ok) return;
+    setImporting(p.id);
+    try {
+      const r = await post<{ added: number; skipped: number }>('/v1/admin/terms/import', { pack: p.id });
+      toast.success(r.added ? `Se agregaron ${formatNumber(r.added)} palabras` : 'Ya estaban todas');
+      refresh();
+    } catch (e) {
+      toast.error('No se pudo', errorMessage(e));
+    } finally {
+      setImporting(null);
+    }
+  };
+
   return (
     <Screen title="Palabras moderadas" subtitle="Se suman a la lista base (español de Chile, español neutro e inglés)" actions={<Button label="Agregar" icon={Plus} size="sm" onPress={() => setAdding(true)} />}>
+      {(packs.data?.items ?? []).map((p) => (
+        <Card key={p.id} tint={p.missing ? palette.sunshine : undefined} style={{ marginBottom: 12 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
+              <Text variant="bodyBold" color={p.missing ? palette.ink : undefined}>
+                {p.title}
+              </Text>
+              <Text variant="small" color={p.missing ? palette.ink : undefined} muted={!p.missing}>
+                {p.missing ? `${formatNumber(p.missing)} de ${formatNumber(p.count)} palabras aún no están en tu lista. ${p.description}` : `Las ${formatNumber(p.count)} palabras ya están cargadas ✅`}
+              </Text>
+            </View>
+            {p.missing > 0 && <Button label="Agregar lista" icon={ListPlus} size="sm" variant="secondary" loading={importing === p.id} onPress={() => importPack(p)} />}
+          </View>
+        </Card>
+      ))}
       <DataTable
         columns={columns}
         rows={terms.data?.items ?? []}

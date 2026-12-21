@@ -11,6 +11,8 @@ import { body, param, query } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { likeEscape, offsetOf, paged } from '../lib/pagination.js';
 import { addDays, isoDay } from '../lib/time.js';
+import { TERM_PACKS, PACK_IDS } from '../moderation/packs.js';
+import { BASE_TERMS } from '../moderation/terms.js';
 import { refreshTerms } from '../services/messages.js';
 import { toGame, toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
@@ -172,6 +174,47 @@ adminRoutes.get('/terms', async (c) => {
 });
 
 const termInput = z.object({ term: z.string().trim().min(2).max(60), category: z.enum(CATS), severity: z.enum(['low', 'medium', 'high']).default('medium'), enabled: z.boolean().default(true) });
+
+/** Pack terms that are neither base terms nor already in the table (case-insensitive). */
+async function missingPackTerms(db: AppEnv['Variables']['db'], pack: string) {
+  const have = new Set((await db.select({ term: moderationTerms.term }).from(moderationTerms)).map((r) => r.term.toLowerCase()));
+  for (const b of BASE_TERMS) have.add(b.term.toLowerCase());
+  const seen = new Set<string>();
+  return TERM_PACKS[pack].terms.filter((t) => {
+    const k = t.term.toLowerCase();
+    if (have.has(k) || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+adminRoutes.get('/terms/packs', async (c) => {
+  const db = c.get('db');
+  const items = [];
+  for (const id of PACK_IDS) {
+    const p = TERM_PACKS[id];
+    items.push({ id, title: p.title, description: p.description, count: p.terms.length, missing: (await missingPackTerms(db, id)).length });
+  }
+  return c.json({ items });
+});
+
+adminRoutes.post('/terms/import', async (c) => {
+  const db = c.get('db');
+  const input = await body(c, z.object({ pack: z.enum(PACK_IDS as [string, ...string[]]) }).strict());
+  const missing = await missingPackTerms(db, input.pack);
+  let added = 0;
+  for (let i = 0; i < missing.length; i += 50) {
+    const rows = await db
+      .insert(moderationTerms)
+      .values(missing.slice(i, i + 50).map((t) => ({ id: newId(), term: t.term, category: t.category, severity: t.severity, enabled: true })))
+      .onConflictDoNothing()
+      .returning({ id: moderationTerms.id });
+    added += rows.length;
+  }
+  if (added) await refreshTerms(db, true);
+  await audit(db, c.get('user').id, 'admin.term.import', { type: 'term', id: input.pack }, { added }, c.get('ip'));
+  return c.json({ added, skipped: TERM_PACKS[input.pack].terms.length - added });
+});
 
 adminRoutes.post('/terms', async (c) => {
   const db = c.get('db');

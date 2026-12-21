@@ -17,6 +17,7 @@ import type {
   Me,
   Message,
   ModerationTerm,
+  TermPack,
   Paginated,
   PurchaseRequest,
   Room,
@@ -392,6 +393,9 @@ export function useAdminGames(q: Query) {
 }
 export function useAdminTerms(q: Query) {
   return useQuery({ queryKey: ['admin', 'terms', q], queryFn: () => get<Paginated<ModerationTerm>>('/v1/admin/terms', q), placeholderData: keepPreviousData });
+}
+export function useAdminTermPacks() {
+  return useQuery({ queryKey: ['admin', 'terms', 'packs'], queryFn: () => get<{ items: TermPack[] }>('/v1/admin/terms/packs') });
 }
 
 // ───────── Avatar 3D y skins ─────────

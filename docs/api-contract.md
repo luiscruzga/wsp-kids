@@ -559,6 +559,7 @@ interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y con
 - `PATCH /v1/admin/users/:id { role?, status? }` (sincroniza `publicMetadata.role` en Clerk)
 - `GET /v1/admin/games?…` paginado; `POST /v1/admin/games`; `PATCH /v1/admin/games/:id`; `DELETE /v1/admin/games/:id`
 - `GET /v1/admin/terms?q&category&page…` paginado `{ id, term, category, severity, enabled }`; `POST`, `PATCH /:id`, `DELETE /:id`
+- `GET /v1/admin/terms/packs` → `{ items: TermPack[] }` (`{ id, title, description, count, missing }`: listas recomendadas y cuántas palabras faltan por cargar). `POST /v1/admin/terms/import { pack }` (zod `.strict()`, pack conocido o 400) → `{ added, skipped }`: inserta las que faltan (sin duplicar términos base ni existentes) como términos normales del admin. Idempotente. Solo admin.
 
 ### Webhooks
 - `POST /v1/webhooks/clerk` (svix) — `user.created|updated|deleted` sincroniza tabla `users`.

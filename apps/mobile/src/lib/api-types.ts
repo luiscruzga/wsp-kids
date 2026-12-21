@@ -435,6 +435,16 @@ export interface ModerationTerm {
   enabled: boolean;
 }
 
+/** Recommended word list an admin can load in one click (GET /v1/admin/terms/packs). */
+export interface TermPack {
+  id: string;
+  title: string;
+  description: string;
+  count: number;
+  /** Terms of the pack not loaded yet. */
+  missing: number;
+}
+
 export interface AdminStats {
   users: { total: number; parents: number; children: number; admins: number };
   messagesToday: number;
