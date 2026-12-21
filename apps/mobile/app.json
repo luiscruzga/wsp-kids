@@ -139,6 +139,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b42faa78-447d-43dd-9896-44a529224a26"
+      }
+    },
+    "owner": "lcruga"
   }
 }
