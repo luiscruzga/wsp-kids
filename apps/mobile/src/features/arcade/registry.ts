@@ -35,10 +35,19 @@ import { def as torre } from './games/torre';
 import { def as creaBicho } from './games/crea-bicho';
 import { def as mascota } from './games/mascota';
 import { def as pintaAdivina } from './games/pinta-adivina';
+import { def as torreRebote } from './games/torre-rebote';
+import { def as trineo } from './games/trineo';
+import { def as cortaFrutas } from './games/corta-frutas';
+import { def as minigolf } from './games/minigolf';
 import { daySeed } from './rng';
 import type { Category, GameDef } from './types';
 
 export const GAMES: GameDef[] = [
+  // newest action games
+  torreRebote,
+  trineo,
+  cortaFrutas,
+  minigolf,
   // new games with characters
   pandiSalta,
   topos,
