@@ -90,12 +90,12 @@ export default function CallScreen() {
 
   const toggleScreen = async () => {
     if (!SCREEN_SHARE_SUPPORTED) {
-      toast.show({ title: Platform.OS === 'web' ? 'Tu navegador no permite compartir pantalla 😕' : 'Compartir pantalla: disponible en la versión web por ahora 💻', message: Platform.OS === 'web' ? 'Prueba desde un computador con Chrome, Edge o Firefox.' : undefined, tone: 'info' });
+      toast.show({ title: Platform.OS === 'web' ? 'Tu navegador no permite compartir pantalla 😕' : 'Compartir pantalla no está disponible en este equipo 😕', message: Platform.OS === 'web' ? 'Prueba desde un computador con Chrome, Edge o Firefox.' : undefined, tone: 'info' });
       return;
     }
     const r = await call.toggleScreen();
-    if (r === 'started') toast.show({ title: '¡Estás compartiendo tu pantalla! 📺', message: 'Tus amigos ven lo que juegas.', tone: 'success' });
-    else if (r === 'unsupported') toast.show({ title: 'Tu navegador no permite compartir pantalla 😕', tone: 'info' });
+    if (r === 'started') toast.show({ title: '¡Estás compartiendo tu pantalla! 📺', message: Platform.OS === 'android' ? 'Abre tu juego: tus amigos verán lo que juegas. Vuelve a Pandi para dejar de compartir.' : 'Tus amigos ven lo que juegas.', tone: 'success' });
+    else if (r === 'unsupported') toast.show({ title: Platform.OS === 'web' ? 'Tu navegador no permite compartir pantalla 😕' : 'Este celular no permite compartir pantalla 😕', tone: 'info' });
     else if (r === 'error') toast.error('No se pudo compartir la pantalla', 'Inténtalo otra vez.');
   };
 

@@ -25,12 +25,15 @@ export function MessageList({
   loading,
   onLoadOlder,
   parentView,
+  onActions,
 }: {
   messages: Message[];
   meId?: string;
   loading?: boolean;
   onLoadOlder?: () => Promise<boolean> | void;
   parentView?: boolean;
+  /** chat extras: long-press / right-click on a bubble */
+  onActions?: (m: Message) => void;
 }) {
   const { theme } = useTheme();
   const [viewer, setViewer] = useState<string | null>(null);
@@ -66,7 +69,7 @@ export function MessageList({
               </View>
             </View>
           ) : (
-            <MessageBubble message={item.m} mine={!parentView && item.m.sender?.id === meId} showSender={item.showSender} onImagePress={setViewer} parentView={parentView} />
+            <MessageBubble message={item.m} mine={!parentView && item.m.sender?.id === meId} showSender={item.showSender} onImagePress={setViewer} parentView={parentView} meId={meId} onActions={onActions} />
           )
         }
         contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 12 }}

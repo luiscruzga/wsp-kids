@@ -11,17 +11,23 @@ import { useMe, useRooms } from '@/hooks/queries';
 import type { Room } from '@/lib/api-types';
 import { formatChatStamp } from '@/lib/format';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
+import { activityText, isOnline, statusLine, usePresenceMap } from '@/features/presence/presence';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
-import { STICKER_EMOJI } from '@/components/chat/MessageBubble';
+import { stickerPreview } from '@/features/stickers/catalog';
 
 function preview(room: Room, meId?: string) {
   const m = room.lastMessage;
   if (!m) return 'Sala nueva · ¡saluda!';
   const who = m.sender?.id === meId ? 'Tú: ' : m.sender ? `${m.sender.displayName.split(' ')[0]}: ` : '';
+  // chat extras
+  if (m.deletedAt) return `${who}🚫 Mensaje eliminado`;
+  if (m.kind === 'buzz') return m.sender?.id === meId ? '📳 Mandaste un zumbido' : `📳 ¡${m.sender?.displayName.split(' ')[0] ?? 'Alguien'} te mandó un zumbido!`;
+  if (m.kind === 'poll') return `${who}📊 ${m.body}`;
+  if (m.kind === 'skin') return `${who}👕 Skin: ${m.body}`;
   const body =
-    m.kind === 'image' ? '📸 Foto' : m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? 'Juego'}` : m.kind === 'sticker' ? STICKER_EMOJI[m.meta?.sticker ?? m.body ?? ''] ?? '✨' : m.kind === 'parent_notice' ? '📣 Aviso de un adulto' : m.body;
+    m.kind === 'image' ? '📸 Foto' : m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? 'Juego'}` : m.kind === 'sticker' ? stickerPreview(m) : m.kind === 'parent_notice' ? '📣 Aviso de un adulto' : m.body;
   return `${who}${body}`;
 }
 
@@ -30,6 +36,9 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
   const c = theme.colors;
   const others = room.members.filter((m) => m.id !== meId);
   const title = room.kind === 'direct' ? (others[0]?.displayName ?? room.name) : room.name;
+  const presence = usePresenceMap();
+  const friendPresence = room.kind === 'direct' ? presence.get(others[0]?.id) : undefined;
+  const subLine = room.kind === 'direct' ? (activityText(friendPresence) ?? statusLine(others[0]?.statusMessage)) : null;
   return (
     <Animated.View entering={FadeInDown.delay(Math.min(index, 10) * 40).springify().damping(16)}>
       <Pressable
@@ -50,7 +59,7 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
         })}
       >
         {room.kind === 'direct' ? (
-          <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={54} online={!!others[0]?.lastSeenAt && Date.now() - new Date(others[0].lastSeenAt).getTime() < 5 * 60_000} />
+          <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={54} online={isOnline(others[0], friendPresence)} />
         ) : (
           <View style={{ transform: [{ rotate: '-4deg' }] }}>
             <RoomIcon room={room} size={54} />
@@ -65,6 +74,11 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
               {formatChatStamp(room.lastMessage?.createdAt ?? room.updatedAt)}
             </Text>
           </View>
+          {!!subLine && (
+            <Text variant="tiny" color={friendPresence?.activity ? c.primary : c.textMuted} numberOfLines={1}>
+              {subLine}
+            </Text>
+          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {room.activeCall && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, borderRadius: 8, backgroundColor: c.success }}>

@@ -14,6 +14,57 @@ export interface User {
   status: 'active' | 'suspended';
   createdAt: string;
   lastSeenAt: string | null;
+  /** Profile status visible to friends ("🎮 Jugando"); null when empty or expired. */
+  statusMessage?: StatusMessage | null;
+  /** Short description (≤ 160). */
+  bio?: string | null;
+  /** Only in own/parent views: kid's "Mostrar lo que estoy haciendo". */
+  showActivity?: boolean;
+}
+
+export interface StatusMessage {
+  emoji: string;
+  text: string;
+  expiresAt: string | null;
+}
+
+export type StatusExpiry = '1h' | '8h' | 'today';
+
+export interface ProfileChange {
+  id: string;
+  childId: string;
+  child?: User;
+  field: 'displayName' | 'status' | 'bio';
+  oldValue: string | null;
+  newValue: string | null;
+  /** blocked = rejected by moderation, never published */
+  status: 'applied' | 'pending' | 'approved' | 'rejected' | 'blocked';
+  flagCategories: string[];
+  decidedBy: User | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface PresenceActivity {
+  kind: 'call' | 'playing' | 'learning';
+  /** 'Gato', 'Roblox: Adopt Me!'; for calls, the in-call game if any */
+  label: string | null;
+  callKind?: 'voice' | 'video';
+  since: string;
+}
+
+export interface Presence {
+  userId: string;
+  online: boolean;
+  lastSeenAt: string | null;
+  activity: PresenceActivity | null;
+}
+
+export interface ProfilePatch {
+  displayName?: string;
+  status?: { emoji: string; text: string; expiresIn?: StatusExpiry | null } | null;
+  bio?: string | null;
+  showActivity?: boolean;
 }
 
 export interface ChildSettings {
@@ -31,6 +82,12 @@ export interface ChildSettings {
   maskBadWords: boolean;
   monthlyBudgetClp: number;
   blockedGameIds: string[];
+  /** false ⇒ a name change becomes a request the parent approves */
+  canChangeName?: boolean;
+  /** false ⇒ friends never see what the kid is doing */
+  shareActivity?: boolean;
+  /** false ⇒ the kid can't send "zumbidos" (chat extras) */
+  canBuzz?: boolean;
 }
 
 export interface LastLocation {
@@ -47,6 +104,8 @@ export interface Me extends User {
   settings?: ChildSettings;
   parents?: User[];
   authMode: 'clerk' | 'mock';
+  /** Kids only: name change waiting for a parent. */
+  pendingNameChange?: ProfileChange | null;
 }
 
 export interface Friend {
@@ -124,7 +183,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz';
 
 export interface Message {
   id: string;
@@ -139,8 +198,25 @@ export interface Message {
     height?: number;
     game?: Game;
     sticker?: string;
+    /** custom sticker (image in mediaUrl) */
+    stickerId?: string;
+    /** shared sticker pack card */
+    stickerPackId?: string;
+    audioMediaId?: string;
+    audioUrl?: string;
+    audioDurationMs?: number;
+    /** built-in sound (assets/sounds) */
+    soundId?: string;
+    voiceEffect?: VoiceEffect;
     noticePreset?: string;
     callKind?: 'voice' | 'video';
+    /** kind 'skin' */
+    skinId?: string;
+    skinName?: string;
+    skinTextureUrl?: string;
+    /** kind 'poll' (chat extras) */
+    poll?: Poll;
+    clientId?: string;
   } | null;
   flagged: boolean;
   flagCategories: string[];
@@ -151,6 +227,57 @@ export interface Message {
   /** client-only optimistic flag */
   pending?: boolean;
   clientId?: string;
+  // ── chat extras ──
+  editedAt?: string;
+  /** deleted "para todos": kids get body '' and meta null; parents keep the content */
+  deletedAt?: string;
+  /** only in `changes`: the viewer deleted it "solo para mí" */
+  hidden?: true;
+  /** parent/admin views only: previous versions, oldest first */
+  edits?: MessageEdit[];
+}
+
+// ───────────── Chat extras: edit/delete, polls, buzz, antispam ─────────────
+export interface MessageEdit {
+  body: string;
+  at: string;
+  flagged: boolean;
+  bodyOriginal?: string;
+}
+
+export interface PollOptionResult {
+  id: string;
+  text: string;
+  votes: number;
+  /** omitted for kids when the poll is anonymous */
+  voters?: User[];
+}
+
+export interface Poll {
+  question: string;
+  multiple: boolean;
+  anonymous: boolean;
+  closesAt: string | null;
+  closed: boolean;
+  closedAt: string | null;
+  creatorId: string | null;
+  totalVoters: number;
+  myVotes: string[];
+  options: PollOptionResult[];
+}
+
+export interface MessagesPage {
+  items: Message[];
+  nextCursor: string | null;
+  serverTime?: string;
+  changes?: Message[];
+}
+
+/** details of a 429 `slow_down` (antispam) */
+export interface SlowDownDetails {
+  retryAfterSec: number;
+  rule: 'burst' | 'media' | 'repeat' | 'muted';
+  muted: boolean;
 }
 
 export interface Call {
@@ -454,4 +581,80 @@ export interface StudyChallenge {
   toScore: number | null;
   status: 'pending' | 'done' | 'expired';
   createdAt: string;
+}
+
+// ───────── Avatar 3D y skins ─────────
+export interface AvatarPart {
+  /** id from the app catalog ('none' = nothing) */
+  style: string;
+  color: string;
+  color2?: string;
+}
+export interface AvatarConfig {
+  v: 1;
+  body: string;
+  skinTone: string;
+  eyes: string;
+  mouth: string;
+  brows?: string;
+  cheeks?: boolean;
+  eyeColor?: string;
+  hair: AvatarPart;
+  top: AvatarPart;
+  bottom: AvatarPart;
+  shoes: AvatarPart;
+  hat: AvatarPart;
+  glasses: AvatarPart;
+  back: AvatarPart;
+  skinId?: string | null;
+  faceOverSkin?: boolean;
+}
+export interface Skin {
+  id: string;
+  owner: User | null;
+  name: string;
+  /** permanent PNG atlas (Pandi UV layout) */
+  textureUrl: string;
+  source: 'paint' | 'image' | 'template';
+  shared: boolean;
+  mine: boolean;
+  saved: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface AvatarProfile {
+  userId: string;
+  config: AvatarConfig | null;
+  avatarUrl: string | null;
+  skin: Skin | null;
+  updatedAt: string | null;
+}
+
+// ---------- Stickers ----------
+export type VoiceEffect = 'normal' | 'ardilla' | 'robot' | 'gigante';
+export interface CustomSticker {
+  id: string;
+  packId: string;
+  imageUrl: string;
+  text: string | null;
+  emoji: string | null;
+  createdAt: string;
+}
+export interface StickerPack {
+  id: string;
+  name: string;
+  emoji: string;
+  isDefault: boolean;
+  owner: User | null;
+  mine: boolean;
+  saved: boolean;
+  stickerCount: number;
+  stickers: CustomSticker[];
+  createdAt: string;
+  updatedAt: string;
+}
+export interface StickerFavorite {
+  ref: string;
+  createdAt: string;
+  sticker: CustomSticker | null;
 }

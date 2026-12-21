@@ -5,6 +5,9 @@ import { Platform, Pressable, View } from 'react-native';
 
 import { Avatar, Badge, Button, Card, DateField, Screen, Segmented, SectionTitle, Switch, Text, TextField, useDialog, useToast } from '@/components/ui';
 import { AvatarPicker } from '@/features/AvatarPicker';
+import { MyAvatarCard } from '@/features/avatar3d/MyAvatarCard';
+import { statusLine } from '@/features/presence/presence';
+import { ProfileEditor } from '@/features/profile/ProfileEditor';
 import { SosButton } from '@/features/SosButton';
 import { UpdatePanel } from '@/features/UpdatePrompt';
 import { useMe } from '@/hooks/queries';
@@ -74,6 +77,8 @@ export default function Profile() {
           <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
             <Text variant="h1">{u?.displayName}</Text>
             <Text muted>{u?.email ?? (u?.username ? `@${u.username}` : '')}</Text>
+            {isKid && statusLine(u?.statusMessage) && <Text variant="bodyBold">{statusLine(u?.statusMessage)}</Text>}
+            {isKid && u?.birthday && <Text variant="small" muted>🎂 Cumpleaños: {formatDate(u.birthday)}</Text>}
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Badge label={u ? ROLE_LABEL[u.role] : ''} tone="info" />
               <Badge label={auth.mode === 'clerk' ? 'Clerk' : 'Demo'} />
@@ -83,15 +88,24 @@ export default function Profile() {
         </View>
       </Card>
 
-      <Card>
-        <View style={{ gap: 14 }}>
-          <SectionTitle title="Datos básicos" />
-          <TextField label="Nombre para mostrar" type="name" icon={UserRound} value={displayName} onChangeText={setDisplayName} maxLength={40} editable={!isKid} hint={isKid ? 'Tus papás pueden cambiarlo desde su panel.' : undefined} />
-          {!isKid && <DateField label="Fecha de nacimiento" value={birthday} onChange={setBirthday} max={new Date()} />}
-          {isKid && u?.birthday && <Text muted>🎂 Cumpleaños: {formatDate(u.birthday)}</Text>}
-          {!isKid && <Button label="Guardar cambios" icon={Save} loading={saving} onPress={() => save({ displayName: displayName.trim(), birthday })} disabled={displayName.trim().length < 2} />}
-        </View>
-      </Card>
+      {isKid && u && (
+        <>
+          {/* "Mi avatar" slot: the 3D avatar / skins section lives here (owned by the avatar feature). */}
+          <MyAvatarCard avatarUrl={u.avatarUrl} name={u.displayName} />
+          <ProfileEditor me={u} />
+        </>
+      )}
+
+      {!isKid && (
+        <Card>
+          <View style={{ gap: 14 }}>
+            <SectionTitle title="Datos básicos" />
+            <TextField label="Nombre para mostrar" type="name" icon={UserRound} value={displayName} onChangeText={setDisplayName} maxLength={40} />
+            <DateField label="Fecha de nacimiento" value={birthday} onChange={setBirthday} max={new Date()} />
+            <Button label="Guardar cambios" icon={Save} loading={saving} onPress={() => save({ displayName: displayName.trim(), birthday })} disabled={displayName.trim().length < 2} />
+          </View>
+        </Card>
+      )}
 
       <Card>
         <View style={{ gap: 14 }}>

@@ -12,6 +12,7 @@ import { offsetOf, paged } from '../lib/pagination.js';
 import { inQuietHours } from '../lib/time.js';
 import { getSettings, settingsMap, usersMap } from '../services/access.js';
 import { latestPending, tickUsage, usageToday } from '../services/screen-time.js';
+import { applyProfilePatch, NAME_MAX_KID, pendingNameRequest, toProfileChange } from '../services/profile.js';
 import { toCall, toSettings, toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
 
@@ -23,7 +24,8 @@ export async function buildMe(db: DB, user: UserRow) {
     const settings = await getSettings(db, user.id);
     const parentRows = await db.select().from(parentChildren).where(eq(parentChildren.childId, user.id));
     const pmap = await usersMap(db, parentRows.map((p) => p.parentId));
-    return { ...base, settings: toSettings(settings), parents: [...pmap.values()].map((p) => toUser(p)) };
+    const pendingName = await pendingNameRequest(db, user.id);
+    return { ...base, settings: toSettings(settings), parents: [...pmap.values()].map((p) => toUser(p)), pendingNameChange: pendingName ? toProfileChange(pendingName) : null };
   }
   if (user.role === 'parent' || user.role === 'admin') {
     const links = await db.select().from(parentChildren).where(eq(parentChildren.parentId, user.id));
@@ -51,6 +53,15 @@ meRoutes.patch('/me', async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   const input = await body(c, z.object({ displayName: z.string().trim().min(2).max(60).optional(), avatarUrl: avatarUrl.nullable().optional(), birthday: zDay.nullable().optional() }).strict());
+  // Kids: name changes go through moderation / parent approval (same rules as PATCH /me/profile).
+  if (user.role === 'child' && input.displayName !== undefined) {
+    const name = input.displayName;
+    delete input.displayName;
+    if (name !== user.displayName) {
+      if (name.length > NAME_MAX_KID) throw badRequest(`El nombre puede tener hasta ${NAME_MAX_KID} letras`);
+      await applyProfilePatch(db, user, { displayName: name });
+    }
+  }
   const [updated] = await db
     .update(users)
     .set({ ...input, updatedAt: new Date() })

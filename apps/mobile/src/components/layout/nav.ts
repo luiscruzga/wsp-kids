@@ -11,6 +11,7 @@ import {
   ScrollText,
   ShieldAlert,
   ShieldBan,
+  Shirt,
   UserRound,
   Users,
   UsersRound,
@@ -38,6 +39,7 @@ export function navFor(role: Role | undefined): NavItem[] {
       { href: '/app/friends', label: 'Amigos', icon: UsersRound, primary: true },
       { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
       { href: '/app/time', label: 'Mi tiempo', icon: Hourglass },
+      { href: '/app/avatar', label: 'Mi avatar', icon: Shirt, match: /^\/app\/avatar/ },
       { href: '/app/profile', label: 'Yo', icon: UserRound, primary: true },
     ];
   if (role === 'admin')

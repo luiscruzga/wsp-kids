@@ -16,6 +16,24 @@ import type { AppEnv } from '../types.js';
 const MAX_BYTES = 4 * 1024 * 1024;
 
 type MediaMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+type AudioMime = 'audio/mp4' | 'audio/3gpp' | 'audio/webm' | 'audio/ogg' | 'audio/wav' | 'audio/mpeg' | 'audio/aac';
+const AUDIO_MIMES = ['audio/mp4', 'audio/3gpp', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/mpeg', 'audio/aac'] as const;
+/** Sticker images (512×512 PNG/WebP) and sticker sound clips (≤ 5 s) are small. */
+const STICKER_MAX_BYTES = 1024 * 1024;
+const AUDIO_MAX_BYTES = 600 * 1024;
+export const AUDIO_MAX_MS = 5500;
+
+export function sniffAudio(buf: Buffer): AudioMime | null {
+  if (buf.length < 12) return null;
+  if (buf.toString('ascii', 4, 8) === 'ftyp') return buf.toString('ascii', 8, 11) === '3gp' ? 'audio/3gpp' : 'audio/mp4';
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'audio/webm';
+  if (buf.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+  if (buf.toString('ascii', 0, 3) === 'ID3') return 'audio/mpeg';
+  if (buf[0] === 0xff && (buf[1]! & 0xf6) === 0xf0) return 'audio/aac';
+  if (buf[0] === 0xff && (buf[1]! & 0xe0) === 0xe0) return 'audio/mpeg';
+  return null;
+}
 
 function sniffMime(buf: Buffer): MediaMime | null {
   if (buf.length > 5 && buf.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
@@ -35,14 +53,17 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
     c,
     z.object({
       dataBase64: z.string().min(16).max(Math.ceil((MAX_BYTES * 4) / 3) + 64),
-      mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+      mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', ...AUDIO_MIMES]),
       width: z.number().int().min(1).max(10000).optional(),
       height: z.number().int().min(1).max(10000).optional(),
       roomId: z.string().uuid().optional(),
       avatar: z.boolean().optional(),
       /** 'study': school material for AI study packs (parents only; images or PDF). */
-      purpose: z.enum(['chat', 'avatar', 'study']).optional(),
-    }),
+      /** 'sticker': custom sticker image (PNG/WebP ≤ 1 MB) · 'audio': sticker sound (≤ 600 KB, ≤ 5,5 s). */
+      purpose: z.enum(['chat', 'avatar', 'study', 'sticker', 'audio']).optional(),
+      /** required for purpose 'audio' */
+      durationMs: z.number().int().min(100).max(AUDIO_MAX_MS).optional(),
+    }).strict(),
   );
   const purpose = input.purpose ?? (input.avatar ? 'avatar' : 'chat');
   if (input.avatar && purpose !== 'avatar') throw badRequest('Usa avatar o purpose, no ambos');
@@ -54,11 +75,33 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
     const s = await getSettings(db, user.id);
     if (!s.canImages) throw disabled('Tus papás desactivaron el envío de imágenes');
   }
+  if ((purpose === 'sticker' || purpose === 'audio') && input.roomId) throw badRequest('Los stickers no van ligados a una sala');
+  if (user.role === 'child' && purpose === 'sticker') {
+    const s = await getSettings(db, user.id);
+    if (!s.canImages) throw disabled('Tus papás desactivaron las imágenes, así que no puedes crear stickers');
+  }
+  if (user.role === 'child' && purpose === 'audio') {
+    const s = await getSettings(db, user.id);
+    if (!s.canVoice) throw disabled('Tus papás desactivaron los audios');
+  }
   if (input.roomId && !(await isMember(db, input.roomId, user.id))) throw notFound('Sala');
+  if (purpose === 'audio') {
+    if (!input.durationMs) throw badRequest('Falta la duración del audio');
+    const buf = Buffer.from(input.dataBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+    if (!buf.length || buf.length > AUDIO_MAX_BYTES) throw badRequest('El sonido es muy largo (máximo 5 segundos)');
+    const mime = sniffAudio(buf);
+    if (!mime) throw badRequest('Formato de audio no soportado');
+    const id = newId();
+    await storeMedia(db, user, { id, kind: 'audio', mime, buf, durationMs: input.durationMs });
+    return c.json({ id, url: signedMediaUrl(c.get('origin'), id) }, 201);
+  }
   const raw = input.dataBase64.replace(/^data:[^;]+;base64,/, '');
   const buf = Buffer.from(raw, 'base64');
   if (!buf.length || buf.length > MAX_BYTES) throw badRequest('La imagen debe pesar menos de 4 MB');
   const mime = sniffMime(buf);
+  if (purpose === 'sticker' && (buf.length > STICKER_MAX_BYTES || (mime !== 'image/png' && mime !== 'image/webp'))) {
+    throw badRequest('El sticker debe ser PNG o WebP de menos de 1 MB');
+  }
   if (!mime || (mime === 'application/pdf' && purpose !== 'study')) {
     throw badRequest(purpose === 'study' ? 'Formato no soportado (usa JPG, PNG, WebP o PDF)' : 'Formato de imagen no soportado (usa JPG, PNG o WebP)');
   }
@@ -73,7 +116,7 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
 async function storeMedia(
   db: DB,
   user: UserRow,
-  m: { id: string; kind: 'chat' | 'avatar' | 'study'; mime: string; buf: Buffer; width?: number; height?: number; roomId?: string },
+  m: { id: string; kind: 'chat' | 'avatar' | 'study' | 'sticker' | 'audio'; mime: string; buf: Buffer; width?: number; height?: number; roomId?: string; durationMs?: number },
 ) {
   let storage: 'db' | 'blob' = 'db';
   let blobPath: string | null = null;
@@ -98,6 +141,7 @@ async function storeMedia(
       data: storage === 'db' ? m.buf : null,
       width: m.width ?? null,
       height: m.height ?? null,
+      durationMs: m.durationMs ?? null,
     })
     .returning();
   return row!;

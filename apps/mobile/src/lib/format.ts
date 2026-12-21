@@ -103,3 +103,17 @@ export function initials(name: string | null | undefined): string {
 
 export const WEEKDAYS_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 export const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+/** "hace un momento", "hace 5 min", "hace 2 h", "ayer a las 14:05", "el 03-11-2026" (presence / last seen). */
+export function formatRelativePast(value: string | Date | null | undefined, now = Date.now()): string {
+  const d = toDate(value);
+  if (!d) return '';
+  const mins = Math.floor((now - d.getTime()) / 60_000);
+  if (mins < 1) return 'hace un momento';
+  if (mins < 60) return `hace ${mins} min`;
+  const today = new Date(now);
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  if (d.getTime() >= startOfToday) return `hace ${Math.floor(mins / 60)} h`;
+  if (d.getTime() >= startOfToday - 86_400_000) return `ayer a las ${formatTime(d)}`;
+  return `el ${formatDate(d)}`;
+}

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
 import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
 import { gamesMap, usersMap } from './access.js';
+import { loadPolls } from './chat-extras.js';
 import { toCall, toMessage, toUser } from './serialize.js';
 
 export const CALL_MAX_AGE_MS = 4 * 3600_000;
@@ -77,15 +78,31 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
 export async function listMessages(
   db: DB,
   roomId: string,
-  opts: { after?: string; before?: string; limit: number; origin: string; canSeeOriginal?: (m: MessageRow) => boolean },
+  opts: {
+    after?: string;
+    before?: string;
+    limit: number;
+    origin: string;
+    canSeeOriginal?: (m: MessageRow) => boolean;
+    // ── chat extras ──
+    /** Kid views: hides messages deleted "solo para mí" and fills myVotes. */
+    viewerId?: string;
+    /** Parent/admin views keep deleted content and edit history. */
+    parentView?: boolean;
+    /** Also return `changes`: already-loaded messages edited/deleted/voted since this ISO time. */
+    changedSince?: string;
+  },
 ) {
+  const serverTime = new Date().toISOString();
+  const notHidden = opts.viewerId && !opts.parentView ? sql`not (${messages.hiddenFor} @> ${JSON.stringify([opts.viewerId])}::jsonb)` : undefined;
   let rows: MessageRow[];
+  let nextCursor: string | null = null;
   if (opts.after) {
     const after = new Date(opts.after);
     rows = await db
       .select()
       .from(messages)
-      .where(and(eq(messages.roomId, roomId), gt(messages.createdAt, after)))
+      .where(and(eq(messages.roomId, roomId), gt(messages.createdAt, after), notHidden))
       .orderBy(asc(messages.createdAt))
       .limit(opts.limit);
   } else {
@@ -94,22 +111,36 @@ export async function listMessages(
     rows = await db
       .select()
       .from(messages)
-      .where(and(eq(messages.roomId, roomId), before ? lt(messages.createdAt, before) : undefined))
+      .where(and(eq(messages.roomId, roomId), before ? lt(messages.createdAt, before) : undefined, notHidden))
       .orderBy(desc(messages.createdAt))
       .limit(opts.limit + 1);
     const hasMore = rows.length > opts.limit;
     rows = rows.slice(0, opts.limit).reverse();
-    const umap = await usersMap(db, rows.map((m) => m.senderId ?? ''));
-    const gmap = await gamesMap(db, rows.map((m) => m.meta?.gameId ?? ''));
-    return {
-      items: rows.map((m) => toMessage(m, { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal })),
-      nextCursor: hasMore && rows[0] ? rows[0].createdAt.toISOString() : null,
-    };
+    nextCursor = hasMore && rows[0] ? rows[0].createdAt.toISOString() : null;
   }
-  const umap = await usersMap(db, rows.map((m) => m.senderId ?? ''));
-  const gmap = await gamesMap(db, rows.map((m) => m.meta?.gameId ?? ''));
+  const changed = opts.changedSince
+    ? await db
+        .select()
+        .from(messages)
+        .where(
+          and(
+            eq(messages.roomId, roomId),
+            gt(messages.updatedAt, new Date(opts.changedSince)),
+            opts.after ? sql`${messages.createdAt} <= ${new Date(opts.after)}` : undefined,
+          ),
+        )
+        .orderBy(asc(messages.updatedAt))
+        .limit(100)
+    : [];
+  const all = [...rows, ...changed];
+  const umap = await usersMap(db, all.map((m) => m.senderId ?? ''));
+  const gmap = await gamesMap(db, all.map((m) => m.meta?.gameId ?? ''));
+  const polls = await loadPolls(db, all, umap);
+  const ctx = { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal, viewerId: opts.viewerId, parentView: opts.parentView, polls };
   return {
-    items: rows.map((m) => toMessage(m, { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal })),
-    nextCursor: null,
+    items: rows.map((m) => toMessage(m, ctx)),
+    nextCursor,
+    ...(opts.changedSince ? { changes: changed.map((m) => toMessage(m, ctx)) } : {}),
+    serverTime,
   };
 }

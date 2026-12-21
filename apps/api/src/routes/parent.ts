@@ -187,6 +187,9 @@ parentRoutes.put('/children/:id/settings', async (c) => {
         maskBadWords: z.boolean(),
         monthlyBudgetClp: z.number().int().min(0).max(10_000_000),
         blockedGameIds: z.array(zId).max(500),
+        canChangeName: z.boolean(),
+        shareActivity: z.boolean(),
+        canBuzz: z.boolean(),
       })
       .partial()
       .strict(),
@@ -269,10 +272,11 @@ parentRoutes.get('/rooms/:roomId/messages', async (c) => {
       after: z.iso.datetime({ offset: true }).optional(),
       before: z.iso.datetime({ offset: true }).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(40),
+      changedSince: z.iso.datetime({ offset: true }).optional(),
     }),
   );
   if (!q.after) await audit(db, user.id, 'parent.room.view', { type: 'room', id: room.id }, undefined, c.get('ip'));
-  return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin'), canSeeOriginal: await originalVisibility(db, user) }));
+  return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin'), canSeeOriginal: await originalVisibility(db, user), parentView: true }));
 });
 
 const NOTICE_PRESETS: Record<string, string> = {
@@ -441,7 +445,7 @@ parentRoutes.get('/messages', async (c) => {
   await audit(db, user.id, 'parent.messages.list', { type: 'child', id: q.childId ?? 'all' }, { page: q.page }, c.get('ip'));
   return c.json(
     paged(
-      rows.map((r) => ({ ...toMessage(r.m, { origin: c.get('origin'), users: umap, games: gmap, canSeeOriginal: canSee }), roomName: r.roomName })),
+      rows.map((r) => ({ ...toMessage(r.m, { origin: c.get('origin'), users: umap, games: gmap, canSeeOriginal: canSee, parentView: true }), roomName: r.roomName })),
       Number(total),
       q.page,
       q.pageSize,

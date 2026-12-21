@@ -15,9 +15,14 @@ export interface CallState {
   error: string | null;
 }
 
-/** Screen sharing needs getDisplayMedia (desktop browsers). On Android it also needs a MediaProjection foreground service we don't ship yet. */
+/**
+ * Web: getDisplayMedia (desktop browsers). Android: MediaProjection through LiveKit's foreground service
+ * (app.json: enableScreenShareService + FOREGROUND_SERVICE_MEDIA_PROJECTION); Android shows its own consent dialog.
+ * iOS would need a Broadcast Extension, not shipped.
+ */
 export const SCREEN_SHARE_SUPPORTED =
-  Platform.OS === 'web' && typeof navigator !== 'undefined' && !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function';
+  Platform.OS === 'android' ||
+  (Platform.OS === 'web' && typeof navigator !== 'undefined' && !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
 
 export type ScreenShareResult = 'started' | 'stopped' | 'cancelled' | 'unsupported' | 'error';
 
@@ -132,7 +137,9 @@ export function useLiveKitCall(opts: { url?: string; token?: string; video: bool
     } catch (e) {
       refresh();
       const name = (e as { name?: string })?.name;
-      if (name === 'NotAllowedError' || name === 'AbortError') return 'cancelled';
+      const msg = String((e as { message?: string })?.message ?? '').toLowerCase();
+      // Android throws a generic Error when the kid dismisses the system "start recording" dialog
+      if (name === 'NotAllowedError' || name === 'AbortError' || /denied|cancel|permission/.test(msg)) return 'cancelled';
       if (name === 'NotSupportedError' || name === 'TypeError') return 'unsupported';
       return 'error';
     }

@@ -1,4 +1,4 @@
-import type { AlertRow, CallRow, ChildSettingsRow, GameRow, MessageRow, UserRow } from '../db/schema.js';
+import type { AlertRow, CallRow, ChildSettingsRow, GameRow, MessageRow, PollRow, PollVoteRow, UserRow } from '../db/schema.js';
 import { hmac } from '../lib/crypto.js';
 import type { ExternalGame, GameSource, Platform } from './game-sources.js';
 
@@ -18,7 +18,17 @@ export function toUser(u: UserRow, withEmail = false) {
     status: u.status,
     createdAt: u.createdAt.toISOString(),
     lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
+    statusMessage: toStatusMessage(u),
+    bio: u.bio ?? null,
+    ...(withEmail ? { showActivity: u.showActivity } : {}),
   };
+}
+
+/** Profile status ("🎮 Jugando"); null when empty or expired. */
+export function toStatusMessage(u: Pick<UserRow, 'statusEmoji' | 'statusText' | 'statusExpiresAt'>, now = Date.now()) {
+  if (!u.statusEmoji && !u.statusText) return null;
+  if (u.statusExpiresAt && u.statusExpiresAt.getTime() <= now) return null;
+  return { emoji: u.statusEmoji ?? '', text: u.statusText ?? '', expiresAt: u.statusExpiresAt ? u.statusExpiresAt.toISOString() : null };
 }
 
 export function toSettings(s: ChildSettingsRow) {
@@ -37,6 +47,9 @@ export function toSettings(s: ChildSettingsRow) {
     maskBadWords: s.maskBadWords,
     monthlyBudgetClp: s.monthlyBudgetClp,
     blockedGameIds: s.blockedGameIds ?? [],
+    canChangeName: s.canChangeName,
+    shareActivity: s.shareActivity,
+    canBuzz: s.canBuzz,
   };
 }
 
@@ -128,7 +141,16 @@ export interface MessageCtx {
   games: Map<string, GameRow>;
   /** include bodyOriginal (only parents of sender / admin) */
   canSeeOriginal?: (m: MessageRow) => boolean;
+  // ── chat extras ──
+  /** Who is looking (myVotes, hidden "solo para mí"). */
+  viewerId?: string;
+  /** Parent/admin incognito view: keeps deleted content and edit history. */
+  parentView?: boolean;
+  /** Poll data for `poll` messages (see services/chat-extras.ts loadPolls). Voters must be in `users`. */
+  polls?: Map<string, PollInfo>;
 }
+
+export type PollInfo = { poll: PollRow; votes: PollVoteRow[] };
 
 export function toMessage(m: MessageRow, ctx: MessageCtx) {
   const sender = m.senderId ? ctx.users.get(m.senderId) : undefined;
@@ -147,10 +169,24 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
       if (g) outMeta.game = toGame(g);
     }
     if (meta.sticker) outMeta.sticker = meta.sticker;
+    if (meta.stickerId) outMeta.stickerId = meta.stickerId;
+    if (meta.stickerPackId) outMeta.stickerPackId = meta.stickerPackId;
+    if (meta.audioMediaId) {
+      outMeta.audioMediaId = meta.audioMediaId;
+      outMeta.audioUrl = signedMediaUrl(ctx.origin, meta.audioMediaId);
+    }
+    if (meta.audioDurationMs) outMeta.audioDurationMs = meta.audioDurationMs;
+    if (meta.soundId) outMeta.soundId = meta.soundId;
+    if (meta.voiceEffect) outMeta.voiceEffect = meta.voiceEffect;
     if (meta.noticePreset) outMeta.noticePreset = meta.noticePreset;
     if (meta.callKind) outMeta.callKind = meta.callKind;
     if (meta.callId) outMeta.callId = meta.callId;
     if (meta.clientId) outMeta.clientId = meta.clientId;
+    if (meta.skinId) {
+      outMeta.skinId = meta.skinId;
+      outMeta.skinName = meta.skinName ?? '';
+      if (meta.skinMediaId) outMeta.skinTextureUrl = avatarMediaUrl(ctx.origin, meta.skinMediaId);
+    }
   }
   const out: Record<string, unknown> = {
     id: m.id,
@@ -164,7 +200,73 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
     createdAt: m.createdAt.toISOString(),
   };
   if (m.bodyOriginal && ctx.canSeeOriginal?.(m)) out.bodyOriginal = m.bodyOriginal;
+  applyChatExtras(out, m, ctx);
   return out;
+}
+
+// ───────────── chat extras: edit / delete / polls ─────────────
+
+/** Adds editedAt, poll results, deletion and (parent views only) the edit history. */
+function applyChatExtras(out: Record<string, unknown>, m: MessageRow, ctx: MessageCtx) {
+  if (m.editedAt) out.editedAt = m.editedAt.toISOString();
+  if (m.kind === 'poll') {
+    const p = ctx.polls?.get(m.id);
+    if (p) out.meta = { ...((out.meta as Record<string, unknown> | null) ?? {}), poll: toPoll(p, ctx) };
+  }
+  if (ctx.parentView) {
+    if (m.edits?.length) {
+      const seeOriginal = Boolean(ctx.canSeeOriginal?.(m));
+      out.edits = m.edits.map((e) => ({ body: e.body, at: e.at, flagged: e.flagged, ...(seeOriginal && e.bodyOriginal ? { bodyOriginal: e.bodyOriginal } : {}) }));
+    }
+    if (m.deletedAt) out.deletedAt = m.deletedAt.toISOString(); // content stays visible for parents
+  } else if (m.deletedAt) {
+    // kids: the bubble becomes "🚫 Mensaje eliminado"
+    const clientId = m.meta?.clientId;
+    out.deletedAt = m.deletedAt.toISOString();
+    out.body = '';
+    out.meta = clientId ? { clientId } : null;
+    out.flagged = false;
+    out.flagCategories = [];
+    delete out.editedAt;
+    delete out.bodyOriginal;
+  }
+  if (ctx.viewerId && m.hiddenFor?.includes(ctx.viewerId)) out.hidden = true;
+}
+
+export function pollClosed(p: Pick<PollRow, 'closedAt' | 'closesAt'>, now = Date.now()) {
+  return Boolean(p.closedAt) || (p.closesAt ? p.closesAt.getTime() <= now : false);
+}
+
+function toPoll({ poll, votes }: PollInfo, ctx: MessageCtx) {
+  const closed = pollClosed(poll);
+  const showVoters = ctx.parentView || !poll.anonymous;
+  return {
+    question: poll.question,
+    multiple: poll.multiple,
+    anonymous: poll.anonymous,
+    closesAt: poll.closesAt ? poll.closesAt.toISOString() : null,
+    closed,
+    closedAt: poll.closedAt ? poll.closedAt.toISOString() : closed && poll.closesAt ? poll.closesAt.toISOString() : null,
+    creatorId: poll.creatorId,
+    totalVoters: new Set(votes.map((v) => v.userId)).size,
+    myVotes: ctx.viewerId ? votes.filter((v) => v.userId === ctx.viewerId).map((v) => v.optionId) : [],
+    options: poll.options.map((o) => {
+      const vs = votes.filter((v) => v.optionId === o.id);
+      return {
+        id: o.id,
+        text: o.text,
+        votes: vs.length,
+        ...(showVoters
+          ? {
+              voters: vs
+                .map((v) => ctx.users.get(v.userId))
+                .filter((u): u is UserRow => Boolean(u))
+                .map((u) => toUser(u)),
+            }
+          : {}),
+      };
+    }),
+  };
 }
 
 export function toCall(call: CallRow, startedBy: UserRow | undefined, participantCount: number) {

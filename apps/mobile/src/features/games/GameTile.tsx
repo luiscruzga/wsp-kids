@@ -6,6 +6,8 @@ import { Linking, Pressable, View } from 'react-native';
 import { colorFor, Text } from '@/components/ui';
 import type { GameResult } from '@/lib/api-types';
 import { formatNumber } from '@/lib/format';
+import { reportExternalGame } from '@/features/presence/activity';
+import { useMe } from '@/hooks/queries';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { PLATFORM_LABEL, SOURCE_META } from './api';
@@ -26,6 +28,12 @@ export function GameTile({ game, width = 220, onPress, action, rank }: { game: G
   const { theme } = useTheme();
   const c = theme.colors;
   const rating = game.contentRating ?? (game.minAge ? `${game.minAge}+` : null);
+  const isKid = useMe().data?.role === 'child';
+  const play = () => {
+    // "Jugando Roblox: Adopt Me!" for friends (up to 2 h or until the kid comes back). Store links are not "playing".
+    if (isKid && game.source !== 'steam' && game.source !== 'appstore') reportExternalGame(game.platform === 'roblox' || game.platform === 'minecraft' ? PLATFORM_LABEL[game.platform] : null, game.name);
+    void Linking.openURL(game.url!);
+  };
   return (
     <Pressable
       onPress={onPress}
@@ -95,7 +103,7 @@ export function GameTile({ game, width = 220, onPress, action, rank }: { game: G
         {action ??
           (game.url ? (
             <Pressable
-              onPress={() => Linking.openURL(game.url!)}
+              onPress={play}
               accessibilityRole="link"
               accessibilityLabel={`Jugar ${game.name}`}
               style={({ pressed }) => ({ flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', height: 36, borderRadius: radius.sm, backgroundColor: palette.ink, transform: [{ scale: pressed ? 0.96 : 1 }] })}

@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'already_pending'
   | 'ai_unavailable'
   | 'friend_no_pack'
+  | 'slow_down'
   | 'internal';
 
 export class ApiError extends Error {

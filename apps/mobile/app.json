@@ -31,10 +31,15 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.VIBRATE"
       ],
-      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION", "android.permission.SYSTEM_ALERT_WINDOW"]
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "output": "single",
@@ -57,7 +62,10 @@
           "backgroundColor": "#FFF7EC",
           "image": "./assets/brand/splash-icon.png",
           "imageWidth": 180,
-          "dark": { "backgroundColor": "#17142A", "image": "./assets/brand/splash-icon.png" }
+          "dark": {
+            "backgroundColor": "#17142A",
+            "image": "./assets/brand/splash-icon.png"
+          }
         }
       ],
       [
@@ -86,10 +94,20 @@
       [
         "expo-build-properties",
         {
-          "android": { "minSdkVersion": 26, "usesCleartextTraffic": true }
+          "android": {
+            "minSdkVersion": 26,
+            "usesCleartextTraffic": true
+          }
         }
       ],
-      "@livekit/react-native-expo-plugin",
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "enableScreenShareService": true
+          }
+        }
+      ],
       [
         "@config-plugins/react-native-webrtc",
         {
@@ -100,11 +118,23 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": ["image/*"],
-          "androidMainActivityAttributes": { "android:launchMode": "singleTask" }
+          "androidIntentFilters": [
+            "image/*"
+          ],
+          "androidMainActivityAttributes": {
+            "android:launchMode": "singleTask"
+          }
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Pandi usa el micrófono para grabar el sonido de tus stickers.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

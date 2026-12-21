@@ -1,14 +1,19 @@
 import { Image } from 'expo-image';
-import { Flag, Gamepad2, Megaphone, Phone, Play, Video } from 'lucide-react-native';
-import { memo } from 'react';
-import { Linking, Pressable, View } from 'react-native';
+import { Flag, Gamepad2, Megaphone, MoreHorizontal, Phone, Play, Video } from 'lucide-react-native';
+import { memo, useState } from 'react';
+import { Linking, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 
 import { Avatar, colorFor, Text } from '@/components/ui';
 import { SourceBadge } from '@/features/games/GameTile';
+import { StickerMessage } from '@/features/stickers/StickerMessage';
 import { CATEGORY_LABEL, type Game, type Message } from '@/lib/api-types';
 import { formatTime } from '@/lib/format';
 import { useWallpaperTone } from './wallpaperTone';
+import { animatedEmojiUrl, bigEmojiCount } from '@/features/emoji/big-emoji';
+import { hasActions } from '@/features/chat-extras/MessageActions';
+import { PollCard } from '@/features/chat-extras/PollCard';
+import { SkinCard } from '@/features/skins/SkinCard';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -82,11 +87,16 @@ interface Props {
   showSender: boolean;
   onImagePress?: (url: string) => void;
   parentView?: boolean;
+  // chat extras
+  meId?: string;
+  /** long-press (native) / right-click or "⋯" (web) → action sheet */
+  onActions?: (m: Message) => void;
 }
 
-export const MessageBubble = memo(function MessageBubble({ message: m, mine, showSender, onImagePress, parentView }: Props) {
+export const MessageBubble = memo(function MessageBubble({ message: m, mine, showSender, onImagePress, parentView, meId, onActions }: Props) {
   const { theme } = useTheme();
   const c = theme.colors;
+  const [hover, setHover] = useState(false);
   const onDark = useWallpaperTone() === 'dark';
   const looseText = onDark ? { backgroundColor: 'rgba(20,16,40,0.55)', paddingHorizontal: 6, borderRadius: 6, overflow: 'hidden' as const } : null;
 
@@ -99,6 +109,24 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             <Text variant="tiny">AVISO DE UN ADULTO</Text>
             <Text variant="bodyBold">{m.meta?.noticePreset && m.meta.noticePreset !== 'custom' ? NOTICE_TEXT[m.meta.noticePreset] ?? m.body : m.body}</Text>
           </View>
+        </View>
+      </Animated.View>
+    );
+  }
+
+  // ── chat extras: buzz pill ──
+  if (m.kind === 'buzz' && (!m.deletedAt || parentView)) {
+    const who = m.sender?.displayName ?? 'Alguien';
+    return (
+      <Animated.View entering={FadeInUp.springify().damping(12)} style={{ alignSelf: 'center', marginVertical: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink, boxShadow: `2px 2px 0px ${palette.ink}`, transform: [{ rotate: '-1.5deg' }] }}>
+          <Text variant="bodyBold" color={palette.ink}>
+            📳 {mine ? '¡Mandaste un zumbido!' : `¡${who} ${parentView ? 'mandó' : 'te mandó'} un zumbido!`}
+          </Text>
+          <Text variant="tiny" color={palette.ink}>
+            {formatTime(m.createdAt)}
+            {parentView && m.deletedAt ? ' · eliminado' : ''}
+          </Text>
         </View>
       </Animated.View>
     );
@@ -117,8 +145,14 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   }
 
   const isSticker = m.kind === 'sticker';
-  const bubbleBg = isSticker ? 'transparent' : mine ? c.bubbleMine : m.kind === 'game' ? 'transparent' : c.bubbleOther;
+  // ── chat extras: deleted / big emoji / poll ──
+  const deletedForKid = !!m.deletedAt && !parentView;
+  const bigEmoji = m.kind === 'text' && !deletedForKid ? bigEmojiCount(m.body) : 0;
+  const animatedUrl = bigEmoji === 1 ? animatedEmojiUrl(m.body.trim()) : null;
+  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || bigEmoji > 0) && !deletedForKid;
+  const bubbleBg = bare ? 'transparent' : m.kind === 'poll' && !deletedForKid ? c.surface : mine ? c.bubbleMine : m.kind === 'game' ? 'transparent' : c.bubbleOther;
   const fg = mine ? c.onPrimary : c.text;
+  const actions = !parentView && onActions && hasActions(m) ? () => onActions(m) : undefined;
 
   return (
     <Animated.View entering={m.pending ? FadeInUp.duration(160) : undefined} style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', gap: 8, marginTop: showSender ? 10 : 3 }}>
@@ -131,10 +165,25 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             {m.sender?.displayName}
           </Text>
         )}
-        <View
+        <View style={{ flexDirection: mine ? 'row-reverse' : 'row', alignItems: 'center', gap: 4 }}>
+        <Pressable
+          onLongPress={actions}
+          // web only (react-native-web forwards it): right-click opens the menu
+          {...({
+            onContextMenu: actions
+              ? (e: { preventDefault?: () => void }) => {
+                  e.preventDefault?.();
+                  actions();
+                }
+              : undefined,
+          } as object)}
+          onHoverIn={actions ? () => setHover(true) : undefined}
+          onHoverOut={actions ? () => setHover(false) : undefined}
+          delayLongPress={350}
+          accessibilityHint={actions ? 'Mantén presionado para ver opciones' : undefined}
           style={{
             backgroundColor: bubbleBg,
-            borderWidth: isSticker || m.kind === 'game' ? 0 : 2,
+            borderWidth: bare ? 0 : 2,
             borderColor: m.flagged && parentView ? c.danger : c.border,
             borderRadius: radius.lg,
             borderBottomRightRadius: mine ? 6 : radius.lg,
@@ -143,10 +192,27 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             paddingHorizontal: m.kind === 'text' ? 14 : 4,
             paddingVertical: m.kind === 'text' ? 9 : 4,
             opacity: m.pending ? 0.65 : 1,
-            boxShadow: isSticker || m.kind === 'game' ? undefined : `2px 2px 0px ${c.shadow}`,
+            boxShadow: bare ? undefined : `2px 2px 0px ${c.shadow}`,
           }}
         >
-          {m.kind === 'text' && (
+          {deletedForKid ? (
+            <Text color={fg} style={{ fontStyle: 'italic', opacity: 0.85, paddingHorizontal: m.kind === 'text' ? 0 : 10, paddingVertical: m.kind === 'text' ? 0 : 5 }}>
+              🚫 {mine ? 'Eliminaste este mensaje' : 'Mensaje eliminado'}
+            </Text>
+          ) : (
+            <>
+          {parentView && !!m.deletedAt && (
+            <Text variant="tiny" color={c.danger} style={{ paddingHorizontal: m.kind === 'text' ? 0 : 8 }}>
+              🗑️ ELIMINADO PARA TODOS
+            </Text>
+          )}
+          {m.kind === 'text' && bigEmoji > 0 ? (
+            animatedUrl ? (
+              <Image source={{ uri: animatedUrl }} style={{ width: 96, height: 96 }} contentFit="contain" accessibilityLabel={m.body} />
+            ) : (
+              <Text style={{ fontSize: bigEmoji === 1 ? 56 : 42, lineHeight: bigEmoji === 1 ? 68 : 52 }}>{m.body.trim()}</Text>
+            )
+          ) : m.kind === 'text' && (
             <Text color={fg} selectable>
               {parentView && m.bodyOriginal ? m.bodyOriginal : m.body}
             </Text>
@@ -156,7 +222,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
               Los demás vieron: {m.body}
             </Text>
           )}
-          {m.kind === 'sticker' && <Text style={{ fontSize: 64, lineHeight: 76 }}>{STICKER_EMOJI[m.meta?.sticker ?? m.body ?? ''] ?? m.meta?.sticker ?? m.body}</Text>}
+          {m.kind === 'sticker' && <StickerMessage message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'image' && m.meta?.mediaUrl && (
             <Pressable onPress={() => onImagePress?.(m.meta!.mediaUrl!)} accessibilityLabel="Ver imagen">
               <Image
@@ -173,6 +239,31 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             </Text>
           )}
           {m.kind === 'game' && m.meta?.game && <GameCard game={m.meta.game} />}
+          {m.kind === 'skin' && !deletedForKid && <SkinCard message={m} mine={mine} parentView={parentView} />}
+          {m.kind === 'poll' && <PollCard message={m} meId={meId} parentView={parentView} />}
+          {parentView && !!m.edits?.length && (
+            <View style={{ marginTop: 6, gap: 2, borderTopWidth: 1.5, borderTopColor: c.borderSoft, paddingTop: 4, paddingHorizontal: m.kind === 'text' ? 0 : 8 }}>
+              {m.edits.map((e, i) => (
+                <Text key={i} variant="tiny" color={mine ? c.onPrimary : c.textMuted}>
+                  ✏️ Antes ({formatTime(e.at)}): {e.bodyOriginal ?? e.body}
+                </Text>
+              ))}
+            </View>
+          )}
+            </>
+          )}
+        </Pressable>
+        {actions && Platform.OS === 'web' && (
+          <Pressable
+            onPress={actions}
+            onHoverIn={() => setHover(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Opciones del mensaje"
+            style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface, borderWidth: 1.5, borderColor: c.borderSoft, opacity: hover ? 1 : 0 }}
+          >
+            <MoreHorizontal size={16} color={c.text} />
+          </Pressable>
+        )}
         </View>
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 4 }}>
           {m.flagged && (mine || parentView) && (
@@ -185,6 +276,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
           )}
           <Text variant="tiny" muted={!onDark} color={onDark ? '#EDE9FF' : undefined} style={looseText}>
             {m.pending ? 'enviando…' : formatTime(m.createdAt)}
+            {m.editedAt && !deletedForKid ? ' · editado' : ''}
           </Text>
         </View>
       </View>

@@ -1,0 +1,54 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { body, param, query } from '../lib/http.js';
+import { rateLimit } from '../lib/rate-limit.js';
+import { closePoll, createPoll, deleteMessage, editMessage, POLL_LIMITS, sendBuzz, votePoll } from '../services/chat-extras.js';
+import type { AppEnv } from '../types.js';
+
+/** Chat extras: edit/delete messages, polls and buzz. Every route checks room membership (404 otherwise). */
+export const chatExtrasRoutes = new Hono<AppEnv>();
+
+chatExtrasRoutes.patch('/rooms/:id/messages/:messageId', rateLimit('msg-edit', 30, 60_000), async (c) => {
+  const input = await body(c, z.object({ body: z.string().max(2000) }).strict());
+  const res = await editMessage(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), input.body, { origin: c.get('origin') });
+  return c.json(res);
+});
+
+chatExtrasRoutes.delete('/rooms/:id/messages/:messageId', rateLimit('msg-delete', 60, 60_000), async (c) => {
+  const q = query(c, z.object({ scope: z.enum(['all', 'me']).default('me') }).strict());
+  const res = await deleteMessage(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), q.scope, { origin: c.get('origin') });
+  return c.json(res);
+});
+
+chatExtrasRoutes.post('/rooms/:id/polls', rateLimit('poll-create', 10, 60_000), async (c) => {
+  const input = await body(
+    c,
+    z
+      .object({
+        question: z.string().trim().min(1).max(POLL_LIMITS.questionMax),
+        options: z.array(z.string().trim().min(1).max(POLL_LIMITS.optionMax)).min(POLL_LIMITS.minOptions).max(POLL_LIMITS.maxOptions),
+        multiple: z.boolean().default(false),
+        anonymous: z.boolean().default(false),
+        closesAt: z.iso.datetime({ offset: true }).optional(),
+        clientId: z.string().max(64).optional(),
+      })
+      .strict(),
+  );
+  const res = await createPoll(c.get('db'), c.get('user'), param(c, 'id'), input, { origin: c.get('origin') });
+  return c.json(res, 201);
+});
+
+chatExtrasRoutes.post('/rooms/:id/polls/:messageId/vote', rateLimit('poll-vote', 60, 60_000), async (c) => {
+  const input = await body(c, z.object({ optionIds: z.array(z.string().max(8)).max(POLL_LIMITS.maxOptions) }).strict());
+  return c.json(await votePoll(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), input.optionIds, { origin: c.get('origin') }));
+});
+
+chatExtrasRoutes.post('/rooms/:id/polls/:messageId/close', async (c) => {
+  return c.json(await closePoll(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), { origin: c.get('origin') }));
+});
+
+chatExtrasRoutes.post('/rooms/:id/buzz', async (c) => {
+  const input = await body(c, z.object({ clientId: z.string().max(64).optional() }).strict());
+  const res = await sendBuzz(c.get('db'), c.get('user'), param(c, 'id'), input.clientId, { origin: c.get('origin') });
+  return c.json(res, 201);
+});

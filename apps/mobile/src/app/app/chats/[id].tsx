@@ -1,19 +1,26 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Palette, Phone, Video } from 'lucide-react-native';
+import { ArrowLeft, Palette, Phone, Vibrate, Video } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer } from '@/components/chat/Composer';
 import { MessageList } from '@/components/chat/MessageList';
 import { Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
 import { post, useMe, useMessages, useRoom, useSendMessage } from '@/hooks/queries';
+import { retryAfterOf, useCreatePoll, useSendBuzz, type PollDraft } from '@/hooks/queries';
+import { useBuzzShake } from '@/features/chat-extras/buzz';
+import { MessageActions } from '@/features/chat-extras/MessageActions';
+import { PollComposer } from '@/features/chat-extras/PollComposer';
 import { ApiError, errorMessage } from '@/lib/api';
-import type { Game } from '@/lib/api-types';
+import type { Game, Message } from '@/lib/api-types';
 import { pickImage, uploadImage } from '@/lib/media';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { RoomSettings } from '@/features/rooms/RoomSettings';
+import { isOnline, presenceLine, statusLine, usePresenceMap } from '@/features/presence/presence';
+import { FriendProfileSheet } from '@/features/profile/FriendProfileSheet';
 import { WallpaperToneContext } from '@/components/chat/wallpaperTone';
 import { ChatWallpaper, isDarkWallpaper } from '@/features/rooms/wallpapers';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -46,6 +53,16 @@ export default function ChatRoom() {
   const settings = me.data?.settings;
   const lastCount = useRef(0);
   const [custom, setCustom] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const presence = usePresenceMap();
+  // ── chat extras: actions menu, polls, buzz, antispam cooldown ──
+  const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const [restoreDraft, setRestoreDraft] = useState<{ text: string; key: number } | null>(null);
+  const createPoll = useCreatePoll(id);
+  const buzz = useSendBuzz(id);
+  const shake = useBuzzShake(msgs.messages, me.data?.id, msgs.isSuccess);
 
   useEffect(() => {
     if (msgs.messages.length !== lastCount.current) {
@@ -54,7 +71,14 @@ export default function ChatRoom() {
     }
   }, [id, msgs.messages.length]);
 
-  const handleError = async (e: unknown) => {
+  const handleError = async (e: unknown, failedText?: string) => {
+    const wait = retryAfterOf(e);
+    if (e instanceof ApiError && e.code === 'slow_down' && wait) {
+      setCooldownUntil(Date.now() + wait * 1000);
+      if (failedText) setRestoreDraft({ text: failedText, key: Date.now() });
+      if ((e.details as { muted?: boolean } | undefined)?.muted) toast.show({ title: 'Pausa antispam 🐢', message: e.message, tone: 'warning', duration: 6000 });
+      return;
+    }
     if (e instanceof ApiError && e.code === 'quiet_hours') {
       await dialog.alert({ title: 'Hora de descansar 🌙', message: e.message, tone: 'info' });
     } else toast.error('No se envió', errorMessage(e));
@@ -65,7 +89,28 @@ export default function ChatRoom() {
       onSuccess: (res) => {
         if (res.moderation.warning) toast.show({ title: 'Ups… 🙊', message: res.moderation.warning, tone: 'warning', duration: 5000 });
       },
-      onError: handleError,
+      onError: (e) => handleError(e, input.kind === 'text' ? input.body : undefined),
+    });
+
+  const onCreatePoll = async (p: PollDraft) => {
+    try {
+      const res = await createPoll.mutateAsync({ ...p, clientId: uid() });
+      if (res.moderation.warning) toast.show({ title: 'Ups… 🙊', message: res.moderation.warning, tone: 'warning', duration: 5000 });
+      return true;
+    } catch (e) {
+      handleError(e);
+      return false;
+    }
+  };
+
+  const onBuzz = () =>
+    buzz.mutate(uid(), {
+      onSuccess: () => shake.shake(),
+      onError: (e) => {
+        const wait = retryAfterOf(e);
+        if (wait) toast.show({ title: 'Espera un poquito 📳', message: errorMessage(e), tone: 'warning' });
+        else handleError(e);
+      },
     });
 
   const onPickImage = async (camera: boolean) => {
@@ -88,14 +133,17 @@ export default function ChatRoom() {
   const others = r.members.filter((m) => m.id !== me.data?.id);
   const title = r.kind === 'direct' ? (others[0]?.displayName ?? r.name) : r.name;
   const quiet = inQuietHours(settings);
+  const onlineCount = others.filter((m) => isOnline(m, presence.get(m.id))).length;
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, shake.style]}>
       <View style={{ paddingTop: insets.top, backgroundColor: c.surface, borderBottomWidth: 2, borderBottomColor: c.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }}>
           <IconButton icon={ArrowLeft} label="Volver" variant="ghost" onPress={() => (router.canGoBack() ? router.back() : router.replace('/app/chats'))} />
           {r.kind === 'direct' ? (
-            <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={42} />
+            <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel={`Ver perfil de ${title}`}>
+              <Avatar uri={others[0]?.avatarUrl} name={others[0]?.displayName} size={42} online={isOnline(others[0], presence.get(others[0]?.id))} />
+            </Pressable>
           ) : (
             <Pressable onPress={() => setCustom(true)} accessibilityRole="button" accessibilityLabel="Personalizar sala">
               <RoomIcon room={r} size={42} />
@@ -105,9 +153,25 @@ export default function ChatRoom() {
             <Text variant="h3" numberOfLines={1}>
               {title}
             </Text>
-            {r.kind === 'group' ? <AvatarStack users={others} size={18} max={6} /> : <Text variant="small" muted>Amigo aprobado ✓</Text>}
+            {r.kind === 'group' ? (
+              <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel="Ver integrantes" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <AvatarStack users={others} size={18} max={6} />
+                {onlineCount > 0 && (
+                  <Text variant="tiny" color={c.success}>
+                    {onlineCount} en línea
+                  </Text>
+                )}
+              </Pressable>
+            ) : (
+              <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel={`Ver perfil de ${title}`}>
+                <Text variant="small" muted numberOfLines={1}>
+                  {presenceLine(others[0], presence.get(others[0]?.id)) || statusLine(others[0]?.statusMessage) || 'Amigo aprobado ✓'}
+                </Text>
+              </Pressable>
+            )}
           </View>
           <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
+          {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={onBuzz} />}
           {settings?.canVoice !== false && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
           {settings?.canVideo !== false && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
         </View>
@@ -128,7 +192,7 @@ export default function ChatRoom() {
         <ChatWallpaper wallpaper={r.myWallpaper ?? r.wallpaper} />
         <View style={{ flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center' }}>
           <WallpaperToneContext.Provider value={(r.myWallpaper ?? r.wallpaper) ? (isDarkWallpaper(r.myWallpaper ?? r.wallpaper) ? 'dark' : 'light') : null}>
-            <MessageList messages={msgs.messages} meId={me.data?.id} loading={msgs.isLoading} onLoadOlder={msgs.loadOlder} />
+            <MessageList messages={msgs.messages} meId={me.data?.id} loading={msgs.isLoading} onLoadOlder={msgs.loadOlder} onActions={setActionMsg} />
           </WallpaperToneContext.Provider>
         </View>
         <View style={{ width: '100%', maxWidth: 900, alignSelf: 'center', borderRadius: radius.lg }}>
@@ -136,13 +200,26 @@ export default function ChatRoom() {
             canImages={settings?.canImages !== false}
             disabledReason={quiet ? `🌙 Chat en pausa hasta las ${settings?.quietEnd}. ¡A descansar!` : null}
             onSendText={(body) => sendWith({ kind: 'text', body, clientId: uid() })}
-            onSendSticker={(sticker) => sendWith({ kind: 'sticker', sticker, clientId: uid() })}
+            onSendSticker={({ preview, ...s }) =>
+              sendWith({
+                kind: 'sticker',
+                ...s,
+                clientId: uid(),
+                preview: { meta: { sticker: s.sticker, stickerId: s.stickerId, stickerPackId: s.stickerPackId, soundId: s.soundId, voiceEffect: s.voiceEffect, mediaUrl: preview?.imageUrl, audioUrl: preview?.audioUrl, audioDurationMs: preview?.durationMs } },
+              })
+            }
             onSendGame={(g: Game) => sendWith({ kind: 'game', gameId: g.id, clientId: uid(), preview: { meta: { game: g } } })}
             onPickImage={onPickImage}
+            onCreatePoll={() => setPollOpen(true)}
+            cooldownUntil={cooldownUntil}
+            restoreDraft={restoreDraft}
           />
         </View>
       </KeyboardAvoidingView>
       <RoomSettings room={r} visible={custom} onClose={() => setCustom(false)} />
-    </View>
+      <FriendProfileSheet visible={profileOpen} onClose={() => setProfileOpen(false)} user={r.kind === 'direct' ? others[0] : undefined} members={r.kind === 'group' ? r.members : undefined} />
+      <MessageActions message={actionMsg} meId={me.data?.id} onClose={() => setActionMsg(null)} />
+      <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
+    </Animated.View>
   );
 }

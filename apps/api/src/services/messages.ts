@@ -8,6 +8,8 @@ import { analyze, CATEGORY_LABELS, kidWarning, setExtraTerms, severityRank, shou
 import { getSettings, parentIdsOf, roomMemberIds, settingsMap, usersMap } from './access.js';
 import { notifyUsers, sendPush } from './push.js';
 import { assertTimeLeft } from './screen-time.js';
+import { assertNotSpamming } from './antispam.js';
+import { applyStickerToMessage } from './stickers.js';
 import { toMessage } from './serialize.js';
 
 let termsLoadedAt = 0;
@@ -30,6 +32,12 @@ export interface SendInput {
   mediaId?: string;
   gameId?: string;
   sticker?: string;
+  /** stickers: custom sticker, shared pack card, sound (see services/stickers.ts) */
+  stickerId?: string;
+  stickerPackId?: string;
+  audioMediaId?: string;
+  soundId?: string;
+  voiceEffect?: 'normal' | 'ardilla' | 'robot' | 'gigante';
   clientId?: string;
 }
 
@@ -51,6 +59,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   const memberIds = await roomMemberIds(db, roomId);
   if (!memberIds.includes(user.id)) throw notFound('Sala');
   const settings = await assertKidCanUse(db, user);
+  await assertNotSpamming(db, user, room, input.kind, (input.body ?? '').trim()); // chat extras: antispam (429 slow_down)
 
   const meta: MessageMeta = {};
   if (input.clientId) meta.clientId = input.clientId;
@@ -76,8 +85,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
     meta.gameId = g.id;
     await db.update(games).set({ recommendCount: sql`${games.recommendCount} + 1` }).where(eq(games.id, g.id));
   } else if (input.kind === 'sticker') {
-    if (!input.sticker || !(STICKERS as readonly string[]).includes(input.sticker)) throw badRequest('Sticker inválido');
-    meta.sticker = input.sticker;
+    await applyStickerToMessage(db, user, settings, input, meta);
   }
 
   await refreshTerms(db);

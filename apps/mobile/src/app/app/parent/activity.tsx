@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Avatar, Badge, DataTable, DateField, IconButton, Screen, Select, Switch, Text, TextField, type Column, type SortState } from '@/components/ui';
+import { ChildProfilePanel } from '@/features/profile/ChildProfilePanel';
 import { useChildren, useParentMessages } from '@/hooks/queries';
 import { CATEGORY_LABEL, type Message } from '@/lib/api-types';
 import { formatDateTime } from '@/lib/format';
 
-const KIND_LABEL: Record<string, string> = { text: 'Texto', image: 'Imagen', game: 'Juego', sticker: 'Sticker', system: 'Sistema', parent_notice: 'Aviso adulto', call: 'Llamada' };
+const KIND_LABEL: Record<string, string> = { text: 'Texto', image: 'Imagen', game: 'Juego', sticker: 'Sticker', system: 'Sistema', parent_notice: 'Aviso adulto', call: 'Llamada', skin: 'Skin' };
 
 export default function Activity() {
   const children = useChildren();
@@ -101,6 +102,11 @@ export default function Activity() {
           </>
         }
       />
+      {(children.data ?? [])
+        .filter((ch) => !f.childId || ch.id === f.childId)
+        .map((ch) => (
+          <ChildProfilePanel key={ch.id} child={ch} />
+        ))}
     </Screen>
   );
 }

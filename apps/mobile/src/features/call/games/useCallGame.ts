@@ -6,7 +6,10 @@
 import { RoomEvent, type RemoteParticipant, type Room } from 'livekit-client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { useActivity } from '@/features/presence/activity';
+
 import { GameNet, type GameTransport } from './net';
+import { GAMES } from './registry';
 import type { GameId, GameSession, GameWire } from './types';
 import { isObserverId, utf8Decode, utf8Encode } from './util';
 
@@ -80,6 +83,9 @@ export function useCallGame(room: Room | null, hidden: boolean): CallGameApi {
       setSession(null);
     };
   }, [room, net]);
+
+  // Friends see "📞 En videollamada · 🎮 <juego>" while a mini-game is running.
+  useActivity(session && !hidden ? { kind: 'playing', label: GAMES[session.game]?.title ?? null } : null);
 
   // Host loop: timers (CPU seats, reveals…) + heartbeat.
   const isHost = !!session && !!me && session.host === me;

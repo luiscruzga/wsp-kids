@@ -48,6 +48,13 @@ export const users = pgTable(
     createdAt: createdAt(),
     updatedAt: ts().notNull().defaultNow(),
     lastSeenAt: ts(),
+    /** Profile status ("🎮 Jugando"), visible to friends. Expires at statusExpiresAt (null = never). */
+    statusEmoji: text(),
+    statusText: text(),
+    statusExpiresAt: ts(),
+    bio: text(),
+    /** Kid's own privacy toggle "Mostrar lo que estoy haciendo" (parents can force it off in child_settings.shareActivity). */
+    showActivity: boolean().notNull().default(true),
   },
   (t) => [
     uniqueIndex('users_username_uq').on(sql`lower(${t.username})`),
@@ -84,6 +91,12 @@ export const childSettings = pgTable('child_settings', {
   maskBadWords: boolean().notNull().default(true),
   monthlyBudgetClp: integer().notNull().default(0),
   blockedGameIds: jsonb().$type<string[]>().notNull().default([]),
+  /** If false, a name change becomes a request the parent approves. */
+  canChangeName: boolean().notNull().default(true),
+  /** If false, friends never see what the kid is doing (calls/games/learning). */
+  shareActivity: boolean().notNull().default(true),
+  /** Chat extras: if false the kid can't send "zumbidos" (buzz). */
+  canBuzz: boolean().notNull().default(true),
   updatedAt: ts().notNull().defaultNow(),
 });
 
@@ -145,11 +158,27 @@ export type MessageMeta = {
   height?: number;
   gameId?: string;
   sticker?: string;
+  /** custom sticker (its image is `mediaId`) */
+  stickerId?: string;
+  /** shared sticker pack card */
+  stickerPackId?: string;
+  /** sticker with audio: recorded clip or built-in sound + playback effect */
+  audioMediaId?: string;
+  audioDurationMs?: number;
+  soundId?: string;
+  voiceEffect?: 'normal' | 'ardilla' | 'robot' | 'gigante';
   noticePreset?: string;
   callKind?: 'voice' | 'video';
   callId?: string;
   clientId?: string;
+  /** kind 'skin': shared skin card */
+  skinId?: string;
+  skinName?: string;
+  skinMediaId?: string;
 };
+
+/** Chat extras: a replaced version of an edited message. */
+export type MessageEdit = { body: string; bodyOriginal: string | null; flagged: boolean; at: string /* when it was replaced */ };
 
 export const messages = pgTable(
   'messages',
@@ -157,7 +186,7 @@ export const messages = pgTable(
     id: text().primaryKey(),
     roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
     senderId: text().references(() => users.id, { onDelete: 'set null' }),
-    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call'] }).notNull(),
+    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin'] }).notNull(),
     body: text().notNull().default(''),
     bodyOriginal: text(),
     meta: jsonb().$type<MessageMeta>(),
@@ -165,8 +194,19 @@ export const messages = pgTable(
     flagCategories: jsonb().$type<string[]>().notNull().default([]),
     severity: integer().notNull().default(0),
     createdAt: createdAt(),
+    // ── chat extras: edit / delete (history kept for parents) ──
+    /** Bumped on edit, delete or poll vote so clients pick up changes (`changedSince`). */
+    updatedAt: ts().notNull().defaultNow(),
+    editedAt: ts(),
+    deletedAt: ts(),
+    deletedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    /** Previous versions (oldest first). Only shown in parent/admin views. */
+    edits: jsonb().$type<MessageEdit[]>().notNull().default([]),
+    /** Users that deleted the message "solo para mí". */
+    hiddenFor: jsonb().$type<string[]>().notNull().default([]),
   },
   (t) => [
+    index('messages_room_updated_idx').on(t.roomId, t.updatedAt),
     index('messages_room_created_idx').on(t.roomId, t.createdAt),
     index('messages_sender_created_idx').on(t.senderId, t.createdAt),
     index('messages_flagged_idx').on(t.flagged, t.createdAt),
@@ -180,7 +220,8 @@ export const media = pgTable(
     ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
     roomId: text().references(() => rooms.id, { onDelete: 'cascade' }),
     /** chat: chat images · avatar: public avatars/icons · study: school material for AI study packs (parents only, never served to kids). */
-    kind: text({ enum: ['chat', 'avatar', 'study'] }).notNull().default('chat'),
+    /** sticker: custom sticker images (512×512) · audio: sound clips of stickers with audio (≤ 5 s). */
+    kind: text({ enum: ['chat', 'avatar', 'study', 'sticker', 'audio'] }).notNull().default('chat'),
     mime: text().notNull(),
     size: integer().notNull(),
     storage: text({ enum: ['db', 'blob'] }).notNull(),
@@ -188,6 +229,8 @@ export const media = pgTable(
     data: bytea(),
     width: integer(),
     height: integer(),
+    /** audio only (reported by the client, capped server-side). */
+    durationMs: integer(),
     createdAt: createdAt(),
   },
   (t) => [index('media_owner_idx').on(t.ownerId)],
@@ -523,7 +566,183 @@ export const studyChallenges = pgTable(
   (t) => [index('study_challenges_to_idx').on(t.toId, t.createdAt), index('study_challenges_from_idx').on(t.fromId, t.createdAt), index('study_challenges_pack_idx').on(t.packId)],
 );
 
+// ───────────────────────────── Profile & presence ─────────────────────────────
+
+/** Self-reported activity (games, learning). Calls are derived from call_participants. Expires at expiresAt. */
+export const userPresence = pgTable('user_presence', {
+  userId: text().primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  kind: text({ enum: ['playing', 'learning'] }).notNull(),
+  label: text(),
+  startedAt: ts().notNull().defaultNow(),
+  updatedAt: ts().notNull().defaultNow(),
+  expiresAt: ts().notNull(),
+});
+
+/** History of profile edits (name/status/bio) + name-change requests when the parent turned off canChangeName. */
+export const profileChanges = pgTable(
+  'profile_changes',
+  {
+    id: text().primaryKey(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    field: text({ enum: ['displayName', 'status', 'bio'] }).notNull(),
+    oldValue: text(),
+    newValue: text(),
+    status: text({ enum: ['applied', 'pending', 'approved', 'rejected', 'blocked'] }).notNull().default('applied'),
+    flagCategories: jsonb().$type<string[]>().notNull().default([]),
+    decidedBy: text().references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('profile_changes_user_idx').on(t.userId, t.createdAt), index('profile_changes_status_idx').on(t.userId, t.status)],
+);
+
+// ───────────────────────────── Chat extras (polls, antispam) ─────────────────────────────
+
+export type PollOption = { id: string; text: string };
+
+/** One row per `poll` message. Texts are stored masked (originals live in messages.bodyOriginal for parents). */
+export const polls = pgTable('polls', {
+  messageId: text().primaryKey().references(() => messages.id, { onDelete: 'cascade' }),
+  roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
+  creatorId: text().references(() => users.id, { onDelete: 'set null' }),
+  question: text().notNull(),
+  options: jsonb().$type<PollOption[]>().notNull(),
+  multiple: boolean().notNull().default(false),
+  anonymous: boolean().notNull().default(false),
+  closesAt: ts(),
+  closedAt: ts(),
+  createdAt: createdAt(),
+});
+
+export const pollVotes = pgTable(
+  'poll_votes',
+  {
+    messageId: text().notNull().references(() => polls.messageId, { onDelete: 'cascade' }),
+    optionId: text().notNull(),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.optionId, t.userId] }), index('poll_votes_user_idx').on(t.userId)],
+);
+
+/** Antispam offences per (user, room). A row with mutedUntil is a short mute; parents see it in their notifications. */
+export const spamEvents = pgTable(
+  'spam_events',
+  {
+    id: text().primaryKey(),
+    roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    rule: text({ enum: ['burst', 'repeat', 'media', 'muted'] }).notNull(),
+    mutedUntil: ts(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('spam_events_user_room_idx').on(t.userId, t.roomId, t.createdAt)],
+);
+
+// ───────────────────────────── Avatar 3D & skins ─────────────────────────────
+
+/** Avatar 3D config (validated by routes/avatar.ts). snapshotMediaId: 2D PNG used as users.avatarUrl. */
+export const avatarProfiles = pgTable('avatar_profiles', {
+  userId: text().primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  config: jsonb().$type<Record<string, unknown>>().notNull(),
+  snapshotMediaId: text().references(() => media.id, { onDelete: 'set null' }),
+  updatedAt: ts().notNull().defaultNow(),
+});
+
+/** A skin = one PNG texture atlas (Pandi UV layout) stored as media kind 'avatar'. */
+export const skins = pgTable(
+  'skins',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    mediaId: text().notNull().references(() => media.id, { onDelete: 'cascade' }),
+    source: text({ enum: ['paint', 'image', 'template'] }).notNull().default('paint'),
+    /** visible to approved friends ("Skins de mis amigos") */
+    shared: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index('skins_owner_idx').on(t.ownerId, t.createdAt), index('skins_shared_idx').on(t.shared, t.ownerId)],
+);
+
+/** Skins of friends saved to "Mis skins". */
+export const skinSaves = pgTable(
+  'skin_saves',
+  {
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    skinId: text().notNull().references(() => skins.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.skinId] }), index('skin_saves_skin_idx').on(t.skinId)],
+);
+
+export type SkinRow = typeof skins.$inferSelect;
+
+// ───────────────────────────── Stickers ─────────────────────────────
+
+/** Custom sticker packs ("Mis stickers"). Built-in packs live only in the app. */
+export const stickerPacks = pgTable(
+  'sticker_packs',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    emoji: text().notNull().default('🎨'),
+    /** The automatic "Mis stickers" pack (one per user). */
+    isDefault: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index('sticker_packs_owner_idx').on(t.ownerId, t.createdAt)],
+);
+
+/** A sticker inside a pack. `mediaId` may belong to someone else when the sticker was saved from a chat. */
+export const stickers = pgTable(
+  'stickers',
+  {
+    id: text().primaryKey(),
+    packId: text().notNull().references(() => stickerPacks.id, { onDelete: 'cascade' }),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    mediaId: text().notNull().references(() => media.id, { onDelete: 'cascade' }),
+    /** Text drawn on the sticker (moderated on creation). */
+    text: text(),
+    emoji: text(),
+    /** Original sticker when saved from a chat message. */
+    sourceStickerId: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('stickers_pack_idx').on(t.packId, t.createdAt), index('stickers_owner_idx').on(t.ownerId)],
+);
+
+/** Packs shared by friends and added to my library. */
+export const stickerPackSaves = pgTable(
+  'sticker_pack_saves',
+  {
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    packId: text().notNull().references(() => stickerPacks.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.packId] })],
+);
+
+/** Favorites: `ref` is a built-in id (`pack:slug`) or a custom sticker id. */
+export const stickerFavorites = pgTable(
+  'sticker_favorites',
+  {
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    ref: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.ref] }), index('sticker_favorites_user_idx').on(t.userId, t.createdAt)],
+);
+
+export type StickerPackRow = typeof stickerPacks.$inferSelect;
+export type StickerRow = typeof stickers.$inferSelect;
+
 export type UserRow = typeof users.$inferSelect;
+export type ProfileChangeRow = typeof profileChanges.$inferSelect;
+export type UserPresenceRow = typeof userPresence.$inferSelect;
 export type ChildSettingsRow = typeof childSettings.$inferSelect;
 export type MessageRow = typeof messages.$inferSelect;
 export type RoomRow = typeof rooms.$inferSelect;
@@ -535,3 +754,5 @@ export type TimeRequestRow = typeof timeRequests.$inferSelect;
 export type ChoreTaskRow = typeof choreTasks.$inferSelect;
 export type StudyPackRow = typeof studyPacks.$inferSelect;
 export type StudyChallengeRow = typeof studyChallenges.$inferSelect;
+export type PollRow = typeof polls.$inferSelect;
+export type PollVoteRow = typeof pollVotes.$inferSelect;

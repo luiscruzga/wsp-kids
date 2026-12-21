@@ -1,12 +1,15 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { Copy, MessageCircle, Share2 } from 'lucide-react-native';
-import { Share, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Share, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Avatar, Button, Card, EmptyState, Screen, SkeletonList, Text, useToast } from '@/components/ui';
 import { post, useFriends, useMe } from '@/hooks/queries';
-import type { Room } from '@/lib/api-types';
+import type { Room, User } from '@/lib/api-types';
+import { activityText, isOnline, presenceLine, statusLine, usePresenceMap } from '@/features/presence/presence';
+import { FriendProfileSheet } from '@/features/profile/FriendProfileSheet';
 import { formatDate } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
@@ -17,6 +20,8 @@ export default function Friends() {
   const me = useMe();
   const friends = useFriends();
   const code = me.data?.friendCode ?? '······';
+  const presence = usePresenceMap();
+  const [profile, setProfile] = useState<User | null>(null);
 
   const share = async () => {
     const msg = `¡Hola! Mi código de amistad en Pandi es ${code}. Pídele a tu mamá o papá que lo agregue 💛`;
@@ -79,13 +84,34 @@ export default function Friends() {
             <Animated.View key={f.friendshipId} entering={FadeInDown.delay(i * 50)}>
               <Card lift={3}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Avatar uri={f.user.avatarUrl} name={f.user.displayName} size={52} />
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyBold">{f.user.displayName}</Text>
-                    <Text variant="small" muted>
-                      Amigos desde {formatDate(f.since)}
-                    </Text>
-                  </View>
+                  <Pressable
+                    onPress={() => setProfile(f.user)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ver perfil de ${f.user.displayName}`}
+                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                  >
+                    <Avatar uri={f.user.avatarUrl} name={f.user.displayName} size={52} online={isOnline(f.user, presence.get(f.user.id))} />
+                    <View style={{ flex: 1 }}>
+                      <Text variant="bodyBold">{f.user.displayName}</Text>
+                      {(() => {
+                        const p = presence.get(f.user.id);
+                        const act = activityText(p);
+                        const status = statusLine(f.user.statusMessage);
+                        return (
+                          <>
+                            {!!(act || status) && (
+                              <Text variant="small" color={act ? theme.colors.primary : undefined} numberOfLines={1}>
+                                {act ?? status}
+                              </Text>
+                            )}
+                            <Text variant="tiny" muted numberOfLines={1}>
+                              {act ? (status ?? `Amigos desde ${formatDate(f.since)}`) : presenceLine(f.user, p) || `Amigos desde ${formatDate(f.since)}`}
+                            </Text>
+                          </>
+                        );
+                      })()}
+                    </View>
+                  </Pressable>
                   <Button label="Chatear" icon={MessageCircle} size="sm" onPress={() => chat(f.user.id)} />
                 </View>
               </Card>
@@ -94,6 +120,7 @@ export default function Friends() {
         </View>
       )}
       <View style={{ height: 1, backgroundColor: theme.colors.borderSoft }} />
+      <FriendProfileSheet visible={!!profile} user={profile} onClose={() => setProfile(null)} />
     </Screen>
   );
 }

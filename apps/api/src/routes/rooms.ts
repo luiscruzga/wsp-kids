@@ -199,13 +199,14 @@ const messagesQuery = z.object({
   after: z.iso.datetime({ offset: true }).optional(),
   before: z.iso.datetime({ offset: true }).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(40),
+  changedSince: z.iso.datetime({ offset: true }).optional(),
 });
 
 roomRoutes.get('/rooms/:id/messages', async (c) => {
   const db = c.get('db');
   const room = await requireRoomMember(db, param(c, 'id'), c.get('user').id);
   const q = query(c, messagesQuery);
-  return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin') }));
+  return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin'), viewerId: c.get('user').id }));
 });
 
 roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) => {
@@ -218,7 +219,12 @@ roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) 
       body: z.string().max(2000).optional(),
       mediaId: z.string().uuid().optional(),
       gameId: zId.optional(),
-      sticker: z.string().max(30).optional(),
+      sticker: z.string().max(60).optional(),
+      stickerId: z.string().uuid().optional(),
+      stickerPackId: z.string().uuid().optional(),
+      audioMediaId: z.string().uuid().optional(),
+      soundId: z.string().max(30).optional(),
+      voiceEffect: z.enum(['normal', 'ardilla', 'robot', 'gigante']).optional(),
       clientId: z.string().max(64).optional(),
     }),
   );

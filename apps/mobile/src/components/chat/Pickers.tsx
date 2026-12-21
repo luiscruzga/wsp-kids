@@ -1,6 +1,6 @@
 import { Plus, Search, Send } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { AppModal, Button, Chip, Skeleton, Text, TextField, useToast } from '@/components/ui';
 import { AddGameModal } from '@/features/games/AddGameModal';
@@ -8,42 +8,10 @@ import { SOURCE_META, useEnsureGame, useGameSearch, useTrending, type SearchSour
 import { GameTile } from '@/features/games/GameTile';
 import { errorMessage } from '@/lib/api';
 import type { Game, GameResult } from '@/lib/api-types';
-import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
-import { STICKER_EMOJI } from './MessageBubble';
 
-export const STICKERS = Object.keys(STICKER_EMOJI);
-
-export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (s: string) => void }) {
-  const { theme } = useTheme();
-  return (
-    <AppModal visible={visible} onClose={onClose} title="Stickers" maxWidth={440}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
-        {STICKERS.map((s) => (
-          <Pressable
-            key={s}
-            onPress={() => {
-              onPick(s);
-              onClose();
-            }}
-            accessibilityLabel={`Sticker ${s}`}
-            style={({ pressed, hovered }: any) => ({
-              width: 64,
-              height: 64,
-              borderRadius: radius.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: hovered || pressed ? theme.colors.surfaceAlt : 'transparent',
-              transform: [{ scale: pressed ? 1.2 : 1 }, { rotate: pressed ? '-8deg' : '0deg' }],
-            })}
-          >
-            <Text style={{ fontSize: 40, lineHeight: 48 }}>{STICKER_EMOJI[s]}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </AppModal>
-  );
-}
+/** Sticker library (packs, favorites, recents, Mis stickers, sounds). Lives in features/stickers. */
+export { StickerPicker } from '@/features/stickers/StickerPicker';
 
 /** Search the catalog and the stores (Roblox, Steam, celular) or add a game, then recommend it. */
 export function GamePicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (g: Game) => void }) {

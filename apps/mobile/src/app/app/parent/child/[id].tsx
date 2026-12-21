@@ -15,6 +15,8 @@ import { formatChatStamp, formatCLP, formatDate, formatDateTime, formatDuration,
 import { mapsUrl } from '@/lib/location';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { ChildStudyCard } from '@/features/learn/ChildStudyCard';
+import { ChildSkinsCard } from '@/features/skins/ChildSkinsCard';
+import { ChildProfilePanel } from '@/features/profile/ChildProfilePanel';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette } from '@/theme/tokens';
 
@@ -205,8 +207,11 @@ function ControlsTab({ child }: { child: ChildWithSettings }) {
           <Switch label="Videollamadas" value={s.canVideo} onChange={(v) => set('canVideo', v)} />
           <Switch label="Enviar fotos y capturas" value={s.canImages} onChange={(v) => set('canImages', v)} />
           <Switch label="Crear salas" description="Si lo apagas, solo podrá chatear en salas existentes." value={s.canCreateRooms} onChange={(v) => set('canCreateRooms', v)} />
+          <Switch label="Mandar zumbidos 📳" description="Hacen vibrar el celular de sus amigos. Máximo 1 cada 30 s y 10 por hora." value={s.canBuzz !== false} onChange={(v) => set('canBuzz', v)} />
           <Switch label="Ocultar malas palabras a los demás" description="Se enmascaran (p***). Tú igual ves el texto original." value={s.maskBadWords} onChange={(v) => set('maskBadWords', v)} />
           <Switch label="Compartir ubicación conmigo" description="Solo cuando la app está abierta. Siempre se envía en el botón de ayuda." value={s.shareLocation} onChange={(v) => set('shareLocation', v)} />
+          <Switch label="Puede cambiar su nombre" description="Si lo apagas, cada cambio de nombre te llegará como solicitud para aprobar." value={s.canChangeName !== false} onChange={(v) => set('canChangeName', v)} />
+          <Switch label="Sus amigos ven lo que está haciendo" description="En videollamada, jugando o aprendiendo. Tú siempre lo ves." value={s.shareActivity !== false} onChange={(v) => set('shareActivity', v)} />
         </View>
       </Card>
       <Card>
@@ -281,6 +286,7 @@ function ProfileTab({ child }: { child: ChildWithSettings }) {
           <Button label="Editar / cambiar clave" icon={Pencil} variant="secondary" onPress={() => setEdit(true)} />
         </View>
       </Card>
+      <ChildProfilePanel child={child} />
       <Card>
         <View style={{ gap: 10 }}>
           <SectionTitle title="Ubicación" />
@@ -365,6 +371,7 @@ export default function ChildDetail() {
       />
       {tab === 'summary' && <SummaryTab child={child} />}
       {tab === 'summary' && <ChildStudyCard childId={child.id} childName={child.displayName} />}
+      {tab === 'summary' && <ChildSkinsCard childId={child.id} childName={child.displayName} />}
       {tab === 'rooms' && <RoomsTab child={child} />}
       {tab === 'controls' && <ControlsTab child={child} />}
       {tab === 'profile' && <ProfileTab child={child} />}

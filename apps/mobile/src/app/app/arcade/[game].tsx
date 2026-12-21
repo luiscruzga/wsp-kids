@@ -3,10 +3,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Button, EmptyState, Screen } from '@/components/ui';
 import { gameById } from '@/features/arcade/registry';
 import { GamePlayer } from '@/features/arcade/ui/GamePlayer';
+import { useActivity } from '@/features/presence/activity';
 
 export default function ArcadeGameScreen() {
   const params = useLocalSearchParams<{ game: string; continue?: string }>();
   const def = gameById(params.game);
+  useActivity(def ? { kind: 'playing', label: def.title } : null);
   if (!def) {
     return (
       <Screen back="/app/arcade">

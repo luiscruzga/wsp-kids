@@ -24,6 +24,9 @@ import type {
   SyncState,
   User,
 } from '@/lib/api-types';
+import type { Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
+import type { MessagesPage, SlowDownDetails } from '@/lib/api-types';
+import type { VoiceEffect } from '@/lib/api-types';
 import { useAuthApi } from '@/lib/auth';
 
 export const qk = {
@@ -149,12 +152,15 @@ export function useMessages(roomId: string, opts: { parent?: boolean } = {}) {
   const key = qk.messages(roomId, !!opts.parent);
   const base = opts.parent ? `/v1/parent/rooms/${roomId}/messages` : `/v1/rooms/${roomId}/messages`;
   const cursor = useRef<string | null>(null);
+  /** chat extras: server time of the last response, for `changedSince` (edits, deletions, poll votes) */
+  const since = useRef<string | null>(null);
 
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const res = await get<{ items: Message[]; nextCursor: string | null }>(base, { limit: 40 });
+      const res = await get<MessagesPage>(base, { limit: 40 });
       cursor.current = res.nextCursor;
+      since.current = res.serverTime ?? null;
       const existing = qc.getQueryData<Message[]>(key) ?? [];
       return mergeMessages(existing, res.items);
     },
@@ -164,10 +170,17 @@ export function useMessages(roomId: string, opts: { parent?: boolean } = {}) {
   const poll = useCallback(async () => {
     const current = qc.getQueryData<Message[]>(key) ?? [];
     const lastReal = [...current].reverse().find((m) => !m.pending);
-    if (!lastReal) return;
     try {
-      const res = await get<{ items: Message[] }>(base, { after: lastReal.createdAt, limit: 100 });
-      if (res.items.length) qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], res.items));
+      // empty room: fetch the latest page so the first messages show up live too
+      const res = lastReal
+        ? await get<MessagesPage>(base, { after: lastReal.createdAt, limit: 100, changedSince: since.current ?? undefined })
+        : await get<MessagesPage>(base, { limit: 40 });
+      if (res.serverTime) since.current = res.serverTime;
+      const changes = res.changes ?? [];
+      if (res.items.length || changes.length) {
+        const hidden = new Set(changes.filter((m) => m.hidden).map((m) => m.id));
+        qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], [...res.items, ...changes.filter((m) => !m.hidden)]).filter((m) => !hidden.has(m.id)));
+      }
     } catch {
       /* transient */
     }
@@ -197,7 +210,7 @@ export function useSendMessage(roomId: string, me: User | undefined) {
   const qc = useQueryClient();
   const key = qk.messages(roomId, false);
   return useMutation({
-    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker'; body?: string; mediaId?: string; gameId?: string; sticker?: string; clientId: string; preview?: Partial<Message> }) => {
+    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker'; body?: string; mediaId?: string; gameId?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
       const { preview: _p, ...body } = input;
       return post<SendResult>(`/v1/rooms/${roomId}/messages`, body);
     },
@@ -291,6 +304,63 @@ export function usePurchaseRequests(status?: string) {
   });
 }
 
+// ---------- Profile & presence ----------
+/** Presence of everyone I may see (kids: friends; parents: their kids). Light poll every 30 s. */
+export function usePresence(enabled = true) {
+  const auth = useAuthApi();
+  return useQuery({
+    queryKey: ['presence'],
+    queryFn: async () => {
+      const res = await get<{ items: Presence[] }>('/v1/presence');
+      return new Map(res.items.map((p) => [p.userId, p]));
+    },
+    enabled: enabled && auth.isSignedIn,
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useUpdateProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ProfilePatch) => patch<{ me: Me; nameRequest: ProfileChange | null }>('/v1/me/profile', input),
+    onSuccess: (res) => {
+      qc.setQueryData(qk.me, res.me);
+      qc.invalidateQueries({ queryKey: qk.rooms });
+    },
+  });
+}
+
+export function useProfileChanges(childId: string | undefined, page = 1) {
+  return useQuery({
+    queryKey: ['parent', 'profile-changes', childId, page],
+    queryFn: () => get<Paginated<ProfileChange>>(`/v1/parent/children/${childId}/profile-changes`, { page, pageSize: 10 }),
+    enabled: !!childId,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function usePendingProfileChanges(enabled = true) {
+  return useQuery({
+    queryKey: ['parent', 'profile-changes', 'pending'],
+    queryFn: async () => (await get<{ items: ProfileChange[] }>('/v1/parent/profile-changes/pending')).items,
+    enabled,
+  });
+}
+
+export function useResolveProfileChange() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) => post<ProfileChange>(`/v1/parent/profile-changes/${id}/resolve`, { approve }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parent', 'profile-changes'] });
+      qc.invalidateQueries({ queryKey: ['parent', 'children'] });
+      qc.invalidateQueries({ queryKey: qk.me });
+    },
+  });
+}
+
 // ---------- Admin ----------
 export function useAdminStats() {
   return useQuery({ queryKey: ['admin', 'stats'], queryFn: () => get<AdminStats>('/v1/admin/stats') });
@@ -303,6 +373,172 @@ export function useAdminGames(q: Query) {
 }
 export function useAdminTerms(q: Query) {
   return useQuery({ queryKey: ['admin', 'terms', q], queryFn: () => get<Paginated<ModerationTerm>>('/v1/admin/terms', q), placeholderData: keepPreviousData });
+}
+
+// ───────── Avatar 3D y skins ─────────
+export const avatarKeys = {
+  mine: ['avatar', 'me'] as const,
+  user: (id: string) => ['avatar', 'user', id] as const,
+  skins: (scope: string, page = 1) => ['skins', scope, page] as const,
+  skin: (id: string) => ['skin', id] as const,
+  childSkins: (childId: string, page = 1) => ['skins', 'child', childId, page] as const,
+};
+
+export function useMyAvatar() {
+  return useQuery({ queryKey: avatarKeys.mine, queryFn: () => get<import('@/lib/api-types').AvatarProfile>('/v1/avatar'), staleTime: 60_000 });
+}
+
+export function useUserAvatar(userId: string | undefined) {
+  return useQuery({
+    queryKey: avatarKeys.user(userId ?? ''),
+    queryFn: () => get<import('@/lib/api-types').AvatarProfile>(`/v1/users/${userId}/avatar`),
+    enabled: !!userId,
+    staleTime: 60_000,
+  });
+}
+
+export function useSaveAvatar() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { config: import('@/lib/api-types').AvatarConfig; snapshotMediaId?: string | null }) => put<import('@/lib/api-types').AvatarProfile>('/v1/avatar', input),
+    onSuccess: (data) => {
+      qc.setQueryData(avatarKeys.mine, data);
+      qc.invalidateQueries({ queryKey: qk.me });
+    },
+  });
+}
+
+export function useSkins(scope: 'mine' | 'saved' | 'friends', page = 1, pageSize = 30) {
+  return useQuery({
+    queryKey: avatarKeys.skins(scope, page),
+    queryFn: () => get<Paginated<import('@/lib/api-types').Skin>>('/v1/skins', { scope, page, pageSize }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSkin(id: string | undefined) {
+  return useQuery({ queryKey: avatarKeys.skin(id ?? ''), queryFn: () => get<import('@/lib/api-types').Skin>(`/v1/skins/${id}`), enabled: !!id, retry: false });
+}
+
+export function useChildSkins(childId: string, page = 1) {
+  return useQuery({
+    queryKey: avatarKeys.childSkins(childId, page),
+    queryFn: () => get<Paginated<import('@/lib/api-types').Skin>>(`/v1/parent/children/${childId}/skins`, { page, pageSize: 24 }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSkinMutations() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['skins'] });
+    qc.invalidateQueries({ queryKey: ['skin'] });
+  };
+  type SkinT = import('@/lib/api-types').Skin;
+  return {
+    create: useMutation({
+      mutationFn: (input: { name: string; mediaId: string; source: SkinT['source']; shared?: boolean }) => post<SkinT>('/v1/skins', input),
+      onSuccess: refresh,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, ...input }: { id: string; name?: string; shared?: boolean; mediaId?: string }) => patch<SkinT>(`/v1/skins/${id}`, input),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => del<void>(`/v1/skins/${id}`),
+      onSuccess: () => {
+        refresh();
+        qc.invalidateQueries({ queryKey: avatarKeys.mine });
+      },
+    }),
+    save: useMutation({ mutationFn: (id: string) => post<SkinT>(`/v1/skins/${id}/save`), onSuccess: refresh }),
+    unsave: useMutation({ mutationFn: (id: string) => del<{ ok: true }>(`/v1/skins/${id}/save`), onSuccess: refresh }),
+    send: useMutation({
+      mutationFn: ({ id, roomId }: { id: string; roomId: string }) => post<{ message: Message }>(`/v1/skins/${id}/send`, { roomId }),
+      onSuccess: (_d, v) => {
+        qc.invalidateQueries({ queryKey: qk.rooms });
+        qc.invalidateQueries({ queryKey: ['messages', v.roomId] });
+      },
+    }),
+  };
+}
+
+// ---------- Chat extras: edit/delete, polls, buzz, antispam ----------
+function patchCachedMessage(qc: ReturnType<typeof useQueryClient>, roomId: string, msg: Message) {
+  qc.setQueryData<Message[]>(qk.messages(roomId, false), (old) => (old ?? []).map((m) => (m.id === msg.id ? { ...msg, clientId: m.clientId } : m)));
+}
+
+export function useEditMessage(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: string }) => patch<SendResult>(`/v1/rooms/${roomId}/messages/${id}`, { body }),
+    onSuccess: (res) => patchCachedMessage(qc, roomId, res.message),
+  });
+}
+
+export function useDeleteMessage(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, scope }: { id: string; scope: 'all' | 'me' }) => del<{ ok: true; message: Message | null }>(`/v1/rooms/${roomId}/messages/${id}?scope=${scope}`),
+    onSuccess: (res, { id, scope }) => {
+      if (scope === 'me') qc.setQueryData<Message[]>(qk.messages(roomId, false), (old) => (old ?? []).filter((m) => m.id !== id));
+      else if (res.message) patchCachedMessage(qc, roomId, res.message);
+      qc.invalidateQueries({ queryKey: qk.rooms });
+    },
+  });
+}
+
+export interface PollDraft {
+  question: string;
+  options: string[];
+  multiple: boolean;
+  anonymous: boolean;
+  closesAt?: string;
+}
+
+export function useCreatePoll(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PollDraft & { clientId: string }) => post<SendResult>(`/v1/rooms/${roomId}/polls`, input),
+    onSuccess: (res, input) => {
+      qc.setQueryData<Message[]>(qk.messages(roomId, false), (old) => mergeMessages(old ?? [], [{ ...res.message, clientId: input.clientId }]));
+      qc.invalidateQueries({ queryKey: qk.rooms });
+    },
+  });
+}
+
+export function useVotePoll(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, optionIds }: { id: string; optionIds: string[] }) => post<Message>(`/v1/rooms/${roomId}/polls/${id}/vote`, { optionIds }),
+    onSuccess: (msg) => patchCachedMessage(qc, roomId, msg),
+  });
+}
+
+export function useClosePoll(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => post<Message>(`/v1/rooms/${roomId}/polls/${id}/close`),
+    onSuccess: (msg) => patchCachedMessage(qc, roomId, msg),
+  });
+}
+
+export function useSendBuzz(roomId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (clientId: string) => post<{ message: Message }>(`/v1/rooms/${roomId}/buzz`, { clientId }),
+    onSuccess: (res, clientId) => {
+      qc.setQueryData<Message[]>(qk.messages(roomId, false), (old) => mergeMessages(old ?? [], [{ ...res.message, clientId }]));
+      qc.invalidateQueries({ queryKey: qk.rooms });
+    },
+  });
+}
+
+/** Seconds to wait from a 429 (`slow_down` antispam or `rate_limited` with retryAfterSec), else null. */
+export function retryAfterOf(e: unknown): number | null {
+  if (!(e instanceof ApiError) || e.status !== 429) return null;
+  const d = e.details as Partial<SlowDownDetails> | undefined;
+  return typeof d?.retryAfterSec === 'number' ? d.retryAfterSec : null;
 }
 
 export { del, get, patch, post, put };

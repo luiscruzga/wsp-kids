@@ -1,6 +1,6 @@
-import { Camera, Gamepad2, ImagePlus, Plus, SendHorizontal, Smile, X } from 'lucide-react-native';
-import { useState } from 'react';
-import { Platform, Pressable, TextInput, View } from 'react-native';
+import { BarChart3, Camera, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Plus, SendHorizontal, Smile, X } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import { Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,7 +8,9 @@ import { IconButton, Text } from '@/components/ui';
 import type { Game } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, motion, radius } from '@/theme/tokens';
+import type { StickerSend } from '@/features/stickers/api';
 import { GamePicker, StickerPicker } from './Pickers';
+import { EmojiPicker } from '@/features/emoji/EmojiPicker';
 
 export function Composer({
   onSendText,
@@ -17,13 +19,22 @@ export function Composer({
   onPickImage,
   canImages,
   disabledReason,
+  onCreatePoll,
+  cooldownUntil,
+  restoreDraft,
 }: {
   onSendText: (t: string) => void;
-  onSendSticker: (s: string) => void;
+  onSendSticker: (s: StickerSend) => void;
   onSendGame: (g: Game) => void;
   onPickImage: (camera: boolean) => void;
   canImages: boolean;
   disabledReason?: string | null;
+  // ── chat extras ──
+  onCreatePoll?: () => void;
+  /** antispam: epoch ms until sending is allowed again */
+  cooldownUntil?: number | null;
+  /** put back text the server rejected (e.g. 429 slow_down) */
+  restoreDraft?: { text: string; key: number } | null;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -32,12 +43,24 @@ export function Composer({
   const [menu, setMenu] = useState(false);
   const [stickers, setStickers] = useState(false);
   const [games, setGames] = useState(false);
-  const canSend = text.trim().length > 0;
+  const [emoji, setEmoji] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const cooldown = cooldownUntil && cooldownUntil > now ? Math.ceil((cooldownUntil - now) / 1000) : 0;
+  useEffect(() => {
+    if (!cooldownUntil || cooldownUntil <= Date.now()) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [cooldownUntil]);
+  useEffect(() => {
+    if (restoreDraft?.text) setText((cur) => (cur.trim() ? `${restoreDraft.text} ${cur}` : restoreDraft.text));
+  }, [restoreDraft?.key, restoreDraft?.text]);
+  const canSend = text.trim().length > 0 && !cooldown;
   const sendStyle = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(canSend ? 1 : 0.85, motion.spring) }, { rotate: withSpring(canSend ? '0deg' : '-25deg', motion.spring) }] }));
 
   const send = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || cooldown) return;
     onSendText(t);
     setText('');
   };
@@ -78,12 +101,21 @@ export function Composer({
           {canImages && Platform.OS !== 'web' && action('Cámara', Camera, '#2EC4A6', () => onPickImage(true))}
           {action('Juego', Gamepad2, '#FFC83D', () => setGames(true))}
           {action('Sticker', Smile, '#FF7AA8', () => setStickers(true))}
+          {onCreatePoll && action('Encuesta', BarChart3, '#7C5CFF', onCreatePoll)}
+        </Animated.View>
+      )}
+      {cooldown > 0 && (
+        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 8, backgroundColor: c.warning, borderBottomWidth: 2, borderBottomColor: c.border }}>
+          <Text variant="bodyBold" color="#1E1B2E">
+            ¡Más despacio! 🐢 Espera {cooldown} s
+          </Text>
         </Animated.View>
       )}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 8 }}>
         <IconButton icon={menu ? X : Plus} label={menu ? 'Cerrar opciones' : 'Más opciones'} onPress={() => setMenu(!menu)} size={46} />
-        <View style={{ flex: 1, borderWidth: 2, borderColor: c.border, borderRadius: radius.lg, backgroundColor: c.bg, minHeight: 46, justifyContent: 'center', paddingHorizontal: 14 }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderWidth: 2, borderColor: c.border, borderRadius: radius.lg, backgroundColor: c.bg, minHeight: 46, paddingLeft: 14 }}>
           <TextInput
+            onFocus={() => Platform.OS !== 'web' && setEmoji(false)}
             value={text}
             onChangeText={setText}
             placeholder="Escribe algo amable…"
@@ -101,14 +133,34 @@ export function Composer({
                 send();
               }
             }}
-            style={{ color: c.text, fontFamily: fonts.bodySemi, fontSize: 16, maxHeight: 120, paddingVertical: 10 }}
+            style={{ flex: 1, color: c.text, fontFamily: fonts.bodySemi, fontSize: 16, maxHeight: 120, paddingVertical: 10 }}
             accessibilityLabel="Mensaje"
+          />
+          <IconButton
+            icon={emoji ? KeyboardIcon : Laugh}
+            label={emoji ? 'Cerrar emojis' : 'Emojis'}
+            variant="ghost"
+            size={42}
+            onPress={() => {
+              if (!emoji) Keyboard.dismiss();
+              setEmoji(!emoji);
+            }}
           />
         </View>
         <Animated.View style={sendStyle}>
-          <IconButton icon={SendHorizontal} label="Enviar" variant="primary" size={46} onPress={send} />
+          <IconButton icon={SendHorizontal} label={cooldown ? `Espera ${cooldown} segundos` : 'Enviar'} variant="primary" size={46} onPress={send} />
         </Animated.View>
       </View>
+      {emoji && (
+        <EmojiPicker
+          onInsert={(e) => setText((t) => t + e)}
+          onSendAnimated={(e) => {
+            if (cooldown) return;
+            onSendText(e);
+            setEmoji(false);
+          }}
+        />
+      )}
       <StickerPicker visible={stickers} onClose={() => setStickers(false)} onPick={onSendSticker} />
       <GamePicker visible={games} onClose={() => setGames(false)} onPick={onSendGame} />
     </View>

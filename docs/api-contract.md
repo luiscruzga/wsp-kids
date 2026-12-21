@@ -9,7 +9,7 @@ Fuente de verdad compartida entre `apps/api` (Hono) y `apps/mobile` (Expo). Si c
 - Auth: `Authorization: Bearer <token>`.
   - `AUTH_MODE=clerk`: token de sesión de Clerk (verificado con `@clerk/backend`).
   - `AUTH_MODE=mock` (por defecto si no hay `CLERK_SECRET_KEY`): JWT HS256 firmado con `MOCK_JWT_SECRET` emitido por `/v1/auth/mock/*`.
-- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
+- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack" | "slow_down", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
 - Listados paginados (tablas): query `page` (1..), `pageSize` (1..100, def 20), `sort` (campo), `order` (`asc|desc`), filtros específicos. Respuesta:
   `{ "items": T[], "page": 1, "pageSize": 20, "total": 123, "totalPages": 7 }`
 - Listados por cursor (mensajes): `{ "items": T[], "nextCursor": string | null }`.
@@ -21,13 +21,22 @@ Fuente de verdad compartida entre `apps/api` (Hono) y `apps/mobile` (Expo). Si c
 type Role = 'admin' | 'parent' | 'child';
 interface User { id: string; role: Role; username: string | null; displayName: string; email: string | null;
   avatarUrl: string | null; birthday: string | null /* YYYY-MM-DD */; friendCode: string | null /* solo niños, 6 chars */;
-  status: 'active' | 'suspended'; createdAt: string; lastSeenAt: string | null; }
+  status: 'active' | 'suspended'; createdAt: string; lastSeenAt: string | null;
+  statusMessage: { emoji: string; text: string /* ≤ 60 */; expiresAt: string | null } | null /* estado visible para amigos; null si vacío o vencido */;
+  bio: string | null /* ≤ 160 */; showActivity?: boolean /* solo en vistas propias o de padres: "Mostrar lo que estoy haciendo" */; }
 interface ChildSettings { childId: string; canVideo: boolean; canVoice: boolean; canImages: boolean; canCreateRooms: boolean;
   quietHoursEnabled: boolean; quietStart: string /* HH:mm */; quietEnd: string; dailyLimitMinutes: number /* 0 = sin límite */;
   shareLocation: boolean; alertSensitivity: 'low' | 'medium' | 'high'; maskBadWords: boolean; monthlyBudgetClp: number;
-  blockedGameIds: string[]; }
+  blockedGameIds: string[]; canChangeName: boolean /* false ⇒ cambiar el nombre es una solicitud */; shareActivity: boolean /* false ⇒ los amigos no ven su actividad */;
+  canBuzz: boolean /* false ⇒ no puede mandar zumbidos */; }
 interface Me extends User { children?: (User & { settings: ChildSettings })[]; settings?: ChildSettings; parents?: User[];
-  authMode: 'clerk' | 'mock'; }
+  authMode: 'clerk' | 'mock'; pendingNameChange?: ProfileChange | null /* solo niños */; }
+interface ProfileChange { id: string; childId: string; child?: User; field: 'displayName' | 'status' | 'bio'; oldValue: string | null; newValue: string | null;
+  status: 'applied' | 'pending' | 'approved' | 'rejected' | 'blocked' /* blocked = rechazado por moderación, nunca se publicó */;
+  flagCategories: string[]; decidedBy: User | null; decidedAt: string | null; createdAt: string; }
+interface Presence { userId: string; online: boolean /* request autenticado hace < 150 s */; lastSeenAt: string | null;
+  activity: { kind: 'call' | 'playing' | 'learning'; label: string | null /* 'Gato', 'Roblox: Adopt Me!'; en 'call' el juego en curso si hay */;
+    callKind?: 'voice' | 'video'; since: string } | null; }
 interface Friend { friendshipId: string; user: User; since: string; }
 interface FriendRequest { id: string; status: 'pending' | 'approved' | 'rejected'; requester: User /* niño que pide */;
   target: User /* niño destino */; requestedByParent: User; createdAt: string; direction: 'incoming' | 'outgoing'; }
@@ -36,11 +45,22 @@ interface Room { id: string; kind: 'direct' | 'group'; name: string; emoji: stri
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
   createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
-type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call';
+type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz';
 interface Message { id: string; roomId: string; sender: User | null; kind: MessageKind; body: string /* ya enmascarado si aplica */;
   meta: { mediaId?: string; mediaUrl?: string /* firmada, expira */; width?: number; height?: number; game?: Game;
-          sticker?: string; noticePreset?: string; callKind?: 'voice' | 'video'; } | null;
-  flagged: boolean; flagCategories: string[]; createdAt: string; }
+          sticker?: string; noticePreset?: string; callKind?: 'voice' | 'video';
+          /* stickers (ver Stickers): */ stickerId?: string /* sticker creado; su imagen es mediaUrl */; stickerPackId?: string /* tarjeta de pack compartido */;
+          audioMediaId?: string; audioUrl?: string /* firmada */; audioDurationMs?: number; soundId?: string /* sonido integrado */;
+          voiceEffect?: 'ardilla' | 'robot' | 'gigante'; } | null;
+  flagged: boolean; flagCategories: string[]; createdAt: string;
+  /* chat extras (ver "Chat: editar, eliminar, encuestas, zumbidos y antispam"): */
+  editedAt?: string /* editado ("editado") */; deletedAt?: string /* eliminado para todos: en vistas de niños body = '' y meta = null */;
+  hidden?: true /* solo en `changes`: el que consulta lo eliminó "solo para mí" */;
+  edits?: { body: string; at: string; flagged: boolean; bodyOriginal?: string }[] /* solo vistas de padres/admin: versiones anteriores */; }
+// meta.poll (kind 'poll'):
+interface Poll { question: string; multiple: boolean; anonymous: boolean; closesAt: string | null; closed: boolean; closedAt: string | null;
+  creatorId: string | null; totalVoters: number; myVotes: string[] /* ids de opción */;
+  options: { id: string /* 'o1'… */; text: string; votes: number; voters?: User[] /* omitido si anonymous (padres/admin siempre lo ven) */ }[]; }
 type GameSource = 'pandi' | 'roblox' | 'steam' | 'appstore' | 'manual';
 interface Game { id: string; name: string; platform: 'roblox' | 'minecraft' | 'mobile' | 'pc' | 'console' | 'other';
   source: GameSource; externalId: string | null /* roblox: universeId · steam: appid · appstore: trackId */;
@@ -116,7 +136,14 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 
 ### Perfil
 - `GET /v1/me` → `Me` (hace upsert desde Clerk si es la primera vez).
-- `PATCH /v1/me { displayName?, avatarUrl?, birthday? }` → `Me`
+- `PATCH /v1/me { displayName?, avatarUrl?, birthday? }` → `Me` (para niños, `displayName` sigue las reglas de `PATCH /v1/me/profile`)
+- `PATCH /v1/me/profile { displayName?: 2..24 (niños; adultos ≤ 60), status?: { emoji /* un emoji o '' */, text: ≤ 60, expiresIn?: '1h' | '8h' | 'today' | null } | null, bio?: ≤ 160 | null, showActivity?: boolean }` (`.strict()`, `username` no se puede cambiar) → `{ me: Me, nameRequest: ProfileChange | null }`
+  - Niños: cada texto pasa por moderación. Si está marcado **no se guarda**: 422 `inappropriate` con un mensaje amable (`kidWarning`), queda una fila `blocked` en el historial y se crea una `Alert` para sus padres (`roomId: null`, `meta.note: 'Intentó ponerlo en su perfil (…)'`, push según `alertSensitivity`).
+  - Con `canChangeName = false` el cambio de nombre queda como solicitud `pending` (una a la vez; una nueva reemplaza el texto) y se notifica a los padres (`profile_name_request`). El resto de los campos se guarda igual.
+  - `today` vence a medianoche en `APP_TZ`. Cada cambio aplicado queda en el historial (`applied`).
+- `PUT /v1/presence { activity: { kind: 'playing' | 'learning', label?: ≤ 60 | null, ttlMinutes?: 1..180 (def 3) } | null }` → `{ ok }`. Solo cuenta para niños (adultos: no-op). La app lo envía al cambiar de actividad y cada ~60 s mientras sigue (juego externo: `ttlMinutes: 120`, se borra al volver). Un `label` marcado por la moderación se descarta (queda la actividad sin texto).
+- `GET /v1/presence?ids=a,b` → `{ items: Presence[], serverTime }`. Niños: solo ellos mismos y amigos aprobados; padres: solo sus hijos. Los ids que no corresponden se omiten (nunca a extraños). Sin `ids` = todos los visibles (máx. 200).
+  - `call` se deriva de `call_participants` (unido, sin salir, llamada activa, usuario en línea). La actividad se oculta a los amigos si el niño apagó `showActivity` o el padre apagó `shareActivity`; los padres siempre la ven. `online`/`lastSeenAt` siempre visibles para amigos.
 - `POST /v1/me/location { lat, lng, accuracy? }` → `{ ok }` (solo niños con shareLocation)
 - `POST /v1/devices { platform: 'expo' | 'web', token?: string, subscription?: WebPushSubscription }` → `{ ok }`; `DELETE /v1/devices { token? , endpoint? }`
 - `GET /v1/notifications?page&pageSize&unread=true` → paginado `Notification`; `POST /v1/notifications/read { ids?: string[], all?: boolean }`
@@ -133,16 +160,55 @@ interface Summary { childId: string; from: string; to: string; totals: { message
   - Niños con `canImages=false` no pueden poner fondos `photo` → 403 `disabled`; `preset`/`animated` siempre se permiten.
 - **Allowlist de imágenes** (íconos de sala, miniaturas de juegos, fondos `photo`): solo `https`, hosts `*.rbxcdn.com`, `*.steamstatic.com`, `*.mzstatic.com`, `fonts.gstatic.com` (emojis animados Noto, p. ej. `https://fonts.gstatic.com/s/e/notoemoji/latest/1f602/512.gif`), `media*.giphy.com`, `i.giphy.com`, `api.dicebear.com` y nuestras URLs permanentes `{PUBLIC_API_URL}/v1/media/:id/avatar` (en dev también el origen de la petición). Otras → 400 `validation`.
 - `GET /v1/gifs?q=` → `{ enabled: boolean, items: GifItem[] }` (GIPHY, `rating=g`, 24 resultados; sin `q` = tendencias). Sin `GIPHY_API_KEY` → `{ enabled: false, items: [] }`. `q` pasa por moderación (marcado ⇒ lista vacía). Caché 10 min.
-- `GET /v1/rooms/:id/messages?after=<iso>&before=<cursor>&limit=40` → `{ items: Message[] /* asc */, nextCursor }`
-- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker', body?, mediaId?, gameId?, sticker?, clientId? }` → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
-  - 423 `quiet_hours` fuera de horario; 423 `time_up` si se acabó el tiempo del día; 403 `disabled` si `canImages=false`.
+- `GET /v1/rooms/:id/messages?after=<iso>&before=<cursor>&limit=40&changedSince=<iso>` → `{ items: Message[] /* asc */, nextCursor, serverTime, changes?: Message[] }`
+  - `changedSince` (el `serverTime` de la respuesta anterior) agrega `changes`: mensajes ya cargados (`createdAt ≤ after`) editados, eliminados o con votos nuevos desde entonces (máx. 100, por `updatedAt`). Los mensajes eliminados "solo para mí" no salen en `items` (en `changes` llegan con `hidden: true`). Igual en `/v1/parent/rooms/:id/messages` (allí nunca se ocultan).
+- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker', body?, mediaId?, gameId?, sticker?, stickerId?, stickerPackId?, audioMediaId?, soundId?, voiceEffect?, clientId? }` (campos de sticker: ver Stickers) → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
+  - 423 `quiet_hours` fuera de horario; 423 `time_up` si se acabó el tiempo del día; 403 `disabled` si `canImages=false`; 429 `slow_down` (antispam, ver abajo).
 - `POST /v1/rooms/:id/read` → `{ ok }`
-- `POST /v1/media { dataBase64, mime /* image/jpeg|png|webp (application/pdf solo con purpose 'study') */, width?, height?, roomId?, avatar?: boolean, purpose?: 'chat' | 'avatar' | 'study' }` (≤ 4 MB) → `{ id, url }` (`purpose: 'study'` solo adultos; ver Aprender)
+- `POST /v1/media { dataBase64, mime /* image/jpeg|png|webp (application/pdf solo con purpose 'study'; audio/* solo con purpose 'audio') */, width?, height?, roomId?, avatar?: boolean, purpose?: 'chat' | 'avatar' | 'study' | 'sticker' | 'audio', durationMs? }` (≤ 4 MB, `.strict()`) → `{ id, url }` (`purpose: 'study'` solo adultos; ver Aprender; `sticker`/`audio`: ver Stickers)
   - Con `avatar: true` (sin roomId) la URL es **permanente**: `GET /v1/media/:id/avatar` (sin auth, `Cache-Control: immutable`), apta para guardar en `avatarUrl`. Los niños pueden subir avatar aunque `canImages=false`.
 - `GET /v1/media/:id?exp=<unix>&sig=<hmac>` → bytes (URL firmada, sin auth header, 1 h)
 - `POST /v1/rooms/:id/calls { kind }` → `CallToken` (crea o se une a la llamada activa). `POST /v1/calls/:id/join` → `CallToken`; `POST /v1/calls/:id/end` → `{ ok }`; `POST /v1/calls/:id/leave`
 - `POST /v1/sos { lat?, lng?, note? }` → `{ ok }` (alerta `sos` high a todos los padres + push)
 - `POST /v1/purchase-requests { item, amountClp, gameId?, note? }` → `PurchaseRequest`; `GET /v1/purchase-requests` (propias)
+
+### Chat: editar, eliminar, encuestas, zumbidos y antispam
+Todas las rutas exigen ser miembro de la sala (si no, **404**), bodies `.strict()`. Respuestas con `Message` serializado para quien llama.
+- `PATCH /v1/rooms/:id/messages/:messageId { body: ≤ 2000 }` → `{ message, moderation }` (como enviar). Solo texto propio (ajeno → 403), hasta **15 min** después de enviado y máx. 10 ediciones (409 `conflict`). Pasa por la misma moderación: enmascara, marca y crea `Alert` para los padres. Un mensaje marcado sigue marcado aunque se edite. La versión anterior queda en `edits` (solo padres/admin; `bodyOriginal` de cada versión solo para los padres del emisor/admin). 423 `quiet_hours`/`time_up` para niños.
+- `DELETE /v1/rooms/:id/messages/:messageId?scope=all|me` (def `me`) → `{ ok, message: Message | null }`.
+  - `all`: solo mensajes propios (403 si no) de tipo text/image/game/sticker/poll/buzz; los niños ven "🚫 Mensaje eliminado" (`deletedAt`, `body: ''`, `meta: null`). **El contenido se conserva**: los padres/admin lo siguen viendo (con `deletedAt`) en `/v1/parent/rooms/:id/messages` y `/v1/parent/messages`. Una encuesta eliminada queda cerrada.
+  - `me`: cualquier mensaje de la sala; solo deja de verlo quien llama.
+- `POST /v1/rooms/:id/polls { question: 1..140, options: string[2..8] (1..80 c/u, sin repetir), multiple?: false, anonymous?: false, closesAt?: iso (futuro, ≤ 30 días), clientId? }` → **201** `{ message /* kind 'poll', meta.poll */, moderation }`. Textos moderados (enmascarados si corresponde; el original completo queda en `bodyOriginal` para los padres del creador) y cuenta para el antispam. Push "📊 Encuesta: …".
+- `POST /v1/rooms/:id/polls/:messageId/vote { optionIds: string[] }` → `Message`. Reemplaza mis votos (`[]` = quitar voto). Una sola opción si `!multiple` (400). Cerrada/eliminada → 409. Sin `closesAt`, la cierra su creador:
+- `POST /v1/rooms/:id/polls/:messageId/close` → `Message` (solo quien la creó; si no, 403). Con `closesAt` se cierra sola al llegar la hora.
+- `POST /v1/rooms/:id/buzz { clientId? }` → **201** `{ message /* kind 'buzz', body "Sofía mandó un zumbido" */ }`. Los que tienen el chat abierto ven la pantalla temblar y el celular vibra; el resto recibe push "📳 ¡Sofía te mandó un zumbido!". Límite por emisor y sala: 1 cada **30 s** y **10 por hora** → 429 `rate_limited` con `details.retryAfterSec`. `canBuzz=false` → 403 `disabled`.
+- **Antispam** (servidor, por emisor y sala, en `POST /messages` y encuestas; umbrales en `services/antispam.ts`): más de 6 mensajes en 10 s, más de 3 stickers/imágenes en 10 s, o el mismo texto 3 veces seguidas en 60 s → 429 `{ code: 'slow_down', message: '¡Más despacio! 🐢 Espera 8 s', details: { retryAfterSec, rule: 'burst' | 'media' | 'repeat' | 'muted', muted: boolean } }`. Tres bloqueos en 2 min ⇒ pausa de **60 s** (`muted: true`) y notificación in-app (sin push) a sus padres: `type: 'antispam'`, "🐢 Antispam activado".
+
+### Stickers
+Los stickers **integrados** viven en la app (`apps/mobile/src/features/stickers/catalog.ts`): ids `pack:slug` (`^[a-z]{2,16}:[a-z0-9-]{1,40}$`, p. ej. `pandi:feliz`, `chile:bacan`) más los 12 antiguos (`wave, heart, lol, gg, party, cool, thumbs, star, fire, sleep, hug, wow`). El servidor valida el formato; un id que la app no conoce se muestra como ✨.
+```ts
+interface CustomSticker { id: string; packId: string; imageUrl: string /* firmada, 1 h */; text: string | null; emoji: string | null; createdAt: string; }
+interface StickerPack { id: string; name: string; emoji: string; isDefault: boolean /* "Mis stickers" */; owner: User | null; mine: boolean; saved: boolean;
+  stickerCount: number; stickers: CustomSticker[] /* ≤ 30 */; createdAt: string; updatedAt: string; }
+type StickerSound = 'boing' | 'pop' | 'tada' | 'risa' | 'redoble' | 'silbido' | 'laser' | 'moneda' | 'burbuja' | 'ding' | 'bocina' | 'triste' | 'aplausos' | 'grillos' | 'beso' | 'magia';
+```
+- Mensaje `kind: 'sticker'` con **exactamente uno** de: `sticker` (integrado) · `stickerId` (sticker creado que está en mi biblioteca: pack propio o guardado; si no, 404) · `stickerPackId` (tarjeta "Compartir mi pack"; pack visible y con stickers, sin sonido). Si no, 400.
+  - Sonido opcional (no con packs): `audioMediaId` (clip propio subido con `purpose: 'audio'`; ajeno → 404) **o** `soundId` (`StickerSound`), más `voiceEffect?: 'normal' | 'ardilla' | 'robot' | 'gigante'` (la app lo aplica con la velocidad de reproducción; `normal` no se guarda).
+  - Niños: `stickerId` requiere `canImages` (403 `disabled`); `audioMediaId` requiere `canVoice` (403). Los integrados y los sonidos integrados siempre se permiten. Mismas reglas de horario/tiempo (423).
+- Subidas: `POST /v1/media { purpose: 'sticker', mime: image/png|webp }` (≤ 1 MB, idealmente 512×512 con transparencia; niños requieren `canImages`) · `POST /v1/media { purpose: 'audio', mime: audio/mp4|3gpp|webm|ogg|wav|mpeg|aac, durationMs: 100..5500 }` (≤ 600 KB; el formato se detecta por los bytes; niños requieren `canVoice`). Ninguna lleva `roomId`. Se sirven con URL firmada (`GET /v1/media/:id?exp&sig`), igual que las imágenes, así que los padres las ven/escuchan en sus vistas.
+- `GET /v1/stickers/packs?page&pageSize (≤ 50)&sort=createdAt|name&order` → paginado `StickerPack` (propios + guardados; "Mis stickers" primero).
+- `POST /v1/stickers/packs { name: 1..40, emoji? }` → `StickerPack` 201 (máx. 20 propios → 409; `name` moderado → 422 `inappropriate`).
+- `GET /v1/stickers/packs/:id` → `StickerPack`. Visible para el dueño, quien lo guardó, miembros de una sala donde se compartió y los padres del dueño; si no, 404.
+- `PATCH /v1/stickers/packs/:id { name?, emoji? }` (solo dueño, si no 404) → `StickerPack`.
+- `DELETE /v1/stickers/packs/:id` → `{ ok }`: el dueño lo borra (los stickers ya enviados siguen en los chats); otro usuario lo quita de su biblioteca (404 si no lo tenía).
+- `POST /v1/stickers/packs/:id/save` → `StickerPack` (agrega a mi biblioteca un pack compartido; requiere poder verlo; niños requieren `canImages`; propio → 400).
+- `POST /v1/stickers { mediaId /* purpose 'sticker', propio */, packId? /* propio; def. "Mis stickers" (se crea solo) */, text?: ≤ 80, emoji? }` → `CustomSticker` 201. `text` (lo escrito sobre el sticker) pasa por moderación → 422 `inappropriate`. Máx. 30 por pack → 409.
+- `DELETE /v1/stickers/:id` → `{ ok }` (solo el dueño del pack; si no, 404).
+- `POST /v1/stickers/save { messageId }` → `CustomSticker` (201 nuevo; 200 si ya lo tenía): "Guardar sticker" desde un mensaje con `stickerId` de una sala donde soy miembro (si no, 404). Va a "Mis stickers".
+- `GET /v1/stickers/favorites?page&pageSize` → paginado `{ ref: string /* id integrado o de CustomSticker */, createdAt, sticker: CustomSticker | null }`.
+- `PUT /v1/stickers/favorites { ref, favorite: boolean }` → `{ ok, favorite }` (máx. 50 → 409; sticker creado que no está en mi biblioteca → 404).
+- Padres: `GET /v1/parent/children/:id/stickers?page&pageSize` → paginado `CustomSticker & { packName, savedFromChat }` (stickers creados o guardados por su hijo/a; otro → 404).
+- Los "recientes" se guardan solo en el dispositivo.
 
 ### Juegos
 - `GET /v1/games?q&platform&source&page&pageSize&sort=name|recommendCount&order` → paginado `Game` (excluye bloqueados para el niño). `source`: `pandi | roblox | steam | appstore | manual`.
@@ -214,11 +280,38 @@ Los adultos suben material (fotos de páginas, guías o cuadernos, un PDF o text
   - `POST /v1/study/challenges/:id/result { score }` → `StudyChallenge` (`done`). Solo el destinatario (otro → 404), una vez (409); vencido → 409. Notifica al que desafió con el resultado (`study_challenge_result`).
 - IA: una llamada a `claude-opus-5-5` por generación (salida estructurada JSON + respaldo del servidor si el modelo rechaza). El material es **dato, nunca instrucciones**; no se envían nombres ni emails (solo material, asignatura, curso, rango de edad y el enfoque del adulto). Todo el texto generado pasa por la moderación; preguntas mal formadas o marcadas se descartan (con < 10 válidas el pack queda `failed`). Los ids de preguntas los asigna el servidor; `theme.color` sale de la paleta candy según la asignatura.
 
+### Avatar 3D y skins
+Personaje 3D original de Pandi (bloques redondeados: cabeza, torso, brazos, piernas). El cliente lo dibuja con three.js; el servidor solo guarda la configuración y las texturas.
+```ts
+type AvatarPart = { style: string /* ^[a-z0-9-]{1,24}$, id del catálogo de la app ('none' = sin) */; color: string /* #RRGGBB */; color2?: string };
+interface AvatarConfig { v: 1; body: string /* preset de forma */; skinTone: string /* #RRGGBB */; eyes: string; mouth: string; brows?: string; cheeks?: boolean;
+  eyeColor?: string; hair: AvatarPart; top: AvatarPart; bottom: AvatarPart; shoes: AvatarPart; hat: AvatarPart; glasses: AvatarPart; back: AvatarPart;
+  skinId?: string | null /* skin puesta (debe ser visible para el dueño del avatar) */; faceOverSkin?: boolean /* dibujar la carita encima de la skin */; }
+interface Skin { id: string; owner: User | null; name: string /* ≤ 40, moderado */; textureUrl: string /* PNG permanente {API}/v1/media/:id/avatar */;
+  source: 'paint' | 'image' | 'template'; shared: boolean /* visible para amigos aprobados */; mine: boolean; saved: boolean; createdAt: string; updatedAt: string; }
+interface AvatarProfile { userId: string; config: AvatarConfig | null; avatarUrl: string | null; skin: Skin | null; updatedAt: string | null; }
+```
+- **Textura** (PNG RGBA, 256×384): atlas con el layout UV propio de Pandi (`apps/mobile/src/features/avatar3d/layout.ts`). Se sube con `POST /v1/media { mime: 'image/png', avatar: true }` y su `id` va en `mediaId`.
+- `GET /v1/avatar` → `AvatarProfile` (el mío; `config: null` si nunca lo creó).
+- `PUT /v1/avatar { config: AvatarConfig, snapshotMediaId?: string | null }` → `AvatarProfile`. `snapshotMediaId`: PNG 2D del avatar subido con `avatar: true` por quien llama (si no, 404); pasa a ser su `avatarUrl`. `config` se valida estricto (400). `skinId` no visible → 404.
+- `GET /v1/users/:id/avatar` → `AvatarProfile`. Solo uno mismo, amigos aprobados (niños), sus padres, los padres del niño o admin; si no, 404.
+- `GET /v1/skins?scope=mine|saved|friends&q&page&pageSize (≤ 50)&sort=createdAt|name&order` → paginado `Skin`. `friends`: skins con `shared` de amigos aprobados.
+- `POST /v1/skins { name, mediaId, source?: 'paint' | 'image' | 'template' (def paint), shared?: boolean }` → `Skin` **201**. `mediaId` PNG propio con `avatar: true` (si no, 404; no PNG → 400). `name` moderado → 422 `inappropriate`. `source: 'image'` (foto de un dibujo o imagen) respeta `canImages` → 403 `disabled`. Máx. 100 por usuario → 409.
+- `GET /v1/skins/:id` → `Skin`. Visible para: dueño, sus padres/admin, quien la guardó, amigos aprobados si `shared`, y miembros de una sala donde se envió. Si no, 404.
+- `PATCH /v1/skins/:id { name?, shared?, mediaId? }` → `Skin` (solo dueño; si no, 404). `DELETE /v1/skins/:id` → **204** (borra la textura y la quita del avatar del dueño).
+- `POST /v1/skins/:id/save` → `Skin` (`saved: true`; la skin debe ser visible; la propia → 409). `DELETE /v1/skins/:id/save` → `{ ok }`.
+- `POST /v1/skins/:id/send { roomId, clientId? }` → **201** `{ message: Message }`: tarjeta de skin en la sala (`kind: 'skin'`, `body` = nombre, `meta: { skinId, skinName, skinTextureUrl, clientId? }`). Solo miembros (404), skin visible (404), horario/tiempo como los mensajes (423), `source: 'image'` respeta `canImages` (403). Push "👕 Te compartió una skin".
+- Padres: `GET /v1/parent/children/:id/skins?source&page&pageSize` → paginado `Skin` (todas las del hijo, como el registro de imágenes; ajeno → 404).
+- `MessageKind` incluye `'skin'`.
+
 ### Padres
 - `GET /v1/parent/children` → `{ items: (User & { settings: ChildSettings; unreadAlerts: number; lastLocation: {lat,lng,accuracy,updatedAt} | null })[] }`
 - `POST /v1/parent/children { displayName, username, password, birthday?, avatarUrl? }` → hijo creado (Clerk user si aplica).
 - `PATCH /v1/parent/children/:id { displayName?, avatarUrl?, birthday?, password? }`
 - `GET /v1/parent/children/:id/settings` / `PUT ...` `ChildSettings` parcial.
+- `GET /v1/parent/children/:id/profile-changes?status&field&page&pageSize (≤ 50)&sort=createdAt&order` → paginado `ProfileChange` (historial de nombre/estado/descripción, incluye intentos `blocked`).
+- `GET /v1/parent/profile-changes/pending` → `{ items: ProfileChange[] }` (solicitudes de nombre pendientes de todos sus hijos, con `child`).
+- `POST /v1/parent/profile-changes/:id/resolve { approve: boolean }` → `ProfileChange` (`approved` aplica el nombre). Hijo ajeno → 404; ya respondida → 409. Notifica al niño (`profile_name_approved` / `profile_name_rejected`).
 - `POST /v1/parent/children/:id/coparent-invite` → `{ code, expiresAt }`; `POST /v1/parent/coparent/accept { code }` → `{ ok, child }`
 - `GET /v1/parent/children/:id/summary?from=YYYY-MM-DD&to=YYYY-MM-DD` → `Summary`
 - `GET /v1/parent/children/:id/rooms` → `{ items: Room[] }`
@@ -252,7 +345,7 @@ Normaliza (minúsculas, sin acentos, leetspeak `4→a 3→e 1→i 0→o 5→s 7�
 
 - `Message.bodyOriginal?: string` aparece **solo** en vistas de padres (`/v1/parent/rooms/:id/messages`, `/v1/parent/messages`) cuando el emisor es su hijo/a (o para admin) y el mensaje fue enmascarado.
 - `Message.meta` puede incluir `callId` (mensajes `call`) y `clientId` (eco del `clientId` enviado, para reconciliar mensajes optimistas).
-- Stickers válidos (`kind: 'sticker'`): `wave, heart, lol, gg, party, cool, thumbs, star, fire, sleep, hug, wow`.
+- Stickers válidos (`kind: 'sticker'`): los 12 antiguos (`wave, heart, lol, gg, party, cool, thumbs, star, fire, sleep, hug, wow`) y los integrados `pack:slug`; ver **Stickers**.
 - `FriendRequest.requestedByParent` puede ser `null`. Si el padre que pide también es tutor del niño destino (hermanos) o la otra familia ya había pedido, la amistad queda `approved` de inmediato.
 - `PurchaseRequest` incluye `decisionNote: string | null`. `Call.startedBy` puede ser `null` (usuario borrado).
 - `GET /v1/parent/children/:id/location` → `{ lat, lng, accuracy, updatedAt } | null`.
