@@ -3,7 +3,7 @@
  * chosen grade, Leitner boxes, missed questions and Aventura cosmetics. JSON in `prefs`.
  * Each pack lives in its own key (AsyncStorage entries on Android should stay small).
  */
-import type { StudyPack, StudyPackSummary, StudyProgress, StudyResultInput } from '@/lib/api-types';
+import type { StudyPack, StudyPackSummary, StudyProgress, StudyQuestion, StudyResultInput } from '@/lib/api-types';
 import { prefs } from '@/lib/storage';
 import { LEITNER_EMPTY, markMissed, type LeitnerData } from './logic/leitner';
 
@@ -16,6 +16,8 @@ const K = {
   wallet: 'learn:wallet',
   leitner: (id: string) => `learn:leitner:${id}`,
   missed: (id: string) => `learn:missed:${id}`,
+  seen: (id: string) => `learn:seen:${id}`,
+  bank: (id: string) => `learn:bank:${id}`,
 };
 
 async function read<T>(key: string, fallback: T): Promise<T> {
@@ -160,6 +162,20 @@ export async function updateMissed(packId: string, missed: string[], answeredRig
 
 export const getLeitner = (packId: string) => read<LeitnerData>(K.leitner(packId), LEITNER_EMPTY);
 export const setLeitner = (packId: string, data: LeitnerData) => write(K.leitner(packId), data);
+
+// ---------- Questions already seen + shared bank (built-in packs) ----------
+export const getSeen = (packId: string) => read<string[]>(K.seen(packId), []);
+
+export async function addSeen(packId: string, ids: string[]): Promise<string[]> {
+  const prev = await getSeen(packId);
+  const next = [...new Set([...prev, ...ids])].slice(-1500);
+  await write(K.seen(packId), next);
+  return next;
+}
+
+/** Offline copy of the AI-made questions that extend a built-in pack. */
+export const getBankCache = (packId: string) => read<StudyQuestion[]>(K.bank(packId), []);
+export const setBankCache = (packId: string, list: StudyQuestion[]) => write(K.bank(packId), list.slice(-400));
 
 // ---------- Wallet (Aventura cosmetics, local only) ----------
 export interface Wallet {

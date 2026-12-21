@@ -526,6 +526,13 @@ export interface ScreenTimeDay {
 // ---------- Learning (study packs generated from school material) ----------
 export type Subject = 'matematicas' | 'lenguaje' | 'ingles' | 'historia' | 'ciencias' | 'otro';
 
+/** `POST /v1/study/bank/generate`: AI-made questions added to a built-in pack's shared bank. */
+export interface StudyBankGenerateResult {
+  added: number;
+  items: StudyQuestion[];
+  reason: 'recent' | 'full' | 'daily_limit' | null;
+}
+
 export interface StudyQuestion {
   id: string;
   /** mc = alternativas, tf = verdadero/falso, fill = completar, order = ordenar, match = unir pares */

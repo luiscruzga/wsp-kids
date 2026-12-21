@@ -549,6 +549,26 @@ export const studyResults = pgTable(
   (t) => [index('study_results_child_pack_idx').on(t.childId, t.packId), index('study_results_child_created_idx').on(t.childId, t.createdAt)],
 );
 
+/**
+ * Shared library of AI-made questions for the built-in packs (`builtin:<subject>:<topic>:<grade>`):
+ * when a kid has seen every question of a built-in game, new ones are generated once and every other kid gets them too.
+ */
+export const studyBankQuestions = pgTable(
+  'study_bank_questions',
+  {
+    id: text().primaryKey(),
+    packId: text().notNull(),
+    /** Lowercased prompt, to never store the same question twice for a pack. */
+    promptKey: text().notNull(),
+    question: jsonb().$type<StudyQuestionData>().notNull(),
+    enabled: boolean().notNull().default(true),
+    createdBy: text().references(() => users.id, { onDelete: 'set null' }),
+    model: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('study_bank_pack_prompt_uq').on(t.packId, t.promptKey), index('study_bank_pack_created_idx').on(t.packId, t.createdAt), index('study_bank_creator_created_idx').on(t.createdBy, t.createdAt)],
+);
+
 /** packId is plain text (no FK) to keep challenges independent from pack deletion (cleaned up explicitly). */
 export const studyChallenges = pgTable(
   'study_challenges',
@@ -1050,6 +1070,7 @@ export type ChallengeRow = typeof challenges.$inferSelect;
 export type ChestRow = typeof chests.$inferSelect;
 export type AchievementRow = typeof achievements.$inferSelect;
 export type WallPostRow = typeof wallPosts.$inferSelect;
+export type StudyBankQuestionRow = typeof studyBankQuestions.$inferSelect;
 
 // ───────────────────────── creations (Taller games + Mundo Pandi worlds), clubs, parade, pets, tycoon ─────────────────────────
 

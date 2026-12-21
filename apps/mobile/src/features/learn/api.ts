@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect } from 'react';
 
 import { ApiError, del, get, patch, post, type Query } from '@/lib/api';
-import type { Paginated, StudyChallenge, StudyPack, StudyPackSummary, StudyProgress, StudyQuestion, StudyResultInput, StudyVocab } from '@/lib/api-types';
+import type { Paginated, StudyBankGenerateResult, StudyChallenge, StudyPack, StudyPackSummary, StudyProgress, StudyQuestion, StudyResultInput, StudyVocab } from '@/lib/api-types';
 import { getBuiltinPack, isBuiltin } from './content/builtin';
 import {
   flushQueue,
@@ -11,7 +11,9 @@ import {
   getLocalProgress,
   listDownloads,
   enqueueResult,
+  getBankCache,
   recordLocalProgress,
+  setBankCache,
   refreshDownload,
   removeDownload,
   saveDownload,
@@ -70,7 +72,7 @@ export function usePack(id: string | undefined) {
       if (isBuiltin(id)) {
         const pack = getBuiltinPack(id!);
         if (!pack) throw new ApiError(404, 'not_found', 'No encontramos este juego.');
-        return { pack, fromCache: false };
+        return { pack: withBank(pack, await loadBank(pack.id, signal)), fromCache: false };
       }
       try {
         const pack = await get<StudyPack>(`/v1/study-packs/${id}`, undefined, signal);
@@ -83,6 +85,48 @@ export function usePack(id: string | undefined) {
       }
     },
   });
+}
+
+// ---------- Shared question bank (built-in packs) ----------
+
+/** Built-in packs that can grow with AI-made questions (not the reading stories). */
+export const canGrow = (packId: string) => /^builtin:(matematicas|lenguaje|ingles|historia|ciencias|otro):[a-z0-9-]+:[1-8]$/.test(packId) && !packId.includes(':cuento-');
+
+/** AI-made questions for a built-in pack: from the server when online, else the saved copy. */
+async function loadBank(packId: string, signal?: AbortSignal): Promise<StudyQuestion[]> {
+  const cached = await getBankCache(packId);
+  if (!canGrow(packId)) return cached;
+  try {
+    const all: StudyQuestion[] = [];
+    for (let page = 1; page <= 8; page++) {
+      const r = await get<Paginated<StudyQuestion>>('/v1/study/bank', { packId, page, pageSize: 50 }, signal);
+      all.push(...r.items);
+      if (page >= r.totalPages) break;
+    }
+    if (all.length !== cached.length) await setBankCache(packId, all);
+    return all;
+  } catch {
+    return cached;
+  }
+}
+
+function withBank(pack: StudyPack, extra: StudyQuestion[]): StudyPack {
+  if (!extra.length) return pack;
+  const ids = new Set(pack.questions.map((q) => q.id));
+  const questions = [...pack.questions, ...extra.filter((q) => !ids.has(q.id))];
+  return { ...pack, questions, questionCount: questions.length };
+}
+
+/** Asks the server for new questions (made once with AI, then shared with every kid). Returns how many arrived. */
+export async function growPack(pack: StudyPack): Promise<number> {
+  if (!canGrow(pack.id)) return 0;
+  const examples = [...pack.questions]
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 12)
+    .map((q) => q.prompt.slice(0, 300));
+  const r = await post<StudyBankGenerateResult>('/v1/study/bank/generate', { packId: pack.id, title: pack.title, examples });
+  if (r.added > 0) await setBankCache(pack.id, [...(await getBankCache(pack.id)), ...r.items]);
+  return r.added;
 }
 
 export function useDownloadActions() {

@@ -247,6 +247,20 @@ ok(answersMatch(' 1.000 ', ['1000']) && normalizeAnswer('¡Hola!') === 'hola', '
   ok(s.phase === 'won' && s.hearts === 5 && s.coins > 0 && s.stages.length >= 5 && s.stages.length <= 8 && s.stages.at(-1)!.boss, 'adventure perfect run wins');
 }
 {
+  const pool = quizPool(pack, 9);
+  let s = adventureInit(pool, 9);
+  ok(s.stages.at(-1)!.hp >= 10 && s.stages[0]!.hp >= 3, 'monsters are tougher (boss 10 HP)');
+  ok(s.pool.every((q, i) => i === 0 || s.pool[i - 1]!.difficulty <= q.difficulty), 'questions go from easy to hard');
+  s = adventureReducer(s, { type: 'enter' });
+  s = adventureReducer(s, { type: 'answer', choice: s.current!.answer });
+  s = adventureReducer(s, { type: 'continue' });
+  const before = s.monsterHp;
+  const wrong = (s.current!.answer + 1) % s.current!.options.length;
+  s = adventureReducer(s, { type: 'answer', choice: wrong });
+  ok(s.healed && s.monsterHp === before + 1 && s.hearts === 4, 'a wrong answer lets the monster heal');
+  ok(s.asked.length === 2, 'asked questions are tracked');
+}
+{
   const pairs = pairPool(getBuiltinPack('builtin:ingles:animals:3')!);
   let s = memoryInit(pairs, 9, 6);
   for (const pid of [...new Set(s.cards.map((c) => c.pairId))]) {

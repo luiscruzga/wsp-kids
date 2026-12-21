@@ -102,6 +102,7 @@ export default function AdventureGame({ pack, seed, paused, missed, onFinish, me
         correct: s.correct,
         total: Math.max(1, s.answered),
         missedIds: s.missed,
+        questionIds: s.asked,
         coins: s.coins,
         stars: s.phase === 'lost' ? (s.stage >= Math.floor(s.stages.length / 2) ? 1 : 0) : s.hearts >= s.maxHearts - 1 ? 3 : s.hearts >= 2 ? 2 : 1,
         headline: s.phase === 'won' ? `¡Venciste a ${monster.name}! 🏆` : `${monster.name} ganó esta vez. ¡Inténtalo de nuevo!`,
@@ -180,6 +181,9 @@ export default function AdventureGame({ pack, seed, paused, missed, onFinish, me
             {monster.boss ? '👑 ' : ''}
             {monster.name}
           </Text>
+          <Text variant="tiny" color={palette.ink} style={{ fontWeight: '800' }}>
+            ❤️ {s.monsterHp}/{monster.hp}
+          </Text>
           <ProgressBar value={s.monsterHp / monster.hp} color={palette.danger} style={{ width: 120 }} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
@@ -224,7 +228,7 @@ export default function AdventureGame({ pack, seed, paused, missed, onFinish, me
       )}
       {s.phase === 'hurt' && q && (
         <View style={{ gap: 10 }}>
-          <Feedback ok={false} text={`¡Auch! ${monster.name} te golpeó`} sub={`La respuesta era: ${q.options[q.answer]}${q.explanation ? ` · ${q.explanation}` : ''}`} />
+          <Feedback ok={false} text={`¡Auch! ${monster.name} te golpeó${s.healed ? ' y recuperó vida 💚' : ''}`} sub={`La respuesta era: ${q.options[q.answer]}${q.explanation ? ` · ${q.explanation}` : ''}`} />
           <Button label={s.hearts <= 0 ? 'Ver resultado' : 'Seguir peleando'} iconRight={ArrowRight} onPress={() => dispatch({ type: 'continue' })} />
         </View>
       )}

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { BookOpen, Home, LayoutGrid, Pause, Play, RotateCcw, X } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,15 +9,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal, Button, EmptyState, IconButton, PandiLoader, Segmented, Text, useDialog, useToast } from '@/components/ui';
 import { useMe } from '@/hooks/queries';
 import { ApiError } from '@/lib/api';
+import type { StudyPack } from '@/lib/api-types';
 import { formatNumber } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
-import { answerChallenge, createChallenge, usePack, useSaveResult, type SaveStatus } from '../api';
+import { answerChallenge, canGrow, createChallenge, growPack, learnKeys, usePack, useSaveResult, type SaveStatus } from '../api';
 import { isBuiltin } from '../content/builtin';
 import { GAMES, availableGames, isGameId, type GameId } from '../games';
 import { starsFor, type GameOutcome } from '../logic/pool';
 import { newSeed } from '../rng';
-import { getMissed, updateMissed } from '../store';
+import { addSeen, getMissed, getSeen, updateMissed } from '../store';
 import { PACE_OPTIONS } from '../pace';
 import { usePace } from '../usePace';
 import { trackPlay } from '@/features/progress/track';
@@ -69,6 +71,9 @@ const COMPONENTS: Record<GameId, ComponentType<GameProps>> = {
   picture: PictureWordGame,
 };
 
+/** Below this many unseen questions, the pack is "exhausted" and grows with AI. */
+const UNSEEN_MIN = 8;
+
 export interface PlayerParams {
   packId: string;
   game: string;
@@ -105,6 +110,9 @@ export function Player(params: PlayerParams) {
   const [paused, setPaused] = useState(false);
   const [reading, setReading] = useState(false);
   const [missed, setMissed] = useState<string[] | null>(null);
+  const [seen, setSeen] = useState<string[] | null>(null);
+  const qc = useQueryClient();
+  const growing = useRef(false);
   const [finished, setFinished] = useState<Finished | null>(null);
   const started = useRef(Date.now());
   const ids = params.ids ? params.ids.split(',').filter(Boolean) : undefined;
@@ -113,13 +121,25 @@ export function Player(params: PlayerParams) {
   useEffect(() => {
     let alive = true;
     getMissed(params.packId).then((m) => alive && setMissed(m));
+    getSeen(params.packId).then((m) => alive && setSeen(m));
     return () => {
       alive = false;
     };
   }, [params.packId, round]);
 
-  const pack = q.data?.pack;
+  const fullPack = q.data?.pack;
   const gameId = isGameId(params.game) ? params.game : null;
+  // Built-in packs: play the questions the kid hasn't seen yet first (plus the ones they missed).
+  const pack = useMemo(() => {
+    if (!fullPack || !gameId || ids || challengeMode || !isBuiltin(fullPack.id) || !seen?.length) return fullPack;
+    const old = new Set(seen);
+    const again = new Set(missed ?? []);
+    const fresh = fullPack.questions.filter((x) => !old.has(x.id) || again.has(x.id));
+    if (fresh.length < UNSEEN_MIN) return fullPack;
+    const slim = { ...fullPack, questions: fresh, questionCount: fresh.length };
+    return availableGames(slim).includes(gameId) ? slim : fullPack;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullPack, gameId, seen, missed, challengeMode, params.ids]);
   const meta = gameId ? GAMES[gameId] : null;
 
   const exit = async () => {
@@ -140,6 +160,7 @@ export function Player(params: PlayerParams) {
     trackPlay({ kind: 'learn', gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, category: pack.subject }); // progress: XP ×2, challenges
     const right = (outcome.questionIds ?? []).filter((id) => !outcome.missedIds.includes(id));
     updateMissed(pack.id, outcome.missedIds, right).catch(() => {});
+    if (fullPack) trackSeen(fullPack, [...(outcome.questionIds ?? []), ...outcome.missedIds]);
     const status = await saveResult(pack.id, { game: gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, missedIds: outcome.missedIds.length ? outcome.missedIds : undefined }, stars);
     let challenge: Finished['challenge'];
     if (params.challengeTo && outcome.questionIds?.length) {
@@ -166,6 +187,32 @@ export function Player(params: PlayerParams) {
     }
     setFinished((f) => (f ? { ...f, save: status, challenge } : f));
     if (status === 'queued') toast.show({ title: 'Jugaste sin internet', message: 'Guardaremos tu resultado cuando vuelvas a conectarte.', tone: 'info' });
+  };
+
+  /** Remembers what the kid saw; when almost nothing new is left, asks for new AI-made questions (shared library). */
+  const trackSeen = (full: StudyPack, shown: string[]) => {
+    const own = new Set(full.questions.map((x) => x.id));
+    const ids = shown.map((id) => id.replace(/#s$/, '')).filter((id) => own.has(id));
+    if (!ids.length) return;
+    addSeen(full.id, ids)
+      .then((all) => {
+        const old = new Set(all);
+        const left = full.questions.filter((x) => !old.has(x.id)).length;
+        if (left >= UNSEEN_MIN || growing.current || me.data?.role !== 'child' || !canGrow(full.id)) return;
+        growing.current = true;
+        return growPack(full)
+          .then((n) => {
+            if (n > 0) {
+              qc.invalidateQueries({ queryKey: learnKeys.pack(full.id) });
+              toast.show({ title: '¡Preguntas nuevas! 🧠✨', message: `Llegaron ${n} desafíos nuevos para este juego.`, tone: 'success' });
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            growing.current = false;
+          });
+      })
+      .catch(() => {});
   };
 
   const replay = () => {
@@ -206,7 +253,7 @@ export function Player(params: PlayerParams) {
   );
 
   let body: ReactNode;
-  if (q.isLoading || missed === null || !pace.ready) body = <PandiLoader />;
+  if (q.isLoading || missed === null || seen === null || !pace.ready) body = <PandiLoader />;
   else if (!pack || !gameId || !meta) {
     body = <EmptyState emoji="🧩" title="No encontramos este juego" message={q.error instanceof ApiError && q.error.status === 0 ? 'Parece que no hay internet y este material no está descargado.' : 'Puede que ya no esté disponible.'} action={<Button label="Volver a Aprender" icon={Home} onPress={() => router.replace('/app/learn')} />} />;
   } else if (!availableGames(pack).includes(gameId) && !ids) {

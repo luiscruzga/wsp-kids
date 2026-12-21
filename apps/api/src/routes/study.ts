@@ -34,7 +34,8 @@ import {
   zStudyQuestion,
   zStudyVocab,
 } from '../services/study.js';
-import { studyAiAvailable } from '../services/study-ai.js';
+import { StudyGenerationError, studyAiAvailable } from '../services/study-ai.js';
+import { bankPage, generateBankQuestions, parseBankPack } from '../services/study-bank.js';
 import type { AppEnv } from '../types.js';
 
 /** Max generations (create + regenerate) per adult in a rolling 24 h window. */
@@ -420,6 +421,37 @@ studyRoutes.post('/study/builtin-results', rateLimit('study-results', 30, 60_000
     missedIds: input.missedIds ?? [],
   });
   return c.body(null, 204);
+});
+
+// ── Shared question bank for built-in packs ──
+
+const zBankPackId = z.string().max(80).regex(/^builtin:[\w:.-]+$/, 'packId debe empezar con builtin:');
+
+/** AI-made questions that extend a built-in pack (shared by every kid). Paginated, oldest first. */
+studyRoutes.get('/study/bank', async (c) => {
+  const db = c.get('db');
+  const q = query(c, z.object({ packId: zBankPackId, page: z.coerce.number().int().min(1).max(1000).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(50) }).strict());
+  const { items, total } = await bankPage(db, q.packId, q.page, q.pageSize);
+  return c.json(paged(items, total, q.page, q.pageSize));
+});
+
+/** The kid has seen every question of a built-in pack: create new ones with AI and keep them in the shared bank. */
+studyRoutes.post('/study/bank/generate', rateLimit('study-bank', 4, 10 * 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  requireChild(user);
+  const input = await body(c, z.object({ packId: zBankPackId, title: zTitle, examples: z.array(z.string().trim().min(1).max(300)).max(15).default([]) }).strict());
+  const pack = parseBankPack(input.packId);
+  if (!pack) throw badRequest('Este juego no admite preguntas nuevas');
+  if (!studyAiAvailable()) throw aiUnavailable();
+  const title = cleanOrThrow(input.title, 'El título') ?? 'Juego de Pandi';
+  try {
+    const out = await generateBankQuestions(db, { packId: input.packId, pack, title, examples: input.examples.filter((e) => !isFlagged([e])), userId: user.id });
+    return c.json({ added: out.added.length, items: out.added, reason: out.reason ?? null }, out.added.length ? 201 : 200);
+  } catch (e) {
+    if (e instanceof StudyGenerationError) throw new ApiError(502, 'upstream', 'No pudimos crear preguntas nuevas ahora. Intenta más tarde.');
+    throw e;
+  }
 });
 
 // ── Challenges (async, between approved friends) ──
