@@ -20,6 +20,8 @@ export interface BlockDef {
   opacity?: number;
   /** Kid level needed to use it (undefined = free from the start). */
   level?: number;
+  /** Placed with its own tool (not shown in the block palette). */
+  special?: boolean;
 }
 
 const B = (index: number, id: string, name: string, emoji: string, color: string, extra: Partial<BlockDef> = {}): BlockDef => ({ index, id, name, emoji, color, ...extra });
@@ -43,7 +45,12 @@ export const BLOCKS: BlockDef[] = [
   B(16, 'frutilla', 'Frutilla', '🍓', palette.danger, { level: 11 }),
   B(17, 'tinta', 'Tinta', '🖤', palette.ink2, { level: 13 }),
   B(18, 'oro', 'Oro', '🥇', '#FFD95A', { level: 16 }),
+  // index 19 = PORTAL in logic.ts (the API mirrors it)
+  B(19, 'portal', 'Portal', '🌀', palette.grape, { opacity: 0.7, special: true }),
 ];
+
+/** Blocks shown in the palette. */
+export const PALETTE_BLOCKS = BLOCKS.filter((b) => !b.special);
 
 export const BLOCK_BY_INDEX: (BlockDef | undefined)[] = (() => {
   const a: (BlockDef | undefined)[] = [];
@@ -61,8 +68,14 @@ export const WORLD_COLORS = {
   skyNight: palette.night3,
   ground: '#B9EC6A',
   groundEdge: '#8CC63F',
+  /** Freshly grown meadow (fades into the normal green). */
+  groundNew: '#E4F99B',
+  dirt: '#A9714B',
   grid: palette.ink,
   ghost: palette.sunshine,
+  portalRing: palette.sunshine,
+  portalIdle: palette.paper,
+  portalSwirl: palette.grape,
 } as const;
 
 /** `level` null = adult / no level system: everything is free. */

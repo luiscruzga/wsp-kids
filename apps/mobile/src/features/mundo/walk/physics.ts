@@ -9,7 +9,7 @@
  * places a walker can really reach, so any shared world can be conquered without the owner
  * setting anything up. Whoever collects them all fastest holds the world's flag.
  */
-import { getBlock, SX, SY, SZ, type World } from '../logic';
+import { areaOf, cellOf, getBlock, inArea, keyOf, LEGACY_OFFSET, livePortals, PORTAL, SY, type Area, type Cell, type World } from '../logic';
 
 export const HALF = 0.3;
 export const HEIGHT = 1.5;
@@ -44,12 +44,12 @@ export interface WalkInput {
 export const solidAt = (w: World, x: number, y: number, z: number): boolean => {
   if (y < 0) return true; // the meadow
   const b = getBlock(w, x, y, z);
-  return b !== 0 && b !== WATER;
+  return b !== 0 && b !== WATER && b !== PORTAL;
 };
 
-/** Standable cell: free for the body, solid (or meadow) under it. */
-export const canStand = (w: World, x: number, y: number, z: number) =>
-  x >= 0 && z >= 0 && x < SX && z < SZ && y >= 0 && y < SY + 2 && !solidAt(w, x, y, z) && !solidAt(w, x, y + 1, z) && solidAt(w, x, y - 1, z);
+/** Standable cell: free for the body, solid (or meadow) under it, on the island. */
+export const canStand = (w: World, x: number, y: number, z: number, area: Area = areaOf(w)) =>
+  inArea(area, x, z) && y >= 0 && y < SY + 2 && !solidAt(w, x, y, z) && !solidAt(w, x, y + 1, z) && solidAt(w, x, y - 1, z);
 
 function hits(w: World, x: number, y: number, z: number): boolean {
   const x0 = Math.floor(x - HALF + EPS);
@@ -66,8 +66,8 @@ export function makeWalker(spawn: { x: number; y: number; z: number }): Walker {
   return { x: spawn.x + 0.5, y: spawn.y, z: spawn.z + 0.5, vx: 0, vy: 0, vz: 0, onGround: true, yaw: 0, wet: false };
 }
 
-/** Advances the walker. Call with small steps (≤ 1/30 s). */
-export function stepWalker(w: World, p: Walker, inp: WalkInput, dt: number): Walker {
+/** Advances the walker. Call with small steps (≤ 1/30 s). `area`: pass it in loops (it costs a pass over the blocks). */
+export function stepWalker(w: World, p: Walker, inp: WalkInput, dt: number, area: Area = areaOf(w)): Walker {
   const len = Math.hypot(inp.x, inp.z);
   const k = len > 1 ? 1 / len : 1;
   p.wet = getBlock(w, Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z)) === WATER;
@@ -87,13 +87,13 @@ export function stepWalker(w: World, p: Walker, inp: WalkInput, dt: number): Wal
 
   // horizontal, one axis at a time (slides along walls); auto-hop on a one-block step
   let blocked = false;
-  const nx = Math.min(SX - HALF, Math.max(HALF, p.x + p.vx * dt));
+  const nx = Math.min(area.x1 - HALF, Math.max(area.x0 + HALF, p.x + p.vx * dt));
   if (!hits(w, nx, p.y, p.z)) p.x = nx;
   else {
     blocked = true;
     p.vx = 0;
   }
-  const nz = Math.min(SZ - HALF, Math.max(HALF, p.z + p.vz * dt));
+  const nz = Math.min(area.z1 - HALF, Math.max(area.z0 + HALF, p.z + p.vz * dt));
   if (!hits(w, p.x, p.y, nz)) p.z = nz;
   else {
     blocked = true;
@@ -148,30 +148,35 @@ function mulberry(seed: number) {
   };
 }
 
-/** Stable hash of the blocks (same world → same stars for everyone). */
+/**
+ * Stable hash of the blocks (same world → same stars for everyone). Cells are hashed with the old
+ * 24 × 24 key, so worlds made before the big grid keep their stars (and their flag times).
+ */
 export function worldSeed(w: World): number {
   let h = 2166136261;
   for (const k of [...w.keys()].sort((a, b) => a - b)) {
-    h = Math.imul(h ^ k, 16777619);
+    const c = cellOf(k);
+    h = Math.imul(h ^ (c.x - LEGACY_OFFSET + (c.z - LEGACY_OFFSET) * 24 + c.y * 576), 16777619);
     h = Math.imul(h ^ (w.get(k) ?? 0), 16777619);
   }
   return h >>> 0;
 }
 
-/** Where visitors appear: a free meadow cell near the front-middle edge. */
-export function spawnSpot(w: World): Spot {
-  const cx = Math.floor(SX / 2);
-  for (let r = 0; r < SX; r++)
-    for (let z = SZ - 1; z >= Math.max(0, SZ - 1 - r); z--)
-      for (const x of [cx - r, cx + r]) if (x >= 0 && x < SX && canStand(w, x, 0, z)) return { x, y: 0, z };
-  for (let y = 0; y < SY + 1; y++) for (let z = 0; z < SZ; z++) for (let x = 0; x < SX; x++) if (canStand(w, x, y, z)) return { x, y, z };
-  return { x: cx, y: SY, z: SZ - 1 };
+/** Where visitors appear: a free meadow cell near the front-middle edge of the island. */
+export function spawnSpot(w: World, area: Area = areaOf(w)): Spot {
+  const cx = Math.floor((area.x0 + area.x1) / 2);
+  const wide = area.x1 - area.x0;
+  for (let r = 0; r < wide; r++)
+    for (let z = area.z1 - 1; z >= Math.max(area.z0, area.z1 - 1 - r); z--)
+      for (const x of [cx - r, cx + r]) if (x >= area.x0 && x < area.x1 && canStand(w, x, 0, z, area)) return { x, y: 0, z };
+  for (let y = 0; y < SY + 1; y++) for (let z = area.z0; z < area.z1; z++) for (let x = area.x0; x < area.x1; x++) if (canStand(w, x, y, z, area)) return { x, y, z };
+  return { x: cx, y: SY, z: area.z1 - 1 };
 }
 
-const sk = (x: number, y: number, z: number) => x + z * 32 + y * 1024;
+const sk = (x: number, y: number, z: number) => x + z * 256 + y * 65536;
 
 /** Cells a walker can get to from `from`: walk flat, hop up one block, drop any height. */
-export function reachable(w: World, from: Spot): Spot[] {
+export function reachable(w: World, from: Spot, area: Area = areaOf(w)): Spot[] {
   const seen = new Set<number>([sk(from.x, from.y, from.z)]);
   const out: Spot[] = [from];
   for (let i = 0; i < out.length; i++) {
@@ -179,15 +184,15 @@ export function reachable(w: World, from: Spot): Spot[] {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const x = c.x + dx;
       const z = c.z + dz;
-      if (x < 0 || z < 0 || x >= SX || z >= SZ) continue;
+      if (!inArea(area, x, z)) continue;
       let y = -1;
-      if (canStand(w, x, c.y, z)) y = c.y;
-      else if (canStand(w, x, c.y + 1, z) && !solidAt(w, c.x, c.y + 2, c.z)) y = c.y + 1; // hop up (needs head room)
+      if (canStand(w, x, c.y, z, area)) y = c.y;
+      else if (canStand(w, x, c.y + 1, z, area) && !solidAt(w, c.x, c.y + 2, c.z)) y = c.y + 1; // hop up (needs head room)
       else if (!solidAt(w, x, c.y, z) && !solidAt(w, x, c.y + 1, z)) {
         // step off and fall
         let yy = c.y - 1;
         while (yy >= 0 && !solidAt(w, x, yy - 1, z) && !solidAt(w, x, yy, z)) yy--;
-        if (yy >= 0 && canStand(w, x, yy, z)) y = yy;
+        if (yy >= 0 && canStand(w, x, yy, z, area)) y = yy;
       }
       if (y < 0) continue;
       const key = sk(x, y, z);
@@ -204,8 +209,9 @@ export function reachable(w: World, from: Spot): Spot[] {
  * preferring high places (roofs, towers) so the builder's work is what you climb.
  */
 export function placeStars(w: World, n = 5): { spawn: Spot; stars: Spot[] } {
-  const spawn = spawnSpot(w);
-  const cells = reachable(w, spawn).filter((c) => Math.abs(c.x - spawn.x) + Math.abs(c.z - spawn.z) + c.y >= 4);
+  const area = areaOf(w);
+  const spawn = spawnSpot(w, area);
+  const cells = reachable(w, spawn, area).filter((c) => Math.abs(c.x - spawn.x) + Math.abs(c.z - spawn.z) + c.y >= 4);
   const rnd = mulberry(worldSeed(w) ^ 0x51ed270b);
   const stars: Spot[] = [];
   const pool = cells.map((c) => ({ c, r: rnd() }));
@@ -236,4 +242,36 @@ export function touchedStar(p: Walker, stars: Spot[], taken: boolean[]): number 
     if (Math.abs(p.x - (s.x + 0.5)) < 0.75 && Math.abs(p.z - (s.z + 0.5)) < 0.75 && p.y > s.y - 1.2 && p.y < s.y + 1.4) return i;
   }
   return -1;
+}
+
+/* ───────────── portals ───────────── */
+
+/** Target of the linked portal the walker is standing in, or null. */
+export function portalUnder(w: World, p: Walker): { key: number; target: string } | null {
+  const x = Math.floor(p.x);
+  const z = Math.floor(p.z);
+  for (const dy of [0.2, 1]) {
+    const y = Math.floor(p.y + dy);
+    if (getBlock(w, x, y, z) !== PORTAL) continue;
+    let by = y;
+    while (by > 0 && getBlock(w, x, by - 1, z) === PORTAL) by--;
+    const key = keyOf(x, by, z);
+    const target = w.portals.get(key);
+    return target ? { key, target } : { key, target: '' };
+  }
+  return null;
+}
+
+/**
+ * Where you appear when you arrive through a portal: next to the portal of this world that leads
+ * back to where you came from (`from` = that world's target text). Null when there is none.
+ */
+export function arrivalSpot(w: World, from: string, area: Area = areaOf(w)): Spot | null {
+  const back = livePortals(w).find((p) => p.target === from);
+  if (!back) return null;
+  const b: Cell = back.base;
+  for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] as const)
+    for (const dy of [0, 1, -1, 2])
+      if (canStand(w, b.x + dx, b.y + dy, b.z + dz, area)) return { x: b.x + dx, y: b.y + dy, z: b.z + dz };
+  return null;
 }

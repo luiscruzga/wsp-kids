@@ -1,6 +1,7 @@
 /**
  * Touch / mouse gestures for the world view, shared by web and native (PanResponder):
- * one finger drags = orbit, two fingers = zoom (pinch) + pan, a short still touch = tap.
+ * one finger drags = orbit (or slides the view in the scene's 'pan' mode), two fingers = zoom
+ * (pinch) + pan, a short still touch = tap.
  * Everything is written straight into the scene (no React re-renders).
  */
 import { useMemo, useRef } from 'react';
@@ -74,7 +75,10 @@ export function useWorldGestures(get: () => MundoScene | null, onTap: (x: number
         s.lx = pageX;
         s.ly = pageY;
         s.moved = Math.max(s.moved, Math.hypot(pageX - s.x, pageY - s.y));
-        if (s.moved > TAP_SLOP && scene) scene.rotate(dx, dy);
+        if (s.moved > TAP_SLOP && scene) {
+          if (scene.dragMode === 'pan') scene.pan(dx, dy);
+          else scene.rotate(dx, dy);
+        }
       },
       onPanResponderRelease: () => {
         const s = st.current;

@@ -12,6 +12,7 @@ import { forgetLocal, shareWorld, syncChanged } from '@/features/creations/sync'
 import { useRemixWorld } from '@/features/creations/remix-world';
 import { BLOCKS, isUnlocked } from '@/features/mundo/blocks';
 import { BLUEPRINTS } from '@/features/mundo/blueprints';
+import { SX, SZ, START_SIZES, type WorldSize } from '@/features/mundo/logic';
 import { cleanName, createWorld, deleteWorld, MAX_NAME, MAX_WORLDS, renameWorld, useMundo, type WorldMeta } from '@/features/mundo/store';
 import { HOW_TO_LEVEL_UP, useMundoLevel } from '@/features/mundo/useMundoLevel';
 import { useMe } from '@/hooks/queries';
@@ -31,6 +32,7 @@ export default function MundoHub() {
   const reduced = useReducedMotion();
   const [gridW, setGridW] = useState(0);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [worldSize, setWorldSize] = useState<WorldSize>('grande');
   const isKid = useMe().data?.role === 'child';
   const [tab, setTab] = useState<'mine' | 'friends'>('mine');
   const remix = useRemixWorld();
@@ -63,7 +65,7 @@ export default function MundoHub() {
       setNaming(null);
       return;
     }
-    const id = createWorld(name);
+    const id = createWorld(name, { size: worldSize });
     setNaming(null);
     if (id) open(id);
   };
@@ -191,6 +193,22 @@ export default function MundoHub() {
         footer={<Button label={naming?.id ? 'Guardar' : '¡A construir!'} full disabled={!cleanName(naming?.name ?? '')} onPress={confirmName} />}
       >
         <TextField label="Nombre del mundo" value={naming?.name ?? ''} onChangeText={(name) => setNaming((n) => (n ? { ...n, name } : n))} maxLength={MAX_NAME} autoFocus onSubmitEditing={confirmName} returnKeyType="done" />
+        {naming && !naming.id ? (
+          <View style={{ gap: 6, marginTop: 12 }}>
+            <Text variant="bodyBold">¿De qué tamaño?</Text>
+            <Segmented
+              value={worldSize}
+              onChange={setWorldSize}
+              options={[
+                { value: 'grande', label: `🏝️ Grande · ${START_SIZES.grande}` },
+                { value: 'gigante', label: `🌋 Gigante · ${START_SIZES.gigante}` },
+              ]}
+            />
+            <Text variant="small" muted>
+              Tu mundo crece solo cuando construyes cerca del borde, hasta {SX} × {SZ} bloques.
+            </Text>
+          </View>
+        ) : null}
       </AppModal>
     </Screen>
   );

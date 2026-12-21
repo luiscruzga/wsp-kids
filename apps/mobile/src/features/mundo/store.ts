@@ -6,6 +6,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 import { prefs } from '@/lib/storage';
 
+import { newWorld, serialize, START_SIZES, type WorldSize } from './logic';
+
 export const MAX_WORLDS = 12;
 export const MAX_NAME = 24;
 
@@ -87,13 +89,21 @@ export function useMundo(): MundoData {
 
 export const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 
-export function createWorld(name: string): string | null {
+/**
+ * New local world. `size` = the meadow it starts with (it grows as the kid builds); `serialized`
+ * = blocks to start with (a remix or a world made behind a portal).
+ */
+export function createWorld(name: string, opts: { size?: WorldSize; serialized?: string; blocks?: number } = {}): string | null {
   if (data.worlds.length >= MAX_WORLDS) return null;
   const id = `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  set({ worlds: [{ id, name: cleanName(name) || 'Mi mundo', updatedAt: Date.now(), blocks: 0 }, ...data.worlds] });
+  set({ worlds: [{ id, name: cleanName(name) || 'Mi mundo', updatedAt: Date.now(), blocks: opts.blocks ?? 0 }, ...data.worlds] });
   void saveIndex();
+  void write(worldKey(id), opts.serialized ?? serialize(newWorld(START_SIZES[opts.size ?? 'grande'])));
   return id;
 }
+
+/** Current local worlds (outside React). */
+export const worldsNow = () => data.worlds;
 
 export function renameWorld(id: string, name: string) {
   const clean = cleanName(name);

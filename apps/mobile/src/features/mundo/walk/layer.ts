@@ -11,9 +11,9 @@ import { makeTexture, partGeometry } from '@/features/avatar3d/scene';
 import type { AvatarConfig } from '@/lib/api-types';
 import { palette } from '@/theme/tokens';
 
-import type { World } from '../logic';
+import { areaOf, type Area, type World } from '../logic';
 import type { MundoScene } from '../scene';
-import { makeWalker, placeStars, stepWalker, touchedStar, type Spot, type WalkInput, type Walker } from './physics';
+import { arrivalSpot, makeWalker, placeStars, portalUnder, stepWalker, touchedStar, type Spot, type WalkInput, type Walker } from './physics';
 
 const U = 0.1;
 const AVATAR_SCALE = 0.4;
@@ -23,6 +23,8 @@ export interface WalkEvents {
   onStar?: (taken: number, total: number) => void;
   onJump?: () => void;
   onLand?: () => void;
+  /** Walked into a portal: where it leads ('' = a portal that leads nowhere yet). */
+  onPortal?: (target: string) => void;
 }
 
 export class WalkLayer {
@@ -42,6 +44,9 @@ export class WalkLayer {
   private stride = 0;
   private wasGround = true;
   private squash = 0;
+  private area: Area;
+  /** Portal the walker is inside (it must step out before the same one fires again). */
+  private inPortal: number | null = null;
 
   constructor(
     private scene: MundoScene,
@@ -50,15 +55,19 @@ export class WalkLayer {
     texture: Img,
     private events: WalkEvents = {},
     starCount = 5,
+    /** Arrived through a portal of this world that leads back to `arrivalFrom`: appear next to it. */
+    arrivalFrom?: string,
   ) {
+    this.area = areaOf(world);
     const plan = placeStars(world, starCount);
-    this.walker = makeWalker(plan.spawn);
+    const arrival = arrivalFrom ? arrivalSpot(world, arrivalFrom, this.area) : null;
+    this.walker = makeWalker(arrival ?? plan.spawn);
     this.stars = plan.stars;
     this.taken = plan.stars.map(() => false);
     this.buildAvatar(config, texture);
     this.buildStars();
     scene.scene.add(this.root);
-    scene.dist = 12;
+    scene.zoom(12 / scene.dist);
     scene.pitch = 0.6;
     scene.yaw = 0;
     this.follow(1);
@@ -160,7 +169,13 @@ export class WalkLayer {
       while (this.acc >= STEP) {
         const vyBefore = p.vy;
         const groundBefore = p.onGround;
-        stepWalker(this.world, p, input, STEP);
+        stepWalker(this.world, p, input, STEP, this.area);
+        const portal = portalUnder(this.world, p);
+        if (!portal) this.inPortal = null;
+        else if (this.inPortal !== portal.key) {
+          this.inPortal = portal.key;
+          this.events.onPortal?.(portal.target);
+        }
         if (groundBefore && !p.onGround && p.vy > 2) this.events.onJump?.();
         if (!groundBefore && p.onGround && vyBefore < -6) {
           this.squash = 1;

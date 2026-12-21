@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { ArrowLeft, Copy, Footprints, ScanSearch } from 'lucide-react-native';
+import { ArrowLeft, Copy, Expand, Footprints, ScanSearch, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -10,7 +10,7 @@ import { LikeButton } from '@/features/creations/LikeButton';
 import { useRemixWorld } from '@/features/creations/remix-world';
 import { reportPlay } from '@/features/creations/sync';
 import { BLOCKS } from '@/features/mundo/blocks';
-import { deserialize, type World } from '@/features/mundo/logic';
+import { deserialize, newWorld, type World } from '@/features/mundo/logic';
 import { MundoView } from '@/features/mundo/MundoView';
 import type { MundoScene } from '@/features/mundo/scene';
 import { useActivity } from '@/features/presence/activity';
@@ -33,7 +33,7 @@ export default function MundoVisitScreen() {
   const remix = useRemixWorld();
   const isKid = useMe().data?.role === 'child';
   const scene = useRef<MundoScene | null>(null);
-  const world = useRef<World>(new Map());
+  const world = useRef<World>(newWorld());
   const [failed, setFailed] = useState(false);
   const c = q.data?.kind === 'world' ? q.data : undefined;
   useActivity(c ? { kind: 'playing', label: 'Mundo Pandi' } : null);
@@ -43,6 +43,7 @@ export default function MundoVisitScreen() {
     if (!blocks) return;
     world.current = deserialize(blocks, BLOCKS.length);
     scene.current?.setWorld(world.current);
+    scene.current?.resetCamera();
   }, [blocks]);
 
   // one visit per time the world is opened
@@ -79,6 +80,7 @@ export default function MundoVisitScreen() {
         onReady={(s) => {
           scene.current = s;
           s.setWorld(world.current);
+          s.resetCamera();
         }}
         onTap={() => {}}
         onFail={() => setFailed(true)}
@@ -88,6 +90,9 @@ export default function MundoVisitScreen() {
           <IconButton icon={ArrowLeft} label="Volver a Mundo Pandi" onPress={leave} size={42} />
           <View style={{ flex: 1 }} pointerEvents="none" />
           <IconButton icon={ScanSearch} label="Centrar la vista" onPress={() => scene.current?.resetCamera()} size={42} />
+          <IconButton icon={ZoomIn} label="Acercar" onPress={() => scene.current?.zoomStep(1)} size={42} />
+          <IconButton icon={ZoomOut} label="Alejar" onPress={() => scene.current?.zoomStep(-1)} size={42} />
+          <IconButton icon={Expand} label="Ver todo el mundo" onPress={() => scene.current?.showAll()} size={42} />
         </View>
         <View pointerEvents="none" style={[box, { alignSelf: 'flex-start', maxWidth: '80%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6 }]}>
           <Avatar uri={c.owner?.avatarUrl} name={c.owner?.displayName} size={30} />

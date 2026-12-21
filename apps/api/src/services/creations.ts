@@ -19,24 +19,22 @@ export type CreationRow = typeof creations.$inferSelect;
 export type CreationKind = CreationRow['kind'];
 
 export const MAX_CREATIONS_PER_USER = 60;
-/** Serialized `data` size cap (bytes of JSON). */
+/** Serialized `data` size cap (bytes of JSON). Worlds can be much bigger than games. */
 export const MAX_DATA_BYTES = 200_000;
+export const MAX_WORLD_BYTES = 600_000;
 export const TITLE_MAX = 40;
 
-// World grid: keep in sync with apps/mobile/src/features/mundo/logic.ts (SX, SY, SZ) and blocks.ts.
-export const WORLD = { sx: 24, sy: 16, sz: 24, version: 'm1', maxBlock: 64 } as const;
-const WORLD_CELLS = WORLD.sx * WORLD.sy * WORLD.sz;
+// World grid: keep in sync with apps/mobile/src/features/mundo/logic.ts (SX, SY, SZ, MAX_BLOCKS…) and blocks.ts.
+export const WORLD = { sx: 160, sy: 40, sz: 160, maxBlock: 64, maxBlocks: 30_000, maxPortals: 24 } as const;
+const OLD_WORLD = { sx: 24, sy: 16, sz: 24 } as const;
 
 export interface WorldData {
   v: 1;
-  /** `m1;key.block[.length],…` in base 36 (runs along x). */
+  /** `m2;start;key.block[.length],…;key:target,…` in base 36 (runs along x), or the old `m1;runs`. */
   blocks: string;
 }
 
-/** Validates the compact world text. Returns the number of blocks, or null when it is not a valid world. */
-export function countWorldBlocks(text: string): number | null {
-  if (!text.startsWith(`${WORLD.version};`) || !/^m1;[0-9a-z.,]*$/.test(text)) return null;
-  const body = text.slice(WORLD.version.length + 1);
+function countRuns(body: string, rowLen: number, cells: number): number | null {
   if (!body) return 0;
   const seen = new Set<number>();
   for (const run of body.split(',')) {
@@ -46,10 +44,31 @@ export function countWorldBlocks(text: string): number | null {
     const b = parseInt(parts[1]!, 36);
     const len = parts[2] ? parseInt(parts[2], 36) : 1;
     if (!Number.isInteger(k) || !Number.isInteger(b) || !Number.isInteger(len)) return null;
-    if (k < 0 || b < 1 || b > WORLD.maxBlock || len < 1 || len > WORLD.sx || k + len > WORLD_CELLS) return null;
+    if (k < 0 || b < 1 || b > WORLD.maxBlock || len < 1 || len > rowLen || k + len > cells) return null;
+    if (Math.floor(k / rowLen) !== Math.floor((k + len - 1) / rowLen)) return null; // runs never wrap
     for (let j = 0; j < len; j++) seen.add(k + j);
+    if (seen.size > WORLD.maxBlocks) return null;
   }
   return seen.size;
+}
+
+/** Validates the compact world text. Returns the number of blocks, or null when it is not a valid world. */
+export function countWorldBlocks(text: string): number | null {
+  if (/^m1;[0-9a-z.,]*$/.test(text)) return countRuns(text.slice(3), OLD_WORLD.sx, OLD_WORLD.sx * OLD_WORLD.sy * OLD_WORLD.sz);
+  const m = /^m2;([0-9a-z]{1,3});([0-9a-z.,]*);([0-9A-Za-z:,_-]*)$/.exec(text);
+  if (!m) return null;
+  const start = parseInt(m[1]!, 36);
+  if (start < 16 || start > WORLD.sx || start % 2) return null;
+  const cells = WORLD.sx * WORLD.sy * WORLD.sz;
+  if (m[3]) {
+    const portals = m[3].split(',');
+    if (portals.length > WORLD.maxPortals) return null;
+    for (const p of portals) {
+      const pm = /^([0-9a-z]{1,6}):([LC][A-Za-z0-9_-]{1,64})$/.exec(p);
+      if (!pm || parseInt(pm[1]!, 36) >= cells) return null;
+    }
+  }
+  return countRuns(m[2]!, WORLD.sx, cells);
 }
 
 export interface CleanCreation {
@@ -61,7 +80,7 @@ export interface CleanCreation {
 
 /** Validates `data` for its kind. Throws 400 with a kid-friendly message. */
 export function cleanCreationData(kind: CreationKind, raw: unknown): CleanCreation {
-  if (Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8') > MAX_DATA_BYTES) throw badRequest('Esa creación es demasiado grande para compartirla');
+  if (Buffer.byteLength(JSON.stringify(raw ?? null), 'utf8') > (kind === 'world' ? MAX_WORLD_BYTES : MAX_DATA_BYTES)) throw badRequest('Esa creación es demasiado grande para compartirla');
   if (kind === 'game') {
     const parsed = zGameSpec.safeParse(raw);
     if (!parsed.success) throw badRequest('Ese juego no es válido', parsed.error.flatten());

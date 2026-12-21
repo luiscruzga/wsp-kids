@@ -4,8 +4,8 @@ import { useState } from 'react';
 
 import { useToast } from '@/components/ui';
 import { BLOCKS } from '@/features/mundo/blocks';
-import { deserialize, serialize } from '@/features/mundo/logic';
-import { cleanName, createWorld, MAX_NAME, MAX_WORLDS, saveWorld } from '@/features/mundo/store';
+import { deserialize, serialize, withoutPortals } from '@/features/mundo/logic';
+import { cleanName, createWorld, MAX_NAME, MAX_WORLDS } from '@/features/mundo/store';
 import { errorMessage } from '@/lib/api';
 import type { WorldData } from '@/lib/api-types';
 import { fetchRemix, rememberRemix } from './sync';
@@ -19,14 +19,14 @@ export function useRemixWorld() {
     setBusy(creationId);
     try {
       const r = await fetchRemix(creationId);
-      const world = deserialize((r.data as WorldData | null)?.blocks, BLOCKS.length);
+      // a friend's portals lead to their worlds: the copy keeps the blocks only
+      const world = withoutPortals(deserialize((r.data as WorldData | null)?.blocks, BLOCKS.length));
       const suffix = r.title.length + 13 <= MAX_NAME ? ' (mi versión)' : ' (mío)';
-      const id = createWorld(cleanName(`${r.title.slice(0, MAX_NAME - suffix.length).trim()}${suffix}`));
+      const id = createWorld(cleanName(`${r.title.slice(0, MAX_NAME - suffix.length).trim()}${suffix}`), { serialized: serialize(world), blocks: world.size });
       if (!id) {
         toast.show({ title: 'Ya tienes muchos mundos', message: `Puedes guardar hasta ${MAX_WORLDS}. Borra uno para copiar este.` });
         return;
       }
-      saveWorld(id, serialize(world), world.size);
       rememberRemix(id, r.remixOfId);
       toast.success('¡Copia lista!', 'Ahora constrúyele lo que quieras.');
       router.push(`/app/mundo/${id}` as Href);

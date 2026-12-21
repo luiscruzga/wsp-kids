@@ -9,6 +9,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api, del, patch, post } from '@/lib/api';
 import type { Creation, CreationKind, CreationRemix } from '@/lib/api-types';
 import { prefs } from '@/lib/storage';
+import { BLOCKS } from '@/features/mundo/blocks';
+import { deserialize, parseTarget, serialize, sharedTarget } from '@/features/mundo/logic';
 import { readWorld, type WorldMeta } from '@/features/mundo/store';
 import type { SavedGame } from '@/features/taller/store';
 
@@ -120,8 +122,25 @@ async function uploadCover(dataUrl: string | undefined): Promise<string | undefi
   }
 }
 
+/**
+ * The shared copy of a world: portals to my own worlds point to their shared copies (the ones that
+ * aren't shared are closed), so friends can travel between my worlds too.
+ */
+function sharedBlocks(text: string): string {
+  const w = deserialize(text, BLOCKS.length);
+  for (const [k, target] of [...w.portals]) {
+    const t = parseTarget(target);
+    if (t?.kind !== 'local') continue;
+    const link = data.world[t.id];
+    if (link) w.portals.set(k, sharedTarget(link.serverId));
+    else w.portals.delete(k);
+  }
+  return serialize(w);
+}
+
 export async function shareWorld(meta: WorldMeta, thumb?: string): Promise<Creation> {
-  const blocks = await readWorld(meta.id);
+  const text = await readWorld(meta.id);
+  const blocks = text ? sharedBlocks(text) : null;
   if (!blocks || meta.blocks < 1) throw Object.assign(new Error('Tu mundo está vacío. ¡Pon algunos bloques primero!'), { status: 400 });
   const thumbMediaId = await uploadCover(thumb);
   return upsert('world', meta.id, { title: meta.name, emoji: '🧱', data: { v: 1, blocks }, ...(thumbMediaId ? { thumbMediaId } : {}) }, meta.updatedAt);

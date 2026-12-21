@@ -79,7 +79,7 @@ export function createApp() {
   app.use('*', async (c, next) => {
     if (c.req.path === '/v1/media') return next();
     // shared creations carry a whole game spec / voxel world (data ≤ 200 KB, checked again by the route)
-    if (c.req.path.startsWith('/v1/creations')) return bodyLimit({ maxSize: 256 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Esa creación es demasiado grande' } }, 413) })(c, next);
+    if (c.req.path.startsWith('/v1/creations')) return bodyLimit({ maxSize: 640 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Esa creación es demasiado grande' } }, 413) })(c, next);
     return bodyLimit({ maxSize: 64 * 1024, onError: (cc) => cc.json({ error: { code: 'validation', message: 'Solicitud demasiado grande' } }, 413) })(c, next);
   });
   app.use('*', rateLimit('global', 600, 60_000));

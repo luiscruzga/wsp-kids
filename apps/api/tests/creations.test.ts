@@ -90,6 +90,16 @@ describe('world text validation', () => {
     expect(countWorldBlocks('m1;zzzzz.1')).toBeNull(); // outside the grid
     expect(countWorldBlocks('m1;0.1;drop table')).toBeNull();
     expect(countWorldBlocks('m1;0.1.2.3')).toBeNull();
+    // big grid (m2): start size, runs and portals
+    expect(countWorldBlocks('m2;1c;0.1.5,o.2;')).toBe(6);
+    expect(countWorldBlocks('m2;2o;;')).toBe(0);
+    expect(countWorldBlocks('m2;1c;4f.j.1,8g.j;4f:Cabc-123,8g:Lw1x2')).toBe(2);
+    expect(countWorldBlocks('m2;1c;4f.1;4f:Xabc')).toBeNull(); // unknown portal kind
+    expect(countWorldBlocks('m2;1c;4f.1;4f:C<script>')).toBeNull();
+    expect(countWorldBlocks('m2;1;4f.1;')).toBeNull(); // start too small
+    expect(countWorldBlocks('m2;1c;4f.1.5k;')).toBeNull(); // run longer than a row (160)
+    expect(countWorldBlocks('m2;1c;4e.1.3;')).toBeNull(); // run wraps to the next row (key 158 + 3)
+    expect(countWorldBlocks('m2;1c;zzzzz.1;')).toBeNull(); // outside the grid
   });
 });
 
@@ -130,8 +140,9 @@ describe('creations: publish', () => {
     expect((await post({ kind: 'world', title: 'x', data: { v: 1, blocks: 'm1;0.1', extra: true } })).status).toBe(400);
     expect((await post({ kind: 'world', title: 'x', data: world(), nope: 1 })).status).toBe(400);
     expect((await post({ kind: 'world', title: 'x'.repeat(41), data: world() })).status).toBe(400);
-    expect((await post({ kind: 'world', title: 'x', data: world(`m1;${'0.1,'.repeat(52_000)}0.1`) })).status).toBe(400); // > 200 KB of data
-    expect((await post({ kind: 'world', title: 'x', data: world(`m1;${'0.1,'.repeat(70_000)}0.1`) })).status).toBe(413); // over the body limit
+    expect((await post({ kind: 'game', title: 'x', data: { ...game(), pad: 'x'.repeat(210_000) } })).status).toBe(400); // games: > 200 KB of data
+    expect((await post({ kind: 'world', title: 'x', data: world(`m1;${'0.1,'.repeat(155_000)}0.1`) })).status).toBe(400); // worlds: > 600 KB of data
+    expect((await post({ kind: 'world', title: 'x', data: world(`m1;${'0.1,'.repeat(170_000)}0.1`) })).status).toBe(413); // over the body limit
     expect((await post({ kind: 'world', title: 'x', data: world(`m1;${'0.1,'.repeat(20_000)}0.1`), shared: false })).status).toBe(201); // 80 KB is fine (above the default 64 KB limit)
     expect((await call('/v1/creations?pageSize=51', { token: sofia })).status).toBe(400);
   });

@@ -281,14 +281,14 @@ interface GameSpec { v: 1; title: string /* 1..30 */; emoji: string; mechanic: M
 El dispositivo sigue siendo la fuente: el servidor guarda la copia **publicada**. Visibles para: dueño, sus padres/admin y amigos aprobados si `shared`. Si no, **404**.
 ```ts
 type CreationKind = 'game' | 'world';
-interface WorldData { v: 1; blocks: string /* 'm1;clave.bloque[.largo],…' en base 36; grilla 24×16×24, bloque 1..64 */ }
+interface WorldData { v: 1; blocks: string /* 'm2;inicio;clave.bloque[.largo],…;clave:destino,…' en base 36; grilla 160×40×160, bloque 1..64, ≤ 30.000 bloques; 'inicio' = lado del prado inicial (16..160, par); portales ≤ 24 con destino 'L<id local>' o 'C<id de creación>'. Se sigue aceptando el formato antiguo 'm1;clave.bloque[.largo],…' (grilla 24×16×24) */ }
 interface Creation { id: string; kind: CreationKind; owner: User | null; title: string /* ≤ 40, moderado */; emoji: string | null; thumbUrl: string | null;
   shared: boolean; mine: boolean; liked: boolean; likeCount: number; playCount: number; remixOfId: string | null;
   blocks: number | null /* mundos */; mechanic: string | null /* juegos */; createdAt: string; updatedAt: string;
   data?: GameSpec | WorldData /* solo en detalle, POST y PATCH; los listados no lo traen */ }
 ```
 - `GET /v1/creations?scope=mine|friends (def mine)&kind&q&page&pageSize (≤ 50)&sort=createdAt|updatedAt|likeCount|title&order` → paginado `Creation` (sin `data`). `friends`: creaciones con `shared` de amigos aprobados (adultos: vacío).
-- `POST /v1/creations { kind, title, emoji?, data, shared? (def true), thumbMediaId?, remixOfId? }` (solo `child`; otros 403) → `Creation` **201**. `data` validado estricto según `kind` (400) y ≤ 200 KB (cuerpo ≤ 256 KB → 413). Título y textos del juego moderados → 422 `inappropriate`. `thumbMediaId`: imagen propia subida con `avatar: true` (si no, 404). `remixOfId`: creación visible y del mismo `kind` (404 / 409). Máx. 60 por peque → 409.
+- `POST /v1/creations { kind, title, emoji?, data, shared? (def true), thumbMediaId?, remixOfId? }` (solo `child`; otros 403) → `Creation` **201**. `data` validado estricto según `kind` (400) y ≤ 200 KB en juegos o ≤ 600 KB en mundos (cuerpo ≤ 640 KB → 413). Título y textos del juego moderados → 422 `inappropriate`. `thumbMediaId`: imagen propia subida con `avatar: true` (si no, 404). `remixOfId`: creación visible y del mismo `kind` (404 / 409). Máx. 60 por peque → 409.
 - `GET /v1/creations/:id` → `Creation` con `data`. `PATCH /v1/creations/:id { title?, emoji?, data?, shared?, thumbMediaId? }` → `Creation` (solo dueño; si no, 404; el `kind` no cambia). `DELETE /v1/creations/:id` → **204**.
 - `POST /v1/creations/:id/like` → `{ liked: true, likeCount }` (idempotente; solo `child`, 403; la propia → 409). `DELETE /v1/creations/:id/like` → `{ liked: false, likeCount }`.
 - `POST /v1/creations/:id/remix` → `{ remixOfId, kind, title, emoji, data }`: datos para copiar a la biblioteca local ("Hacer mi versión"). Al publicar la copia se envía `remixOfId`.
@@ -296,7 +296,7 @@ interface Creation { id: string; kind: CreationKind; owner: User | null; title: 
 - Padres: `GET /v1/parent/children/:id/creations?kind&page&pageSize` → paginado `Creation` (todas las del hijo, compartidas o no; ajeno → 404).
 
 ### Conquista de mundos (pasear por mundos compartidos y ganar su bandera)
-Un mundo compartido esconde 5 estrellas (el cliente las ubica de forma determinista). Quien las junta en menos tiempo tiene la **bandera**; las banderas también cuentan para el club del peque. Los tiempos viven en `creation_visits.bestTimeMs`.
+Un mundo compartido esconde 5 estrellas (el cliente las ubica de forma determinista). Quien las junta en menos tiempo tiene la **bandera**; las banderas también cuentan para el club del peque. Los tiempos viven en `creation_visits.bestTimeMs`. Las estrellas se ubican en el prado del mundo (que crece con lo construido); los mundos antiguos (`m1`) conservan las suyas. Quien entra por un portal a un mundo con bandera aparece en el punto de inicio, así el tiempo sigue siendo comparable.
 ```ts
 interface FlagClub { id: string; name: string; emoji: string; color: string }
 interface WorldFlag { user: { id: string; displayName: string; avatarUrl: string | null } | null /* null si quien la tiene no es mi amigo */; club: FlagClub | null; timeMs: number; mine: boolean }

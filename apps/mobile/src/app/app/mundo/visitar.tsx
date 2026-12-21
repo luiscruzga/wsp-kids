@@ -9,6 +9,7 @@ import { useActivity } from '@/features/presence/activity';
 import { useCreation } from '@/hooks/queries';
 import { ApiError } from '@/lib/api';
 import type { WorldData } from '@/lib/api-types';
+import { parseTarget } from '@/features/mundo/logic';
 
 const hub = '/app/mundo/explorar' as Href;
 
@@ -97,6 +98,14 @@ export default function MundoConquerScreen() {
             }
           : null
       }
+      portalName={(target) => {
+        const t = parseTarget(target);
+        return t?.kind === 'shared' ? (worlds.data?.items ?? []).find((w) => w.id === t.id)?.title : undefined;
+      }}
+      onPortal={(target) => {
+        const t = parseTarget(target);
+        return t?.kind === 'shared' && t.id !== c.id ? () => router.replace(`/app/mundo/visitar?id=${t.id}` as Href) : null;
+      }}
       onRestart={() => {
         setConquered(false);
         setImproved(false);

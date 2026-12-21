@@ -3,7 +3,7 @@
  * clock. Works for your own worlds and (given a serialized world) for a friend's.
  */
 import { router, type Href } from 'expo-router';
-import { ArrowLeft, DoorOpen, RotateCcw } from 'lucide-react-native';
+import { ArrowLeft, DoorOpen, RotateCcw, ZoomIn as ZoomInIcon, ZoomOut } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import Animated, { FadeIn, ZoomIn, useReducedMotion } from 'react-native-reanimated';
@@ -47,6 +47,9 @@ export function WalkGame({
   next,
   onFinish,
   onRestart,
+  arrivalFrom,
+  onPortal,
+  portalName,
 }: {
   worldId: string;
   name: string;
@@ -67,6 +70,12 @@ export function WalkGame({
   } | null;
   onFinish?: (r: WalkResult) => void;
   onRestart?: () => void;
+  /** Came through a portal: appear next to this world's portal that leads back there. */
+  arrivalFrom?: string;
+  /** A linked portal (target text, see logic.ts): returns how to travel there, or null when it can't. */
+  onPortal?: (target: string) => (() => void) | null;
+  /** Name of the world a portal leads to, when known. */
+  portalName?: (target: string) => string | undefined;
 }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -85,6 +94,10 @@ export function WalkGame({
   const [ms, setMs] = useState(0);
   const [done, setDone] = useState<WalkResult | null>(null);
   const [best, setBest] = useState<number | null>(null);
+  const [travel, setTravel] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const portalRef = useRef({ onPortal, portalName });
+  portalRef.current = { onPortal, portalName };
   const stick = useRef({ x: 0, y: 0, jump: false });
   const keys = useRef(new Set<string>());
   const started = useRef(0);
@@ -131,7 +144,21 @@ export function WalkGame({
       },
       onJump: () => fx.play('jump', { volume: 0.5 }),
       onLand: () => fx.haptic('light'),
-    });
+      onPortal: (target) => {
+        const { onPortal: route, portalName: nameOf } = portalRef.current;
+        const go = target && route ? route(target) : null;
+        if (!go) {
+          setNote(target ? 'Este portal lleva a un mundo que no puedes abrir desde aquí.' : 'Este portal todavía no lleva a ningún lado. 🌀');
+          fx.bump();
+          return;
+        }
+        over = true;
+        setTravel(nameOf?.(target) ?? 'otro mundo');
+        fx.play('whoosh');
+        fx.haptic('heavy');
+        setTimeout(go, reduced ? 120 : 700);
+      },
+    }, 5, arrivalFrom);
     setTotal(layer.stars.length);
     setTaken(0);
     setDone(null);
@@ -168,6 +195,12 @@ export function WalkGame({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, world, texture, run, avatar.isLoading, skin.isLoading]);
+
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 2600);
+    return () => clearTimeout(t);
+  }, [note]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -304,6 +337,23 @@ export function WalkGame({
         </View>
       ) : null}
 
+      {note && !done ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 110, alignItems: 'center' }}>
+          <View style={[pill, { backgroundColor: palette.grape }]}>
+            <Text variant="small" color={palette.cream}>
+              {note}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {!done ? (
+        <View pointerEvents="box-none" style={{ position: 'absolute', right: 12 + insets.right, top: insets.top + 70, gap: 8 }}>
+          <IconButton icon={ZoomInIcon} label="Acercar" size={40} onPress={() => scene?.zoomStep(1)} />
+          <IconButton icon={ZoomOut} label="Alejar" size={40} onPress={() => scene?.zoomStep(-1)} />
+        </View>
+      ) : null}
+
       {/* controls */}
       {!done ? (
         <View
@@ -341,7 +391,22 @@ export function WalkGame({
         </View>
       ) : null}
 
-      {done ? (
+      {travel ? (
+        <Animated.View
+          entering={FadeIn.duration(reduced ? 0 : 260)}
+          pointerEvents="none"
+          style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.grape }}
+        >
+          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(10)} style={{ alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 72, lineHeight: 84 }}>🌀</Text>
+            <Text variant="h2" color={palette.cream} center>
+              Viajando a {travel}…
+            </Text>
+          </Animated.View>
+        </Animated.View>
+      ) : null}
+
+      {done && !travel ? (
         <Animated.View
           entering={FadeIn.duration(180)}
           style={{

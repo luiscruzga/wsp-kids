@@ -4,9 +4,9 @@
  * holds what the toolbar shows.
  */
 import { router, type Href } from 'expo-router';
-import { ArrowLeft, Camera, Check, Lock, Redo2, RotateCw, ScanSearch, Trash2, Undo2, X } from 'lucide-react-native';
+import { ArrowLeft, Camera, Check, Expand, Lock, Redo2, RotateCw, ScanSearch, Trash2, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,27 +16,33 @@ import { imgToPngDataUrl } from '@/features/avatar3d/pixels';
 import { formatNumber } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
-import { BLOCK_BY_INDEX, BLOCKS, isUnlocked, type BlockDef } from './blocks';
+import { BLOCK_BY_INDEX, BLOCKS, isUnlocked, PALETTE_BLOCKS, type BlockDef } from './blocks';
 import { blueprintById, BLUEPRINTS, stampEdits, type Blueprint } from './blueprints';
-import { applyEdits, clearEdits, deserialize, newHistory, pushHistory, redo, serialize, undo, type Cell, type Edit, type World } from './logic';
+import { applyEdits, cellOf, clearEdits, deserialize, fitsPortal, keyOf, portalEdits, livePortals, MAX_BLOCKS, MAX_PORTALS, newHistory, newWorld, PORTAL, portalBaseKey, portalCells, pushHistory, redo, serialize, undo, type Area, type Cell, type Edit, type World } from './logic';
 import { MundoView } from './MundoView';
+import { PortalPicker } from './PortalPicker';
 import type { MundoScene } from './scene';
 import { readWorld, saveWorld, type WorldMeta } from './store';
 import { HOW_TO_LEVEL_UP, useMundoLevel } from './useMundoLevel';
 
-type Tool = 'poner' | 'quitar' | 'pintar' | 'plano';
+type Tool = 'poner' | 'quitar' | 'pintar' | 'plano' | 'portal' | 'mover';
 const TOOLS: { value: Tool; label: string; color: string }[] = [
   { value: 'poner', label: '🧱 Poner', color: palette.mint },
   { value: 'quitar', label: '🧽 Quitar', color: palette.bubblegum },
   { value: 'pintar', label: '🎨 Pintar', color: palette.sky },
   { value: 'plano', label: '🏰 Planos', color: palette.sunshine },
+  { value: 'portal', label: '🌀 Portal', color: palette.grape },
+  { value: 'mover', label: '✋ Mover', color: palette.tangerine },
 ];
 const HINTS: Record<Tool, string> = {
-  poner: 'Toca el pasto o un bloque para poner otro. Arrastra para girar y usa dos dedos para acercar.',
+  poner: 'Toca el pasto o un bloque para poner otro. Construye cerca del borde y tu mundo crece. 🌱',
   quitar: 'Toca un bloque para sacarlo.',
   pintar: 'Toca un bloque para cambiarlo por el que elegiste.',
   plano: 'Elige un plano y toca dónde lo quieres construir.',
+  portal: 'Toca el pasto para poner un portal y elige a qué mundo lleva. Toca un portal para cambiar su destino.',
+  mover: 'Arrastra para recorrer tu mundo. Usa + y − para acercar o alejar.',
 };
+const WEB_KEYS = Platform.OS === 'web' ? ' En el computador: flechas para moverte, Q y E para girar, + y − para el zoom.' : '';
 
 function Swatch({ block, selected, locked, onPress }: { block: BlockDef; selected: boolean; locked: boolean; onPress: () => void }) {
   const { theme } = useTheme();
@@ -117,7 +123,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
   const reducedMotion = useReducedMotion();
   const level = useMundoLevel();
 
-  const world = useRef<World>(new Map());
+  const world = useRef<World>(newWorld());
   const history = useRef(newHistory());
   const scene = useRef<MundoScene | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,6 +137,10 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
   const [turns, setTurns] = useState(0);
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [ui, setUi] = useState({ count: 0, undo: false, redo: false });
+  const [size, setSize] = useState<Area | null>(null);
+  /** Portal whose destination is being chosen (its base key). */
+  const [linking, setLinking] = useState<number | null>(null);
+  const grewAt = useRef(0);
 
   const sync = () => setUi({ count: world.current.size, undo: history.current.undo.length > 0, redo: history.current.redo.length > 0 });
 
@@ -140,7 +150,10 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     void readWorld(meta.id).then((text) => {
       if (!alive) return;
       world.current = deserialize(text, BLOCKS.length);
+      // an old small world becomes a growing one as soon as it is opened to build
+      if (world.current.legacy) Object.assign(world.current, { legacy: false, start: 32 });
       scene.current?.setWorld(world.current);
+      if (scene.current) setSize(scene.current.area);
       setLoaded(true);
       sync();
     });
@@ -179,7 +192,10 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
 
   const commit = (edits: Edit[], animate: 'pop' | 'rise') => {
     const changes = applyEdits(world.current, edits);
-    if (!changes.length) return false;
+    if (!changes.length) {
+      if (world.current.size >= MAX_BLOCKS && edits.some((e) => e.b)) toast.show({ title: '¡Tu mundo está lleno!', message: `Ya tiene ${formatNumber(MAX_BLOCKS)} bloques. Quita algunos o crea otro mundo y únelos con un portal. 🌀` });
+      return false;
+    }
     pushHistory(history.current, changes);
     scene.current?.applyChanges(changes, animate);
     touch();
@@ -201,12 +217,38 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
         fx.haptic('light');
         fx.play('pop', { pitch: 0.9 + Math.min(0.5, hit.place.y * 0.04) });
       }
+    } else if (tool === 'mover') {
+      return;
+    } else if (tool === 'portal') {
+      const base = hit.cell ? portalBaseKey(world.current, hit.cell.x, hit.cell.y, hit.cell.z) : null;
+      if (base !== null) {
+        fx.tap();
+        return setLinking(base);
+      }
+      if (!hit.place) return fx.bump();
+      if (livePortals(world.current).length >= MAX_PORTALS)
+        return toast.show({ title: 'Ya tienes muchos portales', message: `Un mundo puede tener hasta ${MAX_PORTALS}. Quita uno para poner otro.` });
+      if (!fitsPortal(world.current, hit.place)) {
+        fx.bump();
+        return toast.show({ title: 'Aquí no cabe un portal', message: 'Necesita dos bloques libres hacia arriba.' });
+      }
+      if (commit(portalEdits(hit.place), 'rise')) {
+        fx.haptic('medium');
+        fx.play('whoosh');
+        setLinking(cellOfKey(hit.place));
+      }
     } else if (tool === 'quitar') {
+      const base = hit.cell ? portalBaseKey(world.current, hit.cell.x, hit.cell.y, hit.cell.z) : null;
+      if (base !== null) {
+        if (commit(portalCells(world.current, cellOf(base)).map((c) => ({ ...c, b: 0 })), 'pop')) fx.play('whoosh', { volume: 0.6 });
+        return;
+      }
       if (hit.cell && commit([{ ...hit.cell, b: 0 }], 'pop')) {
         fx.haptic('select');
         fx.play('drop', { volume: 0.7 });
       }
     } else if (tool === 'pintar') {
+      if (hit.cell && world.current.get(cellOfKey(hit.cell)) === PORTAL) return fx.bump();
       if (hit.cell && commit([{ ...hit.cell, b: block }], 'pop')) {
         fx.haptic('select');
         fx.play('flip');
@@ -223,6 +265,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
 
   const pickTool = (t: Tool) => {
     setTool(t);
+    if (scene.current) scene.current.dragMode = t === 'mover' ? 'pan' : 'orbit';
     if (t !== 'plano') {
       setAnchor(null);
       scene.current?.setGhost(null);
@@ -260,7 +303,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
   const step = (fn: typeof undo) => {
     const changes = fn(world.current, history.current);
     if (!changes) return;
-    scene.current?.setWorld(world.current);
+    scene.current?.refresh();
     touch();
     fx.tap();
   };
@@ -271,7 +314,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     if (!ok) return;
     const changes = applyEdits(world.current, clearEdits(world.current));
     pushHistory(history.current, changes);
-    scene.current?.setWorld(world.current);
+    scene.current?.refresh();
     touch();
     fx.play('whoosh');
   };
@@ -283,6 +326,38 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     fx.play('click');
     toast.success('¡Foto lista! 📸', 'Quedó como portada de tu mundo.');
   };
+
+  // keyboard on the computer: arrows / WASD slide, Q/E turn, +/− zoom
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      const sc = scene.current;
+      if (!sc) return;
+      const moves: Record<string, [number, number]> = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
+      const m = moves[e.code];
+      if (m) sc.nudge(m[0], m[1]);
+      else if (e.code === 'KeyQ') sc.rotate(-40, 0);
+      else if (e.code === 'KeyE') sc.rotate(40, 0);
+      else if (e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') sc.zoomStep(1);
+      else if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') sc.zoomStep(-1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const onArea = (a: Area, grew: boolean) => {
+    setSize(a);
+    if (!grew || Date.now() - grewAt.current < 2500) return;
+    grewAt.current = Date.now();
+    fx.play('levelup', { volume: 0.6 });
+    toast.success('¡Tu mundo creció! 🌱', `Ahora mide ${a.x1 - a.x0} × ${a.z1 - a.z0} bloques.`);
+  };
+  const latestArea = useRef(onArea);
+  latestArea.current = onArea;
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/app/mundo' as Href));
 
@@ -306,7 +381,10 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
         reducedMotion={reducedMotion}
         onReady={(s) => {
           scene.current = s;
+          s.dragMode = tool === 'mover' ? 'pan' : 'orbit';
+          s.onAreaChange = (a, grew) => latestArea.current(a, grew);
           s.setWorld(world.current);
+          setSize(s.area);
         }}
         onTap={onTap}
         onFail={() => setFailed(true)}
@@ -334,9 +412,17 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
           </Text>
           <Text variant="tiny" muted>
             {formatNumber(ui.count)} {ui.count === 1 ? 'bloque' : 'bloques'}
+            {size ? ` · ${size.x1 - size.x0} × ${size.z1 - size.z0}` : ''}
           </Text>
         </View>
       </Animated.View>
+
+      {/* zoom */}
+      <View pointerEvents="box-none" style={{ position: 'absolute', right: 10 + insets.right, top: insets.top + 120, gap: 8 }}>
+        <IconButton icon={ZoomIn} label="Acercar" onPress={() => scene.current?.zoomStep(1)} size={44} />
+        <IconButton icon={ZoomOut} label="Alejar" onPress={() => scene.current?.zoomStep(-1)} size={44} />
+        <IconButton icon={Expand} label="Ver todo mi mundo" onPress={() => scene.current?.showAll()} size={44} />
+      </View>
 
       {/* toolbar */}
       <Animated.View
@@ -366,7 +452,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
 
         {showBlocks && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingTop: 4, paddingRight: 4 }}>
-            {BLOCKS.map((b) => {
+            {PALETTE_BLOCKS.map((b) => {
               const locked = !isUnlocked(b.level, level);
               return (
                 <Swatch
@@ -409,10 +495,28 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
           </View>
         ) : (
           <Text variant="small" muted numberOfLines={2}>
-            {tool === 'plano' && plan ? 'Toca en tu mundo dónde quieres construirlo. Después puedes girarlo.' : showBlocks && current && tool === 'poner' ? `${current.emoji} ${HINTS.poner}` : HINTS[tool]}
+            {tool === 'plano' && plan ? 'Toca en tu mundo dónde quieres construirlo. Después puedes girarlo.' : showBlocks && current && tool === 'poner' ? `${current.emoji} ${HINTS.poner}` : `${HINTS[tool]}${tool === 'mover' ? WEB_KEYS : ''}`}
           </Text>
         )}
       </Animated.View>
+
+      <PortalPicker
+        visible={linking !== null}
+        meta={meta}
+        start={world.current.start}
+        current={linking !== null ? (world.current.portals.get(linking) ?? null) : null}
+        onClose={() => setLinking(null)}
+        onPick={(target) => {
+          if (linking === null) return;
+          if (target) world.current.portals.set(linking, target);
+          else world.current.portals.delete(linking);
+          setLinking(null);
+          scene.current?.refresh();
+          touch();
+        }}
+      />
     </View>
   );
 }
+
+const cellOfKey = (c: Cell) => keyOf(c.x, c.y, c.z);
