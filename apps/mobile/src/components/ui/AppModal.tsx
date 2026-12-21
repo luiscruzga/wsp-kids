@@ -9,6 +9,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { IconButton } from './Button';
 import { Text } from './Text';
+import { ToastLayer } from './Toast';
 
 export interface AppModalProps {
   visible: boolean;
@@ -93,6 +94,7 @@ export function AppModal({
               {footer && <View style={[styles.footer, { borderTopColor: c.borderSoft }]}>{footer}</View>}
             </Animated.View>
           </View>
+          <ToastLayer />
         </KeyboardAvoidingView>
       )}
     </Modal>

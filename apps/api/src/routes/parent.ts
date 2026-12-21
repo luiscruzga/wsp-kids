@@ -114,8 +114,14 @@ parentRoutes.post('/children', rateLimit('children-create', 10, 60_000), async (
       });
       clerkId = cu.id;
     } catch (e) {
-      const msg = (e as { errors?: { longMessage?: string; message?: string }[] }).errors?.[0];
-      throw badRequest(msg?.longMessage ?? msg?.message ?? 'Clerk rechazó la cuenta (¿username habilitado en Clerk?)');
+      const msg = (e as { errors?: { code?: string; longMessage?: string; message?: string; meta?: { paramName?: string } }[] }).errors?.[0];
+      const about = `${msg?.meta?.paramName ?? ''} ${msg?.longMessage ?? msg?.message ?? ''}`;
+      console.error('[clerk] createUser for a child failed', msg?.code, about);
+      // Clerk instance misconfigured for kids (they sign in with username only): explain instead of echoing Clerk's English text
+      if (/email_address|phone_number|user requirements/i.test(about))
+        throw badRequest('Por ahora no se pueden crear cuentas de peques: falta permitir cuentas sin correo en la configuración de inicio de sesión. Avísale a la administración de Pandi.');
+      if (/username/i.test(about) && /taken|exists/i.test(about)) throw conflict('Ese nombre de usuario ya existe, prueba otro');
+      throw badRequest(msg?.longMessage ?? msg?.message ?? 'No pudimos crear la cuenta. Intenta de nuevo en un rato.');
     }
   }
   const [child] = await db
