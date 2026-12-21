@@ -53,7 +53,11 @@ export interface TurnBasedGame<S, A> {
   /** CPU opponent. `seed` gives variety without breaking determinism. */
   cpuMove(state: S, difficulty: Difficulty, seed: number): A | null;
   /** Timed system transitions (hide a non-matching memory pair, reveal a war battle…). Dispatched with by = -1. */
-  autoStep?(state: S): { action: A; delayMs: number } | null;
+  /**
+   * Timed system transitions (hide a non-matching memory pair, reveal a war battle…). Dispatched with by = -1.
+   * With `key`, the deadline is kept while the key stays the same (a turn timer that moves don't reset).
+   */
+  autoStep?(state: S): { action: A; delayMs: number; key?: string } | null;
   /** Hands / secret words: show a "pass the device" screen between different human players. */
   hiddenInfo?: boolean;
   /** Redact secrets before sending the state to `player` (for calls). Defaults to identity. */
@@ -72,6 +76,8 @@ export interface TurnBoardProps<S, A> {
   myPlayerIndex?: number;
   /** True when the local user may act now. */
   canAct: boolean;
+  /** Free actions any time, also out of turn (phrases and emotes). The game's reducer validates them. */
+  chat?: (action: A) => void;
   fx: Fx;
   difficulty: Difficulty;
   reducedMotion: boolean;
@@ -118,6 +124,18 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
     });
   };
 
+  const chat = (action: A) => {
+    if (paused || outcome) return;
+    const by = curIsHuman ? current : setup.players.findIndex((p) => !p.cpu);
+    if (by < 0) return;
+    const next = game.reduce(state, action, by);
+    if (next === state) {
+      fx.bad();
+      return;
+    }
+    setState(next);
+  };
+
   const dispatch = (action: A) => {
     if (paused || !curIsHuman || needsPass || outcome) return;
     const next = game.reduce(state, action, current);
@@ -141,12 +159,19 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, paused]);
 
-  // Auto steps
+  // Auto steps (a keyed step keeps its deadline across moves; a pause restarts it)
+  const deadline = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
+    if (paused) deadline.current = null;
     if (paused || outcome || !game.autoStep) return;
     const step = game.autoStep(state);
     if (!step) return;
-    const t = setTimeout(() => apply(step.action, -1), step.delayMs);
+    let delay = step.delayMs;
+    if (step.key) {
+      if (deadline.current?.key === step.key) delay = Math.max(0, deadline.current.at - Date.now());
+      else deadline.current = { key: step.key, at: Date.now() + step.delayMs };
+    }
+    const t = setTimeout(() => apply(step.action, -1), delay);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, paused]);
@@ -188,6 +213,7 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
     <Board
       state={state}
       dispatch={dispatch}
+      chat={chat}
       players={setup.players}
       myPlayerIndex={viewer}
       canAct={curIsHuman && !paused && !outcome}

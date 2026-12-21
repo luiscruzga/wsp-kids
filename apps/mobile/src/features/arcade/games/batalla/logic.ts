@@ -39,7 +39,8 @@ const WATER0 = 528;
 /** Rounds before the tide starts rising (sudden death). */
 const TIDE_ROUND = 9;
 const TIDE_STEP = 22;
-export const IDLE_MS = 45_000;
+/** Each turn lasts 30 s (moving doesn't reset it). */
+export const IDLE_MS = 30_000;
 
 export type MapId = 'isla' | 'montanas' | 'dulces' | 'luna' | 'bosque' | 'volcan' | 'desierto' | 'archipielago';
 
@@ -74,7 +75,10 @@ export const MAP_IDS = Object.keys(MAPS) as MapId[];
 
 // ───────────────────────── gadgets ─────────────────────────
 
-export type WeaponId = 'globo' | 'sandia' | 'pastel' | 'pelota' | 'cohete' | 'calcetines' | 'martillo' | 'puerta' | 'tablon' | 'pico';
+export type WeaponId =
+  | 'globo' | 'sandia' | 'pastel' | 'pelota' | 'cohete' | 'mortero' | 'racimo' | 'santa' | 'banana'
+  | 'vaca' | 'oveja' | 'superoveja' | 'abuelita' | 'burro' | 'avion' | 'calcetines' | 'terremoto'
+  | 'martillo' | 'puno' | 'bate' | 'puerta' | 'tablon' | 'pico';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -95,16 +99,35 @@ export interface WeaponDef {
   /** Bounces until the fuse ends (seconds). */
   fuse?: number;
   speed?: number;
+  /** On impact it splits into little pieces that also explode. */
+  frags?: { n: number; e: string; blast: number; dmg: number; down?: boolean };
+  /** Walks along the ground (cows, sheep, granny) instead of flying. */
+  walker?: { speed: number; hop?: boolean; fuse: number; n?: number; e: string };
+  /** Rare and extra destructive: only from supply planes and gift boxes. */
+  rare?: boolean;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   globo: { id: 'globo', name: 'Globo de agua', emoji: '🎈', hint: 'Infinito. El viento lo mueve harto.', ammo: -1, aim: 'throw', wind: 1, gravity: 1, blast: 30, damage: 26, knock: 1 },
-  sandia: { id: 'sandia', name: 'Sandía partida', emoji: '🍉', hint: 'Al caer se parte en pedacitos que también saltan.', ammo: 1, aim: 'throw', wind: 0.6, gravity: 1, blast: 32, damage: 22, knock: 1 },
+  sandia: { id: 'sandia', name: 'Sandía partida', emoji: '🍉', hint: 'Al caer se parte en pedacitos que también saltan.', ammo: 1, aim: 'throw', wind: 0.6, gravity: 1, blast: 32, damage: 22, knock: 1, frags: { n: 4, e: '🍉', blast: 18, dmg: 12 } },
   pastel: { id: 'pastel', name: 'Pastelazo', emoji: '🥧', hint: 'Empuja muy lejos al que le llega.', ammo: 3, aim: 'throw', wind: 0.8, gravity: 1, blast: 26, damage: 24, knock: 1.8 },
   pelota: { id: 'pelota', name: 'Pelota loca', emoji: '🥎', hint: 'Rebota y explota a los 3 segundos.', ammo: 2, aim: 'throw', wind: 0.3, gravity: 1, blast: 36, damage: 36, knock: 1.1, fuse: 3 },
   cohete: { id: 'cohete', name: 'Cohete de confeti', emoji: '🚀', hint: 'Vuela casi derechito y rápido.', ammo: 2, aim: 'throw', wind: 0.2, gravity: 0.3, blast: 32, damage: 32, knock: 1.2, speed: 1.25 },
+  mortero: { id: 'mortero', name: 'Mortero de confites', emoji: '🎉', hint: 'Sin viento. Al caer suelta 3 confites que explotan.', ammo: 2, aim: 'throw', wind: 0, gravity: 1.25, blast: 26, damage: 22, knock: 1, speed: 1.1, frags: { n: 3, e: '🍬', blast: 20, dmg: 13, down: true } },
+  racimo: { id: 'racimo', name: 'Racimo de uvas', emoji: '🍇', hint: 'Al chocar se desarma en 6 uvas saltarinas.', ammo: 1, aim: 'throw', wind: 0.5, gravity: 1, blast: 24, damage: 16, knock: 0.9, frags: { n: 6, e: '🟣', blast: 17, dmg: 11 } },
+  santa: { id: 'santa', name: 'Piña Aleluya', emoji: '🍍', hint: 'Rebota 3 segundos y… ¡aleluya! La explosión más grande.', ammo: 1, aim: 'throw', wind: 0.2, gravity: 1.15, blast: 64, damage: 55, knock: 1.6, fuse: 3 },
+  banana: { id: 'banana', name: 'Banana bomba', emoji: '🍌', hint: '¡Súper! Rebota y se parte en 5 bananas explosivas.', ammo: 0, aim: 'throw', wind: 0.3, gravity: 1, blast: 40, damage: 34, knock: 1.3, fuse: 3, frags: { n: 5, e: '🍌', blast: 34, dmg: 26 }, rare: true },
+  vaca: { id: 'vaca', name: 'Vacas locas', emoji: '🐄', hint: 'Salen 2 vacas caminando hacia donde miras y explotan al chocar.', ammo: 1, aim: 'melee', wind: 0, gravity: 1, blast: 34, damage: 30, knock: 1.1, walker: { speed: 70, fuse: 6, n: 2, e: '🐄' } },
+  oveja: { id: 'oveja', name: 'Oveja explosiva', emoji: '🐑', hint: 'Camina dando saltitos (¡salta muros!) y explota al llegar a un bicho.', ammo: 1, aim: 'melee', wind: 0, gravity: 1, blast: 40, damage: 38, knock: 1.2, walker: { speed: 85, hop: true, fuse: 6, e: '🐑' } },
+  superoveja: { id: 'superoveja', name: 'Súper oveja', emoji: '🦸', hint: '¡Súper! Toca el mapa: la oveja vuela derechito hasta allá.', ammo: 0, aim: 'target', wind: 0, gravity: 0, blast: 44, damage: 44, knock: 1.3, rare: true },
+  abuelita: { id: 'abuelita', name: 'Abuelita bailarina', emoji: '👵', hint: 'Camina lentito, lentito… y explota con todo su cariño.', ammo: 1, aim: 'melee', wind: 0, gravity: 1, blast: 46, damage: 40, knock: 1.2, walker: { speed: 32, fuse: 8, e: '👵' } },
+  burro: { id: 'burro', name: 'Burro de piedra', emoji: '🫏', hint: '¡Súper! Toca el mapa: cae del cielo y rompe todo hasta el agua.', ammo: 0, aim: 'target', wind: 0, gravity: 1, blast: 36, damage: 32, knock: 1.3, rare: true },
+  avion: { id: 'avion', name: 'Ataque aéreo', emoji: '✈️', hint: 'Toca el mapa: pasa un avión y suelta 5 bombitas.', ammo: 1, aim: 'target', wind: 0.3, gravity: 1, blast: 26, damage: 22, knock: 1 },
+  terremoto: { id: 'terremoto', name: 'Terremoto', emoji: '🫨', hint: '¡Súper! Todo tiembla y los bichos salen saltando (¡ojo con el agua!).', ammo: 0, aim: 'melee', wind: 0, gravity: 1, blast: 0, damage: 10, knock: 0, rare: true },
   calcetines: { id: 'calcetines', name: 'Lluvia de calcetines', emoji: '🧦', hint: 'Toca el mapa: caen 5 calcetines olorosos.', ammo: 1, aim: 'target', wind: 0.5, gravity: 1, blast: 20, damage: 16, knock: 0.8 },
   martillo: { id: 'martillo', name: 'Martillo de goma', emoji: '🔨', hint: 'De cerquita: ¡manda a volar al de al lado!', ammo: 2, aim: 'melee', wind: 0, gravity: 1, blast: 0, damage: 22, knock: 2.2 },
+  puno: { id: 'puno', name: 'Súper puño', emoji: '🥊', hint: 'De cerquita: ¡lo manda volando hacia arriba!', ammo: 2, aim: 'melee', wind: 0, gravity: 1, blast: 0, damage: 30, knock: 0 },
+  bate: { id: 'bate', name: 'Bate de béisbol', emoji: '🏏', hint: 'De cerquita: ¡jonrón! Lo manda lejísimos.', ammo: 1, aim: 'melee', wind: 0, gravity: 1, blast: 0, damage: 18, knock: 0 },
   puerta: { id: 'puerta', name: 'Puerta mágica', emoji: '🌀', hint: 'Toca el mapa para aparecer allá.', ammo: 1, aim: 'target', wind: 0, gravity: 1, blast: 0, damage: 0, knock: 0, tool: true },
   tablon: { id: 'tablon', name: 'Tablón', emoji: '🪵', hint: 'Toca el mapa: pone una tabla para subirte o taparte.', ammo: 2, aim: 'target', wind: 0, gravity: 1, blast: 0, damage: 0, knock: 0, tool: true },
   pico: { id: 'pico', name: 'Pico cavador', emoji: '⛏️', hint: 'Cava un hoyo al lado para esconderte.', ammo: 2, aim: 'melee', wind: 0, gravity: 1, blast: 22, damage: 0, knock: 0, tool: true },
@@ -113,31 +136,72 @@ export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
 // ───────────────────────── funny lines ─────────────────────────
 
-export type LineKind = 'turn' | 'fire' | 'hit' | 'self' | 'miss' | 'fly' | 'swim' | 'nap' | 'win' | 'crate' | 'run' | 'hide' | 'boom';
+export type LineKind = 'turn' | 'fire' | 'hit' | 'self' | 'miss' | 'fly' | 'swim' | 'nap' | 'win' | 'crate' | 'run' | 'hide' | 'boom' | 'moo' | 'star' | 'punch' | 'bat' | 'baa' | 'granny' | 'quake' | 'plane';
 
 export const LINES: Record<LineKind, string[]> = {
   turn: [
     '¡Me toca, me toca!', '¡Prepárense, que voy!', '¡Uy, qué nervios!', '¡Esta vez sí le achunto!', '¡Hora del show!',
     '¡A la carga, bichitos!', '¡Mírenme, mírenme!', '¿Y si mejor me escondo?', '¡Tengo un plan… creo!', '¡Agárrense los calcetines!',
-    '¡Soy el terror del barrio!', '¡Calentando motores!',
+    '¡Soy el terror del barrio!', '¡Calentando motores!', '¡Abran cancha, que llegó el campeón!', '¿Alguien vio mis lentes?',
+    '¡Hoy me levanté con puntería!', '¡Modo ninja activado!', '¡Respira hondo, bichito!', '¡A ver, a ver, a ver…!',
+    '¡Esto va a quedar épico!', '¡Que empiece la función!', '¡Me tomé la leche, estoy fuertísimo!', '¡Uno, dos, tres… ¡ACCIÓN!',
+    '¡Cuidado, que voy con todo!', '¿Quién quiere un regalito?',
   ],
-  fire: ['¡Ahí va!', '¡Toma, toma!', '¡Con cariño!', '¡Atrapa esto!', '¡Entrega especial!', '¡Yiiija!', '¡Sorpresaaa!', '¡Por la cresta… digo, por la fiesta!'],
+  fire: [
+    '¡Ahí va!', '¡Toma, toma!', '¡Con cariño!', '¡Atrapa esto!', '¡Entrega especial!', '¡Yiiija!', '¡Sorpresaaa!',
+    '¡Pedido a domicilio!', '¡Para ti, con amor!', '¡Directo al blanco… espero!', '¡Vuela, vuela!', '¡Allá vaaa!',
+    '¡Recibe mi superpoder!', '¡Ojo con la cabecita!',
+  ],
   hit: [
     '¡Auch, mi peinado!', '¡Oye, eso dolió!', '¡Me las vas a pagar!', '¡Uy, cosquillas!', '¡Mi pancito!', '¡Mamáaaa!', '¡No era para tanto!',
     '¡Me mojaste entero!', '¡Ay, mi colita!', '¡Ni me dolió… bueno, un poquito!', '¡Esto no se queda así!', '¡Voy a llamar a mi abuelita!',
-    '¡Mis pantalones nuevos!', '¡Qué fome!',
+    '¡Mis pantalones nuevos!', '¡Qué fome!', '¡Veo estrellitas!', '¡Uy, uy, uy!', '¡Mi chichón!', '¡Me despeinaste las antenas!',
+    '¡Oye, sin empujar!', '¡Eso fue trampa!', '¡Ayayay, mi pompis!', '¡Te acusaré con la profe!', '¡Revancha, revancha!',
   ],
-  self: ['¡Ups… me achunté solito!', '¡Eso no estaba en el plan!', '¡Nadie vio eso, ¿cierto?!'],
-  miss: ['¡Casi casi!', '¡Era un tiro de advertencia!', '¡El viento tuvo la culpa!', '¡Lo hice a propósito!', '¡Practicaba, nomás!'],
-  fly: ['¡Wiiiii!', '¡Me voooy!', '¡Estoy volandooo!', '¡Bájenmeee!'],
-  swim: ['¡Glu glu glu!', '¡Me fui a nadar!', '¡Traigan el flotador!', '¡Está heladaaa!'],
-  nap: ['¡Me voy a dormir una siesta!', '¡Hasta la vista, bichito!', '¡Volveré… mañana!', '¡Zzzz… cinco minutitos más!'],
-  win: ['¡Ganamos, ganamos!', '¡Somos los mejores bichos!', '¡Bailecito de la victoria!', '¡Gracias, gracias, no aplaudan tanto!'],
-  crate: ['¡Regalito!', '¡Ñami, ñami!', '¡Qué suerte la mía!'],
-  run: ['¡Patitas, pa’ qué las quiero!', '¡Me voy, me voy!', '¡Corre, corre!', '¡Ni me vieron!'],
-  hide: ['¡Aquí no me encuentran!', '¡Shhh, estoy escondido!', '¡Mi casita, mi refugio!'],
-  boom: ['¡Ese tambor no era de juguete!', '¡Kabuuum!', '¡Uy, qué ruido!'],
+  self: ['¡Ups… me achunté solito!', '¡Eso no estaba en el plan!', '¡Nadie vio eso, ¿cierto?!', '¡Me disparé al pie… digo, a la patita!', '¡Era un truco, lo juro!'],
+  miss: [
+    '¡Casi casi!', '¡Era un tiro de advertencia!', '¡El viento tuvo la culpa!', '¡Lo hice a propósito!', '¡Practicaba, nomás!',
+    '¡Uf, por un pelito!', '¡Le di al aire y le dolió!', '¡Necesito lentes nuevos!', '¡A la próxima sí!',
+  ],
+  fly: ['¡Wiiiii!', '¡Me voooy!', '¡Estoy volandooo!', '¡Bájenmeee!', '¡Soy un pajarito!', '¡Hasta el infinito!', '¡Abran paso, que aterrizo!'],
+  swim: ['¡Glu glu glu!', '¡Me fui a nadar!', '¡Traigan el flotador!', '¡Está heladaaa!', '¡Hola, pescaditos!', '¡No traje traje de baño!', '¡Me voy de vacaciones a la playa!'],
+  nap: ['¡Me voy a dormir una siesta!', '¡Hasta la vista, bichito!', '¡Volveré… mañana!', '¡Zzzz… cinco minutitos más!', '¡Despiértenme cuando ganemos!', '¡Fue un honor, equipo!'],
+  win: ['¡Ganamos, ganamos!', '¡Somos los mejores bichos!', '¡Bailecito de la victoria!', '¡Gracias, gracias, no aplaudan tanto!', '¡Campeones del mundo bicho!', '¡Esto se celebra con helado!'],
+  crate: ['¡Regalito!', '¡Ñami, ñami!', '¡Qué suerte la mía!', '¡Es mi cumpleaños!', '¡Lo que siempre quise!'],
+  run: ['¡Patitas, pa’ qué las quiero!', '¡Me voy, me voy!', '¡Corre, corre!', '¡Ni me vieron!', '¡Retirada estratégica!', '¡Nos vemos, chaíto!'],
+  hide: ['¡Aquí no me encuentran!', '¡Shhh, estoy escondido!', '¡Mi casita, mi refugio!', '¡Modo topo!', '¡Cavando, cavando!'],
+  boom: ['¡Ese tambor no era de juguete!', '¡Kabuuum!', '¡Uy, qué ruido!', '¡Se me taparon los oídos!'],
+  moo: ['¡Muuuuu!', '¡Abran paso, vaca a bordo!', '¡Muu-cha suerte!'],
+  star: ['¡Superestrellaaa! ✨', '¡Brilla, brilla, estrellita!', '¡Ooooh, qué bonito!'],
+  punch: ['¡Puño de algodón!', '¡Uppercut de bicho!', '¡Hasta la luna!'],
+  bat: ['¡Jonróoon!', '¡Fuera del estadio!', '¡Batazo!'],
+  baa: ['¡Beeee!', '¡Oveja en camino!', '¡Beee-sitos explosivos!'],
+  granny: ['¡Ahí va mi abuelita!', '¡Abuelita, con cuidado!', '¡Abuelita al rescate!'],
+  quake: ['¡Está temblando!', '¡Agárrense!', '¡Todo se mueve!'],
+  plane: ['¡Pidan refuerzos!', '¡Ahí viene el avión!', '¡Bombitas desde el cielo!'],
 };
+
+/** Phrases and emotes the kids pick themselves (by index). */
+export const CHAT: { s: string; e: string }[] = [
+  { e: '👋', s: '¡Holi!' },
+  { e: '👏', s: '¡Buena esa!' },
+  { e: '😅', s: '¡Uy, casi!' },
+  { e: '😎', s: '¡Te voy a ganar!' },
+  { e: '😂', s: '¡Jajaja!' },
+  { e: '😱', s: '¡Ayudaaa!' },
+  { e: '🤝', s: '¡Bien jugado!' },
+  { e: '🙈', s: '¡Ups!' },
+  { e: '🫶', s: '¡Te quiero, bichito!' },
+  { e: '🤞', s: '¡Que no me llegue!' },
+  { e: '💪', s: '¡Soy fuertísimo!' },
+  { e: '🥳', s: '' },
+  { e: '😍', s: '' },
+  { e: '🤔', s: '' },
+  { e: '😴', s: '' },
+  { e: '🐼', s: '' },
+];
+/** Max chat lines per team per turn. */
+export const CHAT_MAX = 3;
 
 const BICHO_NAMES = ['Pepa', 'Lolo', 'Chispa', 'Tito', 'Muni', 'Coco', 'Fifí', 'Bombón', 'Rulo', 'Tuti', 'Pipo', 'Nacho', 'Kiwi', 'Mota', 'Luli', 'Tobi', 'Cuchi', 'Pancho', 'Nena', 'Pulga'];
 
@@ -163,6 +227,8 @@ export interface Crate {
   y: number;
   kind: 'arma' | 'vida';
   w?: WeaponId;
+  /** Dropped by the supply plane with this key (falls with a parachute). */
+  air?: number;
 }
 
 /** Buildings and obstacles: solid boxes that block shots and critters (x = center, y = top). */
@@ -225,8 +291,12 @@ export interface BatallaState {
   /** 0 = nothing thrown yet this turn, 1 = thrown (retreat pending), 2 = retreat used. */
   fired: 0 | 1 | 2;
   show: Show | null;
-  /** Line said at the start of the turn (shown as a bubble). */
-  say: { id: number; s: string; key: number } | null;
+  /** Line said at the start of the turn, or picked by a kid (`emo`: little hop + big emoji). */
+  say: { id: number; s: string; key: number; emo?: string } | null;
+  /** Supply plane flying over this turn (direction, key). */
+  plane?: { key: number; dir: 1 | -1 } | null;
+  /** Chat lines used per team this turn: [turn, count]. */
+  said?: [number, number][];
   winner: number | null;
   /** Bumps on every change the board should react to. */
   key: number;
@@ -241,6 +311,7 @@ export type BatallaAction =
   | { t: 'face'; dir: 1 | -1 }
   | { t: 'fire'; w: WeaponId; a: number; p: number; tx?: number; ty?: number }
   | { t: 'pass' }
+  | { t: 'say'; i: number }
   | { t: 'next' };
 
 // ───────────────────────── terrain ─────────────────────────
@@ -266,7 +337,7 @@ function genTerrain(map: MapId, r: Rng): number[] {
         y = 380 + 60 * Math.round(2 * Math.sin(u * 9 + ph[0]) + Math.sin(u * 4 + ph[1])) / 1.5 + edge(i, 12);
         break;
       case 'luna':
-        y = 360 + 30 * Math.sin(u * 6 + ph[0]) + 18 * Math.sin(u * 17 + ph[1]);
+        y = 360 + 30 * Math.sin(u * 6 + ph[0]) + 18 * Math.sin(u * 17 + ph[1]) + edge(i, 12);
         break;
       case 'bosque':
         y = 370 + 55 * Math.sin(u * 11 + ph[0]) + 35 * Math.sin(u * 23 + ph[1]) + edge(i, 14);
@@ -277,7 +348,7 @@ function genTerrain(map: MapId, r: Rng): number[] {
         break;
       }
       case 'desierto':
-        y = 400 + 45 * Math.sin(u * 5 + ph[0]) + 25 * Math.sin(u * 12 + ph[1]);
+        y = 400 + 45 * Math.sin(u * 5 + ph[0]) + 25 * Math.sin(u * 12 + ph[1]) + edge(i, 12);
         break;
       case 'archipielago': {
         const k = Math.sin(u * Math.PI * 4 + ph[0] * 0.2);
@@ -290,9 +361,20 @@ function genTerrain(map: MapId, r: Rng): number[] {
     }
     top.push(clampTop(y));
   }
+  // a lagoon (or crater lake) somewhere in the middle: room to push rivals into the water
+  if (map !== 'archipielago') {
+    const c = Math.round(COLS * r.range(0.3, 0.7));
+    const half = map === 'luna' ? 9 : 11;
+    for (let i = c - half - 6; i <= c + half + 6; i++) {
+      if (i < 0 || i >= COLS) continue;
+      const d = Math.abs(i - c);
+      const deep = d <= half ? 1 : 1 - (d - half) / 6;
+      top[i] = clampTop(top[i] + (WATER0 + 22 - top[i]) * Math.max(0, deep) ** 0.8);
+    }
+  }
   if (map === 'luna') {
     for (let c = 0; c < 4; c++) carve(top, r.range(80, W - 80), top[0] + r.range(-20, 20), r.range(30, 55));
-    for (let i = 0; i < COLS; i++) top[i] = Math.min(top[i], 470);
+    for (let i = 0; i < COLS; i++) if (top[i] < WATER0 - 20) top[i] = Math.min(top[i], 470);
   }
   return top;
 }
@@ -467,6 +549,12 @@ interface Body {
   fuse?: number;
   /** Fragment / sock: smaller blast. */
   small?: boolean;
+  /** Walker (cow, sheep, granny): direction. */
+  walk?: 1 | -1;
+  /** Plane: crosses without touching anything and drops bombs at these x. */
+  ghost?: number[];
+  /** Concrete donkey: ground hits left. */
+  hits?: number;
   /** Owner critter (shots don't hit their owner during the first moments). */
   owner?: number;
   rec: number[];
@@ -494,6 +582,9 @@ export function muzzle(me: { x: number; y: number }, a: number) {
   const rad = (a * Math.PI) / 180;
   return { x: me.x + Math.cos(rad) * (BR + 6), y: me.y - BR * 2.2 - Math.sin(rad) * (BR + 6) };
 }
+
+/** Planes fly just above the highest hill (so the camera sees them). */
+export const planeAltitude = (top: number[]) => Math.max(30, Math.min(...top) - 70);
 
 /** Runs a full shot. Pure: returns a new state with the animation script in `show`. */
 export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fire' }>): SimOut {
@@ -595,7 +686,8 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
 
   // ── fire ──
   me.face = act.t === 'fire' && w.aim === 'throw' ? (Math.cos((act.a * Math.PI) / 180) >= 0 ? 1 : -1) : act.tx !== undefined ? (act.tx >= me.x ? 1 : -1) : me.face;
-  if (!w.tool) show.says.push({ t: 0, id: me.id, s: r.pick(LINES.fire) });
+  if (act.w === 'santa') show.says.push({ t: 0, id: me.id, s: r.pick(LINES.star) });
+  else if (!w.tool && w.aim === 'throw') show.says.push({ t: 0, id: me.id, s: r.pick(LINES.fire) });
   else if (act.w === 'pico') show.says.push({ t: 0, id: me.id, s: r.pick(LINES.hide) });
   if (w.aim === 'throw') {
     const v = launch(act.a, act.p, w);
@@ -617,6 +709,61 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
         pushBicho(b, me.face * 330 * (w.knock / 2.2), -300);
       }
     }
+  } else if (act.w === 'puno' || act.w === 'bate') {
+    const puno = act.w === 'puno';
+    show.booms.push({ t: 2, x: rnd(me.x + me.face * 16), y: rnd(me.y - BR - (puno ? 6 : 0)), r: 12, k: act.w });
+    step = 2 * SAMPLE;
+    let any = false;
+    for (const b of bichos) {
+      if (b.id === me.id || b.st !== 'ok') continue;
+      const dx = b.x - me.x;
+      if (Math.sign(dx) === me.face && Math.abs(dx) < 36 && Math.abs(b.y - me.y) < 28) {
+        any = true;
+        hurt(b, w.damage);
+        if (puno) pushBicho(b, me.face * 70, -560);
+        else pushBicho(b, me.face * 600, -240);
+      }
+    }
+    show.says.push({ t: 2, id: me.id, s: r.pick(LINES[puno ? 'punch' : 'bat']) });
+    // the uppercut lifts the puncher too
+    if (puno) pushBicho(me, me.face * 40, -260);
+    void any;
+  } else if (w.walker) {
+    const wk = w.walker;
+    for (let k = 0; k < (wk.n ?? 1); k++) spawnShot(me.x + me.face * (16 + k * 24), me.y - 10, 0, 0, { walk: me.face, fuse: 60 * (wk.fuse - k * 0.5), owner: me.id, emoji: wk.e });
+    show.says.push({ t: 1, id: me.id, s: r.pick(LINES[act.w === 'vaca' ? 'moo' : act.w === 'oveja' ? 'baa' : 'granny']) });
+  } else if (act.w === 'superoveja') {
+    const tx = Math.max(0, Math.min(W, act.tx ?? me.x));
+    const ty = Math.max(-40, Math.min(H, act.ty ?? me.y));
+    const o = { x: me.x + me.face * 6, y: me.y - BR * 2.6 };
+    const d = Math.max(1, Math.hypot(tx - o.x, ty - o.y));
+    spawnShot(o.x, o.y, ((tx - o.x) / d) * 300, ((ty - o.y) / d) * 300, { emoji: '🐑' });
+    show.says.push({ t: 0, id: me.id, s: '¡Vuela, Súper oveja! 🦸' });
+  } else if (act.w === 'burro') {
+    const tx = Math.max(10, Math.min(W - 10, act.tx ?? me.x));
+    spawnShot(tx, -60, 0, 160, { hits: 4, emoji: '🫏', owner: -1 });
+    show.says.push({ t: 0, id: me.id, s: '¡Cuidado abajo, burrito! 🫏' });
+  } else if (act.w === 'avion') {
+    const tx = Math.max(40, Math.min(W - 40, act.tx ?? me.x));
+    const dir: 1 | -1 = tx >= me.x ? 1 : -1;
+    // the bombs keep the plane's speed, so they're released a bit before the target
+    const alt = planeAltitude(top);
+    const fall = Math.sqrt((2 * Math.max(40, groundAt(top, tx) - alt - 14)) / theme.gravity);
+    const lead = 420 * 0.35 * fall;
+    const drops = Array.from({ length: 5 }, (_, k) => tx - dir * lead + (k - 2) * 26 * dir);
+    spawnShot(dir > 0 ? -80 : W + 80, alt, dir * 420, 0, { ghost: drops, emoji: '✈️', owner: -1 });
+    show.says.push({ t: 0, id: me.id, s: r.pick(LINES.plane) });
+  } else if (act.w === 'terremoto') {
+    show.booms.push({ t: 1, x: rnd(W / 2), y: rnd(H - 60), r: 0, k: 'terremoto' });
+    step = 3 * SAMPLE;
+    for (const b of bichos) {
+      if (b.st !== 'ok') continue;
+      hurt(b, w.damage);
+      pushBicho(b, r.range(-170, 170), -r.range(150, 260));
+    }
+    // the ground loosens a bit
+    for (let k = 0; k < 6; k++) carve(top, r.range(30, W - 30), r.range(200, 460), r.range(10, 18));
+    show.says.push({ t: 2, id: me.id, s: r.pick(LINES.quake) });
   } else if (act.w === 'pico') {
     step = 2 * SAMPLE;
     boom(me.x + me.face * 12, me.y + 6, w.blast, 0, 0, 'pico');
@@ -665,6 +812,85 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
     if (!live.length && !pending.length) break;
     for (const b of bodies) {
       if (b.done) continue;
+      if (b.kind === 'shot' && b.walk) {
+        const wd = WEAPONS[b.w ?? act.w];
+        b.fuse = (b.fuse ?? 0) - 1;
+        const gy = groundAt(top, b.x);
+        if (b.y < gy - 1 || b.vy < 0) {
+          b.vy += g * DT;
+          if (b.vy < 0 || b.vx) b.x += (b.vx ?? 0) * DT;
+          b.y = Math.min(gy, b.y + b.vy * DT);
+          if (b.y >= gy - 1 && b.vy > 0) {
+            b.vx = 0;
+            b.vy = 0;
+          }
+        } else {
+          b.vy = 0;
+          const wk = WEAPONS[b.w ?? act.w].walker!;
+          const nx = b.x + b.walk * wk.speed * DT;
+          const ny = groundAt(top, nx);
+          const wall = objAt(objs, nx + b.walk * 6, b.y - 8, 0);
+          // the sheep hops over walls and steps; the granny turns around; cows explode (below)
+          if (wk.hop && (ny < b.y - 6 || (wall && wall.k !== 'arbol' && !OBJ_DEF[wall.k].floats))) {
+            b.vy = -230;
+            b.y -= 2;
+            b.vx = b.walk * wk.speed;
+          } else if (!wk.hop && b.w === 'abuelita' && (ny < b.y - 14 || (wall && wall.k !== 'arbol' && !OBJ_DEF[wall.k].floats))) {
+            b.walk = (-b.walk) as 1 | -1;
+          } else if (ny < b.y - 14) b.fuse = 0; // the cow bumps into a cliff
+          else {
+            b.x = nx;
+            b.y = Math.min(ny, b.y + 3);
+          }
+        }
+        record(b);
+        if (b.y > s0.water || b.x < -10 || b.x > W + 10) {
+          show.splash.push({ t: frame(), x: rnd(b.x) });
+          finishBody(b);
+          continue;
+        }
+        const ahead = objAt(objs, b.x + b.walk * 8, b.y - 8, 0);
+        // trees, bridges and planks don't stop a cow (it walks past or over them)
+        let bump = b.w === 'vaca' && !!ahead && ahead.k !== 'arbol' && !OBJ_DEF[ahead.k].floats;
+        for (const c of bichos) {
+          if (c.st !== 'ok' || (c.id === b.owner && step - b.born < 50)) continue;
+          if (Math.abs(c.x - b.x) < BR + 6 && Math.abs(c.y - b.y) < BR * 2) bump = true;
+        }
+        if (bump || b.fuse <= 0) {
+          finishBody(b);
+          boom(b.x, b.y - 6, wd.blast, wd.damage, wd.knock, b.w ?? act.w);
+        }
+        continue;
+      }
+      if (b.kind === 'shot' && b.ghost) {
+        const px = b.x;
+        b.x += b.vx * DT;
+        record(b);
+        for (const dx of b.ghost) {
+          if (px < dx !== b.x < dx) spawnShot(dx, b.y + 14, b.vx * 0.35, 40, { emoji: '💣', owner: -1 });
+        }
+        if (b.x < -100 || b.x > W + 100) finishBody(b);
+        continue;
+      }
+      if (b.kind === 'shot' && b.hits !== undefined) {
+        const wd = WEAPONS.burro;
+        b.vy = Math.min(b.vy + g * DT, 420);
+        b.y += b.vy * DT;
+        record(b);
+        if (b.y > s0.water) {
+          show.splash.push({ t: frame(), x: rnd(b.x) });
+          finishBody(b);
+          continue;
+        }
+        const crit = bichos.some((c) => c.st === 'ok' && Math.abs(c.x - b.x) < BR + 8 && Math.abs(c.y - BR - b.y) < BR + 8);
+        if (b.y >= groundAt(top, b.x) || objAt(objs, b.x, b.y, 2) || crit) {
+          boom(b.x, b.y, wd.blast, wd.damage, wd.knock, 'burro');
+          b.hits -= 1;
+          b.vy = 140;
+          if (b.hits <= 0) finishBody(b);
+        }
+        continue;
+      }
       if (b.kind === 'shot') {
         const wd = WEAPONS[b.w ?? act.w];
         const px = b.x;
@@ -701,7 +927,9 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
           }
           if (b.fuse <= 0) {
             finishBody(b);
+            if (b.w === 'santa') show.says.push({ t: Math.max(0, frame() - 8), id: me.id, s: '¡Aleluyaaa! 🎶' });
             boom(b.x, b.y, wd.blast, wd.damage, wd.knock, b.w ?? act.w);
+            if (wd.frags) for (let k = 0; k < wd.frags.n; k++) spawnShot(b.x, b.y - 10, r.range(-170, 170), r.range(-360, -220), { small: true, emoji: wd.frags.e, owner: -1 });
           }
           continue;
         }
@@ -722,11 +950,15 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
         }
         if (hit) {
           finishBody(b);
-          const blast = b.small ? (act.w === 'sandia' ? 18 : wd.blast) : wd.blast;
-          const dmg = b.small ? (act.w === 'sandia' ? 12 : wd.damage) : wd.damage;
+          const fr = wd.frags;
+          const blast = b.small && fr ? fr.blast : wd.blast;
+          const dmg = b.small && fr ? fr.dmg : wd.damage;
           boom(b.x, b.y, blast, dmg, wd.knock, b.w ?? act.w);
-          if (act.w === 'sandia' && !b.small) {
-            for (let k = 0; k < 4; k++) spawnShot(b.x, b.y - 8, r.range(-140, 140), r.range(-300, -180), { small: true, emoji: '🍉', owner: -1 });
+          if (fr && !b.small) {
+            for (let k = 0; k < fr.n; k++) {
+              const vx = fr.down ? r.range(-70, 70) : r.range(-150, 150);
+              spawnShot(b.x, b.y - 10, vx, fr.down ? r.range(-200, -140) : r.range(-320, -180), { small: true, emoji: fr.e, owner: -1 });
+            }
           }
         }
       } else {
@@ -742,16 +974,10 @@ export function simulate(s0: BatallaState, act: Extract<BatallaAction, { t: 'fir
           b.x = px;
           b.vx = -b.vx * 0.3;
         }
-        if (b.x < 4) {
-          b.x = 4;
-          b.vx = Math.abs(b.vx) * 0.3;
-        }
-        if (b.x > W - 4) {
-          b.x = W - 4;
-          b.vx = -Math.abs(b.vx) * 0.3;
-        }
         record(b);
-        if (b.y > s0.water) {
+        // pushed off the map or into the water
+        if (b.y > s0.water || b.x < -30 || b.x > W + 30) {
+          b.x = Math.max(4, Math.min(W - 4, b.x));
           crit.x = b.x;
           crit.y = s0.water;
           crit.st = 'swim';
@@ -897,13 +1123,29 @@ function advance(s: BatallaState): BatallaState {
   nextIdx[team] = later.i;
   // a gift sometimes falls from the sky
   let crates = s.crates;
-  if (crates.length < 3 && r.next() < 0.4) {
+  let plane: BatallaState['plane'] = null;
+  if (round >= 2 && crates.length < 4 && r.next() < 0.3) {
+    // a supply plane drops 1–2 boxes with the big stuff
+    const dir: 1 | -1 = r.next() < 0.5 ? 1 : -1;
+    const rare: WeaponId[] = ['banana', 'burro', 'superoveja', 'terremoto', 'santa', 'avion', 'abuelita', 'oveja'];
+    const n = 1 + (r.next() < 0.5 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const c = 12 + r.int(COLS - 24);
+      const gy = floorAt(s.top, s.objs, (c + 0.5) * CW, -50);
+      if (gy >= water - 10) continue;
+      crates = [...crates, { id: s.key * 4 + k, x: (c + 0.5) * CW, y: gy, kind: r.next() < 0.2 ? 'vida' : 'arma', w: r.pick(rare), air: s.key + 1 }];
+    }
+    if (crates.length > s.crates.length) {
+      plane = { key: s.key + 1, dir };
+      log = log ?? '¡Pasa un avión con suministros! ✈️📦';
+    }
+  } else if (crates.length < 3 && r.next() < 0.4) {
     const c = 8 + r.int(COLS - 16);
     const gy = floorAt(s.top, s.objs, (c + 0.5) * CW, -50);
     if (gy < water - 10) {
       const kind = r.next() < 0.4 ? 'vida' : 'arma';
-      const pool: WeaponId[] = ['sandia', 'pastel', 'pelota', 'cohete', 'calcetines', 'martillo', 'puerta'];
-      crates = [...crates, { id: s.key, x: (c + 0.5) * CW, y: gy, kind, w: kind === 'arma' ? r.pick(pool) : undefined }];
+      const pool: WeaponId[] = ['sandia', 'pastel', 'pelota', 'cohete', 'calcetines', 'martillo', 'puerta', 'mortero', 'racimo', 'santa', 'vaca', 'puno', 'bate', 'oveja', 'abuelita', 'avion'];
+      crates = [...crates, { id: s.key * 4 + 3, x: (c + 0.5) * CW, y: gy, kind, w: kind === 'arma' ? r.pick(pool) : undefined }];
       log = log ?? (kind === 'vida' ? '¡Cayó una caja de vida! 💖' : '¡Cayó una caja sorpresa! 🎁');
     }
   }
@@ -913,6 +1155,8 @@ function advance(s: BatallaState): BatallaState {
     bichos,
     water,
     crates,
+    plane,
+    said: [],
     next: nextIdx,
     turnTeam: team,
     active: after.i,
@@ -1005,17 +1249,17 @@ function jump(s: BatallaState, back: boolean): BatallaState {
     vy += g * DT;
     x += vx * DT;
     y += vy * DT;
-    if (x < 6 || x > W - 6) {
-      x = Math.max(6, Math.min(W - 6, x));
-      vx = 0;
-    }
     const wall = objAt(s.objs, x, y - BR, 0);
     if ((wall && py > wall.y + 2) || groundAt(s.top, x) < y - BR * 2) {
       x = px;
       vx = 0;
     }
     if (step % SAMPLE === 0) pts.push(Math.round(x), Math.round(y));
-    if (y > s.water) break;
+    if (y > s.water || x < -20 || x > W + 20) {
+      x = Math.max(4, Math.min(W - 4, x));
+      y = s.water + 1;
+      break;
+    }
     const gy = floorAt(s.top, s.objs, x, py);
     if (vy > 0 && y >= gy) {
       y = gy;
@@ -1051,6 +1295,21 @@ function afterShow(s: BatallaState): BatallaState {
   return { ...s, seed: r.seed, phase: 'retreat', fired: 2, stamina: RETREAT_STAMINA, show: null, key: s.key + 1, say, log: null };
 }
 
+/** A kid picks a phrase or emote: any team, any moment (a few per turn). */
+function chat(s: BatallaState, i: number, by: number): BatallaState {
+  const line = CHAT[i];
+  if (!line || !Number.isInteger(by) || by < 0 || by >= s.teams) return s;
+  const mine = s.bichos.filter((b) => b.team === by && alive(b));
+  if (!mine.length) return s;
+  const said = (s.said ?? []).slice();
+  const [turn, n] = said[by] ?? [-1, 0];
+  const used = turn === s.turns ? n : 0;
+  if (used >= CHAT_MAX) return s;
+  said[by] = [s.turns, used + 1];
+  const who = s.turnTeam === by && alive(s.bichos[s.active]) ? s.bichos[s.active] : (s.bichos[s.next[by]] && alive(s.bichos[s.next[by]]) ? s.bichos[s.next[by]] : mine[0]);
+  return { ...s, said, say: { id: who.id, s: line.s ? `${line.s} ${line.e}` : line.e, key: s.key + 1, emo: line.e }, key: s.key + 1 };
+}
+
 export function reduce(s: BatallaState, a: BatallaAction, by: number): BatallaState {
   if (s.phase === 'over') return s;
   if (a.t === 'next') {
@@ -1061,6 +1320,7 @@ export function reduce(s: BatallaState, a: BatallaAction, by: number): BatallaSt
     if (s.phase === 'aim') return { ...advance(s), log: '¡Se acabó el tiempo! ⏰' };
     return s;
   }
+  if (a.t === 'say') return chat(s, a.i, by);
   if ((s.phase !== 'aim' && s.phase !== 'retreat') || by !== s.turnTeam) return s;
   const me = s.bichos[s.active];
   if (!me || !alive(me)) return s;
@@ -1176,24 +1436,36 @@ export function cpuMove(s: BatallaState, difficulty: Difficulty, seed: number): 
   const noise = NOISE[difficulty];
   const rivals = s.bichos.filter((b) => alive(b) && b.team !== me.team);
   if (!rivals.length) return { t: 'pass' };
-  // Hammer when a rival is right next to us.
-  const near = rivals.find((b) => Math.abs(b.x - me.x) < 30 && Math.abs(b.y - me.y) < 24);
-  if (near && ammo.martillo !== 0) {
-    if (Math.sign(near.x - me.x) !== me.face) return { t: 'face', dir: near.x > me.x ? 1 : -1 };
-    return { t: 'fire', w: 'martillo', a: 0, p: 0 };
-  }
   let best: { act: Extract<BatallaAction, { t: 'fire' }>; score: number } | null = null;
   const consider = (act: Extract<BatallaAction, { t: 'fire' }>) => {
     const score = scoreShot(s, act) + r.range(0, 2);
     if (!best || score > best.score) best = { act, score };
   };
+  // Hammer, punch or bat when a rival is right next to us (the smart ones pick the one that sends it to the water).
+  const near = rivals.find((b) => Math.abs(b.x - me.x) < 32 && Math.abs(b.y - me.y) < 26);
+  const melee = (['martillo', 'puno', 'bate'] as WeaponId[]).filter((w) => ammo[w] !== 0);
+  if (near && melee.length) {
+    if (Math.sign(near.x - me.x) !== me.face) return { t: 'face', dir: near.x > me.x ? 1 : -1 };
+    for (const w of melee) consider({ t: 'fire', w, a: 0, p: 0 });
+    if (best && (best as { score: number }).score > 10) return (best as { act: Extract<BatallaAction, { t: 'fire' }> }).act;
+  }
+  // Walkers (cows, sheep, granny) when a rival is ahead.
+  for (const w of ['vaca', 'oveja', 'abuelita'] as WeaponId[]) {
+    if (ammo[w] !== 0 && r.next() < 0.6 * noise.smart + 0.1 && rivals.some((b) => Math.sign(b.x - me.x) === me.face && Math.abs(b.x - me.x) < 300)) consider({ t: 'fire', w, a: 0, p: 0 });
+  }
+  // Big targeted stuff on the rival with the least life.
+  const weakest = rivals.reduce((a, b) => (b.hp < a.hp ? b : a));
+  for (const w of ['superoveja', 'burro', 'avion'] as WeaponId[]) {
+    if (ammo[w] !== 0 && r.next() < 0.7 * noise.smart + 0.1) consider({ t: 'fire', w, a: 0, p: 0, tx: Math.round(weakest.x), ty: Math.round(weakest.y - BR) });
+  }
+  if (ammo.terremoto !== 0 && r.next() < 0.5 * noise.smart) consider({ t: 'fire', w: 'terremoto', a: 0, p: 0 });
   // Sock rain over the weakest rival cluster.
   if (ammo.calcetines !== 0 && r.next() < 0.5 * noise.smart) {
     const t = rivals.reduce((a, b) => (b.hp < a.hp ? b : a));
     consider({ t: 'fire', w: 'calcetines', a: 0, p: 0, tx: Math.round(t.x) });
   }
   const pool: WeaponId[] = ['globo'];
-  for (const w of ['pastel', 'cohete', 'sandia', 'pelota'] as WeaponId[]) if (ammo[w] !== 0 && r.next() < 0.6 * noise.smart + 0.2) pool.push(w);
+  for (const w of ['pastel', 'cohete', 'sandia', 'pelota', 'mortero', 'racimo', 'santa', 'banana'] as WeaponId[]) if (ammo[w] !== 0 && r.next() < 0.6 * noise.smart + 0.2) pool.push(w);
   // 1) cheap pass: predict where each aim lands and keep the ones closest to a rival
   const step = difficulty === 'facil' ? 10 : 5;
   const cands: { act: Extract<BatallaAction, { t: 'fire' }>; d: number }[] = [];
@@ -1230,7 +1502,7 @@ export function cpuMove(s: BatallaState, difficulty: Difficulty, seed: number): 
   }
   if (!pick) return { t: 'fire', w: 'globo', a: me.face > 0 ? 45 : 135, p: 60 };
   const act = { ...pick.act };
-  if (act.w !== 'calcetines') {
+  if (WEAPONS[act.w].aim === 'throw') {
     act.a = Math.round(act.a + r.range(-noise.a, noise.a));
     act.p = Math.max(5, Math.min(100, Math.round(act.p + r.range(-noise.p, noise.p))));
   } else if (act.tx !== undefined) {
@@ -1269,9 +1541,9 @@ export const game: TurnBasedGame<BatallaState, BatallaAction> = {
   },
   cpuMove,
   autoStep(s) {
-    if (s.phase === 'show' && s.show) return { action: { t: 'next' }, delayMs: Math.round((s.show.len / FPS) * 1000) + 350 };
-    if (s.phase === 'aim') return { action: { t: 'next' }, delayMs: IDLE_MS };
-    if (s.phase === 'retreat') return { action: { t: 'next' }, delayMs: s.stamina <= 0 ? 500 : RETREAT_MS };
+    if (s.phase === 'show' && s.show) return { action: { t: 'next' }, delayMs: Math.round((s.show.len / FPS) * 1000) + 350, key: `show-${s.show.key}` };
+    if (s.phase === 'aim') return { action: { t: 'next' }, delayMs: IDLE_MS, key: `turno-${s.turns}` };
+    if (s.phase === 'retreat') return { action: { t: 'next' }, delayMs: s.stamina <= 0 ? 500 : RETREAT_MS, key: `escape-${s.turns}-${s.stamina <= 0}` };
     return null;
   },
   cpuDelayMs: 1100,

@@ -11,7 +11,8 @@ import { fx } from '@/features/arcade/fx';
 import { TURN_BASED_GAMES } from '@/features/arcade/turn-based';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
-import { seatOf, seatProfiles, type MesaData } from '../logic/mesa';
+import { QuickFinish } from '@/features/arcade/ui/QuickFinish';
+import { kidsOut, seatOf, seatProfiles, type MesaData } from '../logic/mesa';
 import type { GameSession } from '../types';
 import type { CallGameApi } from '../useCallGame';
 import { haptic, nameOf, type PeopleMap } from './common';
@@ -105,11 +106,13 @@ export function MesaStage({ api, session, people }: { api: CallGameApi; session:
           players={profiles}
           myPlayerIndex={mySeat >= 0 ? mySeat : undefined}
           canAct={canAct}
+          chat={seated && !api.readOnly && !session.over ? (m: unknown) => api.act({ type: 'move', m }) : undefined}
           fx={fx}
           difficulty={d.difficulty}
           reducedMotion={reducedMotion}
           paused={false}
         />
+        {seated && !api.readOnly && !session.over && kidsOut(d) && <QuickFinish reducedMotion={!!reducedMotion} onFinish={() => api.act({ type: 'finish' })} />}
         {session.over && <MesaResult api={api} session={session} people={people} names={profiles.map((p) => p.name)} />}
       </View>
 

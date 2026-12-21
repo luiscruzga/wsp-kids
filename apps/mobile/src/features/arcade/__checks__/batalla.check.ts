@@ -1,4 +1,4 @@
-import { carve, COLS, cpuMove, floorAt, game, groundAt, MAP_IDS, MAPS, OBJ_DEF, predictImpact, RETREAT_STAMINA, simulate, teamsAlive, W, type BatallaAction, type BatallaState, type Obj } from '../games/batalla/logic';
+import { carve, COLS, LINES, WEAPONS, cpuMove, floorAt, game, groundAt, MAP_IDS, MAPS, OBJ_DEF, predictImpact, RETREAT_STAMINA, simulate, teamsAlive, W, type BatallaAction, type BatallaState, type Obj } from '../games/batalla/logic';
 
 // Tiny assert (the app has no @types/node). Run with: npx tsx <this file>
 const fail = (m: string): never => {
@@ -190,6 +190,119 @@ for (const [i, map] of MAP_IDS.entries()) {
     ok(o, `${map}/${teams}: game ends (moves ${moves})`);
     ok(o!.draw || teamsAlive(s).length === 1, 'one team left (or a draw)');
   }
+}
+
+// ── new gadgets, water everywhere, kid-friendly lines ──
+{
+  ok(!Object.values(LINES).flat().some((l) => /cresta/i.test(l)), 'no rude lines');
+  for (const map of MAP_IDS) {
+    const s = game.initialState(P(2), 4242, { difficulty: 'normal', variant: map });
+    ok(s.top.some((y) => y > s.water), `${map}: has water to push critters into`);
+  }
+  const base = game.initialState(P(2), 77, { difficulty: 'normal', variant: 'luna' });
+  const me = base.bichos[base.active];
+  const foe = base.bichos.find((x) => x.team !== me.team)!;
+  const flatTop = Array(COLS).fill(400);
+  const arena = (meX: number, foeX: number, extra: Partial<BatallaState> = {}): BatallaState => ({
+    ...base,
+    objs: [],
+    wind: 0,
+    top: flatTop,
+    ammo: base.ammo.map((x) => Object.fromEntries(Object.keys(x).map((k) => [k, 3])) as typeof x),
+    bichos: base.bichos.map((x) => ({ ...x, face: 1, y: 400, x: x.id === me.id ? meX : x.id === foe.id ? foeX : x.x < 500 ? 40 : 960 })),
+    ...extra,
+  });
+  // uppercut: the foe flies up and lands hurt
+  const pun = simulate(arena(500, 525), { t: 'fire', w: 'puno', a: 0, p: 0 });
+  const pf = pun.state.bichos.find((x) => x.id === foe.id)!;
+  ok((pun.dealt[foe.id] ?? 0) >= WEAPONS.puno.damage, 'punch hurts');
+  ok(pun.state.show!.paths.find((x) => x.id === foe.id)!.pts.some((v, i) => i % 2 === 1 && v < 330), 'punch lifts the foe high');
+  void pf;
+  // home run into the water at the edge of the map
+  const edge = flatTop.map((y, i) => (i > 180 ? 600 : y));
+  const bat = simulate(arena(820, 845, { top: edge }), { t: 'fire', w: 'bate', a: 0, p: 0 });
+  ok(bat.state.bichos.find((x) => x.id === foe.id)!.st === 'swim', 'bat sends the foe into the water');
+  // off the side of the map = water too
+  const side = simulate(arena(950, 975), { t: 'fire', w: 'bate', a: 0, p: 0 });
+  ok(side.state.bichos.find((x) => x.id === foe.id)!.st === 'swim', 'knocked off the map side = swimming');
+  // the cows walk to the foe and explode
+  const cow = simulate(arena(300, 420), { t: 'fire', w: 'vaca', a: 0, p: 0 });
+  ok((cow.dealt[foe.id] ?? 0) > 10, 'cows reach the foe and blow up');
+  ok(cow.state.show!.shots.filter((x) => x.e === '🐄').length === 2, 'two cows');
+  // holy pineapple: huge blast
+  const holy = simulate(arena(300, 600), { t: 'fire', w: 'santa', a: 60, p: 20 });
+  ok(holy.state.show!.booms.some((b) => b.r === WEAPONS.santa.blast), 'holy pineapple explodes big');
+  ok(holy.state.show!.says.some((x) => x.s.includes('Aleluya')), 'holy pineapple sings');
+  // cluster weapons split into pieces
+  for (const w of ['racimo', 'mortero'] as const) {
+    const cl = simulate(arena(300, 700), { t: 'fire', w, a: 50, p: 30 });
+    ok(cl.state.show!.shots.length >= 1 + WEAPONS[w].frags!.n, `${w} splits`);
+    ok(cl.state.show!.booms.length >= 2, `${w} several booms`);
+  }
+  // the turn timer keeps its deadline while the critter moves
+  const k1 = game.autoStep!(base);
+  const walked2 = game.reduce(base, { t: 'walk', dir: 1, n: 2 }, base.turnTeam);
+  const k2 = game.autoStep!(walked2);
+  ok(k1?.key && k1.key === k2?.key && k1.delayMs === 30_000, 'a 30 s turn that moving does not reset');
+}
+
+// ── sheep, super sheep, granny, donkey, plane, quake, banana; chat; supply planes ──
+{
+  const base = game.initialState(P(2), 77, { difficulty: 'normal', variant: 'isla' });
+  const me = base.bichos[base.active];
+  const foe = base.bichos.find((x) => x.team !== me.team)!;
+  const flatTop = Array(COLS).fill(400);
+  const arena = (meX: number, foeX: number, extra: Partial<BatallaState> = {}): BatallaState => ({
+    ...base,
+    objs: [],
+    wind: 0,
+    top: flatTop,
+    ammo: base.ammo.map((x) => Object.fromEntries(Object.keys(x).map((k) => [k, 3])) as typeof x),
+    bichos: base.bichos.map((x) => ({ ...x, face: 1, y: 400, x: x.id === me.id ? meX : x.id === foe.id ? foeX : x.x < 500 ? 40 : 960 })),
+    ...extra,
+  });
+  const wall: Obj = { id: 99, k: 'muro', x: 400, y: 354, w: 14, h: 46, hp: 90 };
+  const sheep = simulate(arena(300, 520, { objs: [wall] }), { t: 'fire', w: 'oveja', a: 0, p: 0 });
+  ok((sheep.dealt[foe.id] ?? 0) > 10, 'the sheep hops the wall and reaches the foe');
+  const granny = simulate(arena(300, 400), { t: 'fire', w: 'abuelita', a: 0, p: 0 });
+  ok((granny.dealt[foe.id] ?? 0) > 10, 'granny walks to the foe');
+  const sup = simulate(arena(300, 700), { t: 'fire', w: 'superoveja', a: 0, p: 0, tx: 700, ty: 389 });
+  ok((sup.dealt[foe.id] ?? 0) > 20, 'super sheep flies to the target');
+  const donkey = simulate(arena(200, 700), { t: 'fire', w: 'burro', a: 0, p: 0, tx: 700 });
+  ok(donkey.state.show!.booms.filter((b) => b.k === 'burro').length >= 3, 'the donkey smashes several times');
+  const dig = simulate(arena(200, 900), { t: 'fire', w: 'burro', a: 0, p: 0, tx: 600 });
+  ok(dig.state.top[Math.floor(600 / (W / COLS))] > 480, 'the donkey digs deep');
+  const air = simulate(arena(200, 700), { t: 'fire', w: 'avion', a: 0, p: 0, tx: 700 });
+  ok(air.state.show!.shots.filter((x) => x.e === '💣').length === 5, 'the plane drops 5 bombs');
+  ok((air.dealt[foe.id] ?? 0) > 10, 'air strike hits around the target');
+  ok(air.state.bichos.every((b) => b.x >= 0 && b.x <= W), 'everyone stays on the map after the air strike');
+  const quake = simulate(arena(300, 700), { t: 'fire', w: 'terremoto', a: 0, p: 0 });
+  ok(quake.state.bichos.filter((b) => b.st === 'ok').every((b) => (quake.dealt[b.id] ?? 0) >= 10), 'the quake shakes everyone');
+  const ban = simulate(arena(300, 700), { t: 'fire', w: 'banana', a: 50, p: 40 });
+  ok(ban.state.show!.shots.filter((x) => x.e === '🍌').length >= 6, 'banana splits into 5');
+  // rare weapons start empty
+  ok(base.ammo[0].banana === 0 && base.ammo[0].burro === 0, 'rare weapons only from boxes');
+  // chat: any team, any time, limited
+  const other = (base.turnTeam + 1) % base.teams;
+  const c1 = game.reduce(base, { t: 'say', i: 3 }, other);
+  ok(c1 !== base && c1.say?.emo === '😎' && base.bichos.find((b) => b.id === c1.say!.id)!.team === other, 'a kid can talk out of turn');
+  let c = c1;
+  for (let k = 0; k < 5; k++) c = game.reduce(c, { t: 'say', i: 11 }, other);
+  ok((c.said?.[other]?.[1] ?? 0) === 3, 'three lines per turn max');
+  ok(game.reduce(base, { t: 'say', i: 999 }, other) === base, 'unknown line rejected');
+  ok(game.reduce(base, { t: 'say', i: 0 }, 7) === base, 'unknown team rejected');
+  const showing = game.reduce(base, { t: 'fire', w: 'globo', a: 60, p: 50 }, base.turnTeam);
+  const k1 = game.autoStep!(showing);
+  const k2 = game.autoStep!(game.reduce(showing, { t: 'say', i: 0 }, other));
+  ok(k1?.key && k1.key === k2?.key, 'talking does not stretch the shot animation');
+  // supply planes show up and drop rare stuff
+  let planes = 0;
+  for (let seed = 1; seed < 80; seed++) {
+    let s = game.initialState(P(2), seed, { difficulty: 'normal', variant: 'isla' });
+    for (let t = 0; t < 6; t++) s = game.reduce(game.reduce(s, { t: 'pass' }, s.turnTeam), { t: 'next' }, -1);
+    if (s.crates.some((x) => x.air)) planes++;
+  }
+  ok(planes > 5, `supply planes drop boxes (${planes})`);
 }
 console.log(`batalla: worst cpu ${worstCpu}ms, biggest state ${biggest} chars`);
 ok(biggest < 14_000, 'state fits in a reliable data message');

@@ -76,6 +76,7 @@ export const game: RealtimeGame<sim.PelotaState> = {
   step: sim.step,
   bot: sim.bot,
   isOver: sim.isOver,
+  isOut: (s, i) => (s.lives[i] ?? 1) <= 0,
   ranking: sim.ranking,
   hud: sim.hud,
   drainEvents: sim.drainEvents,

@@ -59,6 +59,8 @@ export interface MesaData {
   moves: number;
   /** Host clock when the pending CPU move / auto step should run. */
   dueAt: number | null;
+  /** Key of the pending auto step: while it doesn't change, the deadline stays (e.g. a 30 s turn). */
+  autoKey?: string | null;
   result: Outcome | null;
   /** Seat that made the last move (for a little UI nudge). */
   lastBy: number | null;
@@ -104,18 +106,35 @@ export function planSeats(tb: string, kids: number, bots: number): { kids: numbe
 function schedule(d: MesaData, now: number): number | null {
   const g = TABLETOP[d.tb];
   if (g.outcome(d.state)) return null;
-  const auto = g.autoStep?.(d.state);
-  if (auto) return now + auto.delayMs;
   const cp = g.currentPlayer(d.state);
-  if (cp >= 0 && d.seats[cp]?.cpu) return now + (g.cpuDelayMs ?? 650);
-  return null;
+  // a bot's turn: the bot plays (its turn timer would otherwise win and it never moves)
+  if (cp >= 0 && d.seats[cp]?.cpu) {
+    d.autoKey = null;
+    return now + (g.cpuDelayMs ?? 650);
+  }
+  const auto = g.autoStep?.(d.state);
+  if (!auto) {
+    d.autoKey = null;
+    return null;
+  }
+  if (auto.key && auto.key === d.autoKey && d.dueAt !== null) return d.dueAt;
+  d.autoKey = auto.key ?? null;
+  return now + auto.delayMs;
 }
 
-function withState(s: GameSession<MesaData>, state: unknown, by: number | null, now: number): GameSession<MesaData> {
+/** Every kid at the table is out while bots keep playing (they may end it now with a random bot winner). */
+export function kidsOut(d: MesaData): boolean {
+  const g = TABLETOP[d.tb];
+  if (!g.isOut || d.result || g.outcome(d.state)) return false;
+  const kids = d.seats.map((x, i) => (x.cpu ? -1 : i)).filter((i) => i >= 0);
+  return kids.length > 0 && d.seats.some((x) => x.cpu) && kids.every((i) => g.isOut!(d.state, i));
+}
+
+function withState(s: GameSession<MesaData>, state: unknown, by: number | null, now: number, forced?: Outcome): GameSession<MesaData> {
   const g = TABLETOP[s.data.tb];
   const d: MesaData = { ...s.data, state, moves: s.data.moves + 1, lastBy: by };
-  const out = g.outcome(state);
-  d.dueAt = schedule(d, now);
+  const out = forced ?? g.outcome(state);
+  d.dueAt = forced ? null : schedule(d, now);
   if (!out) return { ...s, data: d };
   d.result = out;
   const scores = { ...s.scores };
@@ -178,6 +197,15 @@ export const mesa: GameDef<MesaData> = {
         data: { ...nd, dueAt: schedule(nd, ctx.now) },
       };
     }
+    if (a.type === 'finish') {
+      const seat = seatOf(d, a.from);
+      if (s.over || seat < 0 || d.seats[seat].cpu || !kidsOut(d)) return s;
+      const g2 = TABLETOP[d.tb];
+      const bots = d.seats.map((x, i) => (x.cpu && !g2.isOut!(d.state, i) ? i : -1)).filter((i) => i >= 0);
+      const winner = bots[Math.floor(ctx.rand() * bots.length)] ?? 0;
+      const ranking = [winner, ...d.seats.map((_, i) => i).filter((i) => i !== winner)];
+      return withState(s, d.state, null, ctx.now, { winners: [winner], ranking, summary: `${d.seats[winner].name} ganó por sorteo 🎲` });
+    }
     if (a.type !== 'move' || s.over) return s;
     const seat = seatOf(d, a.from);
     if (seat < 0 || d.seats[seat].cpu || a.m === undefined) return s;
@@ -189,12 +217,12 @@ export const mesa: GameDef<MesaData> = {
     const d = s.data;
     if (s.over || d.dueAt === null || ctx.now < d.dueAt) return s;
     const g = TABLETOP[d.tb];
-    const auto = g.autoStep?.(d.state);
+    const cp = g.currentPlayer(d.state);
+    const auto = cp >= 0 && d.seats[cp]?.cpu ? null : g.autoStep?.(d.state);
     if (auto) {
       const next = g.reduce(d.state, auto.action, -1);
       return next === d.state ? { ...s, data: { ...d, dueAt: null } } : withState(s, next, null, ctx.now);
     }
-    const cp = g.currentPlayer(d.state);
     if (cp < 0 || !d.seats[cp]?.cpu) return { ...s, data: { ...d, dueAt: null } };
     const move = g.cpuMove(d.state, d.difficulty, d.seed + d.moves * 7919);
     const next = move === null ? d.state : g.reduce(d.state, move, cp);
