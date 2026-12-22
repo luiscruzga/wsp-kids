@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpenCheck,
   Gamepad2,
   GraduationCap,
   HandCoins,
@@ -68,7 +69,10 @@ function familyNav(): NavItem[] {
     { href: '/app/parent/activity', label: 'Actividad', icon: ScrollText },
     { href: '/app/parent/friends', label: 'Amistades', icon: UsersRound, primary: true },
     { href: '/app/parent/time', label: 'Tiempo', icon: Hourglass, primary: true },
-    { href: '/app/parent/learn', label: 'Aprendizaje', icon: GraduationCap },
+    { href: '/app/parent/games', label: 'Juegos', icon: Gamepad2 },
+    { href: '/app/arcade', label: 'Arcade', icon: Joystick, match: /^\/app\/arcade/ },
+    { href: '/app/learn', label: 'Aprender', icon: GraduationCap, match: /^\/app\/learn/ },
+    { href: '/app/parent/learn', label: 'Aprendizaje', icon: BookOpenCheck },
     { href: '/app/parent/school', label: 'Colegio', icon: School },
     { href: '/app/parent/purchases', label: 'Compras', icon: HandCoins },
     { href: '/app/parent/trades', label: 'Intercambios', icon: PawPrint },

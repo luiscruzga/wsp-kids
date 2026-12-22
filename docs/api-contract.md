@@ -573,6 +573,9 @@ interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y con
 - `PATCH /v1/parent/children/:id { displayName?, avatarUrl?, birthday?, password? }`
 - `DELETE /v1/parent/children/:id { confirm: 'ELIMINAR' }` → `{ ok }`. Elimina para siempre la cuenta del hijo (también en Clerk), sus mensajes y archivos. Hijo ajeno → 404.
 - `GET /v1/parent/children/:id/settings` / `PUT ...` `ChildSettings` parcial.
+- `GET /v1/parent/children/:id/plays/report?days=7|30` → qué juega el peque (Arcade, Aprender, llamada, fiesta) en los últimos 7 o 30 días (zona `APP_TZ`): `{ from, to, days, totals: { plays, minutes, daysActive, xp, stars, wins, accuracy|null }, byKind: [{ kind, plays, minutes }], byDay: [{ day, minutes: Record<PlayKind, number>, plays }], topGames: [{ kind, gameId, plays, minutes, wins, bestScore|null, accuracy|null, lastPlayedAt }] }` (máx. 12 juegos). Solo sus adultos (404 si no).
+- `GET /v1/parent/children/:id/plays?page&pageSize(≤50)&sort=playedAt&order&kind` → `Paginated<PlayRow>` con cada partida (`id, kind, gameId, category, score, won, durationSec, correct, total, stars, playedAt`).
+- Los adultos también pueden abrir el Arcade y Aprender para probar los juegos; sus partidas no se registran (`/v1/progress/*` es solo para peques).
 - `GET /v1/parent/children/:id/profile-changes?status&field&page&pageSize (≤ 50)&sort=createdAt&order` → paginado `ProfileChange` (historial de nombre/estado/descripción, incluye intentos `blocked`).
 - `GET /v1/parent/profile-changes/pending` → `{ items: ProfileChange[] }` (solicitudes de nombre pendientes de todos sus hijos, con `child`).
 - `POST /v1/parent/profile-changes/:id/resolve { approve: boolean }` → `ProfileChange` (`approved` aplica el nombre). Hijo ajeno → 404; ya respondida → 409. Notifica al niño (`profile_name_approved` / `profile_name_rejected`).

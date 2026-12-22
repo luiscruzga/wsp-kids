@@ -1029,3 +1029,28 @@ export interface CallFilter {
   createdAt: string;
   updatedAt: string;
 }
+
+/** Parents: what a kid plays (GET /v1/parent/children/:id/plays/report). */
+export interface KidPlayReport {
+  from: string;
+  to: string;
+  days: number;
+  totals: { plays: number; minutes: number; daysActive: number; xp: number; stars: number; wins: number; accuracy: number | null };
+  byKind: { kind: PlayKind; plays: number; minutes: number }[];
+  byDay: { day: string; minutes: Record<PlayKind, number>; plays: number }[];
+  topGames: { kind: PlayKind; gameId: string; plays: number; minutes: number; wins: number; bestScore: number | null; accuracy: number | null; lastPlayedAt: string }[];
+}
+
+export interface PlayRow {
+  id: string;
+  kind: PlayKind;
+  gameId: string;
+  category: string | null;
+  score: number | null;
+  won: boolean | null;
+  durationSec: number;
+  correct: number | null;
+  total: number | null;
+  stars: number;
+  playedAt: string;
+}

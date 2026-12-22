@@ -26,11 +26,13 @@ webhookRoutes.post('/clerk', async (c) => {
   const payload = await c.req.text();
   let evt: { type: string; data: ClerkUserJSON & { deleted?: boolean } };
   try {
-    evt = new Webhook(env.clerkWebhookSecret).verify(payload, {
+    // svix 2.x: verify() only checks the signature (returns nothing); the event is the payload itself
+    new Webhook(env.clerkWebhookSecret).verify(payload, {
       'svix-id': c.req.header('svix-id') ?? '',
       'svix-timestamp': c.req.header('svix-timestamp') ?? '',
       'svix-signature': c.req.header('svix-signature') ?? '',
-    }) as unknown as typeof evt;
+    });
+    evt = JSON.parse(payload) as typeof evt;
   } catch {
     throw new ApiError(400, 'validation', 'Firma de webhook inválida');
   }

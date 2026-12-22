@@ -131,7 +131,9 @@ async function playWeb(uri: string, effect?: VoiceEffect | null): Promise<() => 
 async function playNative(uri: string | number, effect?: VoiceEffect | null): Promise<() => void> {
   if (!modeSet) {
     modeSet = true;
-    await setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
+    // playsInSilentMode must be true: on Android, false means nothing plays while the phone is on vibrate/silent
+    // (most kids' phones). Volume follows the media volume, and stickers can be muted in the sticker picker.
+    await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' }).catch(() => {});
   }
   const player = createAudioPlayer(uri as never);
   const rate = rateOf(effect);

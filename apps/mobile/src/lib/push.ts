@@ -11,14 +11,32 @@ import { Platform } from 'react-native';
 import { api } from './api';
 import { prefs } from './storage';
 
+/** Screen the user is on (kept by GlobalEffects): taps and foreground banners depend on it. */
+let currentPath = '';
+export function setCurrentPath(p: string) {
+  currentPath = p;
+}
+
+const roomOf = (data: unknown) => (data && typeof (data as { roomId?: unknown }).roomId === 'string' ? (data as { roomId: string }).roomId : null);
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async (n) => {
+    // a message for the chat that's open right now: it's already on screen, no banner or sound
+    const roomId = roomOf(n.request.content.data);
+    const here = !!roomId && currentPath === `/app/chats/${roomId}` && n.request.content.data?.type !== 'call';
+    return { shouldShowBanner: !here, shouldShowList: !here, shouldPlaySound: !here, shouldSetBadge: true };
+  },
 });
+
+/** Clears the tray notifications of a room once it's open (they're read now). */
+async function dismissRoom(roomId: string) {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(shown.filter((n) => roomOf(n.request.content.data) === roomId).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
+  } catch {
+    /* not supported */
+  }
+}
 
 export async function ensureChannels() {
   if (Platform.OS !== 'android') return;
@@ -81,8 +99,20 @@ export function listenNotificationTaps(): () => void {
     const id = r.notification.request.identifier;
     if (handledTaps.has(id)) return;
     handledTaps.add(id);
-    const url = r.notification.request.content.data?.url;
-    if (typeof url === 'string' && url.startsWith('/')) router.push(url as any);
+    // otherwise a later normal app start would open this old notification's chat again
+    Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+    const data = r.notification.request.content.data;
+    const url = data?.url;
+    if (typeof url !== 'string' || !url.startsWith('/')) return;
+    const roomId = roomOf(data);
+    if (roomId) dismissRoom(roomId);
+    const path = url.split('?')[0]!;
+    // already there: nothing to do (each tap used to stack another copy of the chat → "volver" repeated it)
+    if (path === currentPath) return;
+    // from one chat or call to another chat: replace it, so "volver" goes back to where you were before
+    if (path.startsWith('/app/chats/') && (currentPath.startsWith('/app/chats/') || currentPath.startsWith('/app/call/'))) router.replace(url as any);
+    else router.push(url as any);
+    currentPath = path;
   };
   Notifications.getLastNotificationResponseAsync().then(handle);
   const sub = Notifications.addNotificationResponseReceivedListener(handle);

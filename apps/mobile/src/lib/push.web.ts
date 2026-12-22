@@ -54,10 +54,20 @@ export async function unregisterPush() {
   }
 }
 
+let currentPath = '';
+export function setCurrentPath(p: string) {
+  currentPath = p;
+}
+
 export function listenNotificationTaps(): () => void {
   if (!('serviceWorker' in navigator)) return () => {};
   const onMessage = (e: MessageEvent) => {
-    if (e.data?.type === 'navigate' && typeof e.data.url === 'string') router.push(e.data.url);
+    if (e.data?.type !== 'navigate' || typeof e.data.url !== 'string') return;
+    const url: string = e.data.url;
+    const path = url.split('?')[0]!;
+    if (path === currentPath) return; // already there
+    if (path.startsWith('/app/chats/') && (currentPath.startsWith('/app/chats/') || currentPath.startsWith('/app/call/'))) router.replace(url as never);
+    else router.push(url as never);
   };
   navigator.serviceWorker.addEventListener('message', onMessage);
   return () => navigator.serviceWorker.removeEventListener('message', onMessage);

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { Bell, ChevronRight, HandCoins, KeyRound, MapPin, MessageCircle, Phone, ShieldAlert, UserPlus, UsersRound, Video } from 'lucide-react-native';
+import { Bell, ChevronRight, Gamepad2, HandCoins, KeyRound, MapPin, MessageCircle, Phone, ShieldAlert, UserPlus, UsersRound, Video } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -128,6 +128,7 @@ export default function ParentHome() {
                     <Button label="Chatear" icon={MessageCircle} size="sm" loading={familyChat.busy === `${ch.id}:chat`} onPress={() => familyChat.chat(ch.id)} />
                     <Button label="Llamar" icon={Phone} size="sm" variant="mint" loading={familyChat.busy === `${ch.id}:voice`} onPress={() => familyChat.call(ch.id, 'voice')} />
                     <Button label="Video" icon={Video} size="sm" variant="secondary" loading={familyChat.busy === `${ch.id}:video`} onPress={() => familyChat.call(ch.id, 'video')} />
+                    <Button label="Sus juegos" icon={Gamepad2} size="sm" variant="sunshine" onPress={() => router.push({ pathname: '/app/parent/games', params: { childId: ch.id } })} />
                   </View>
                   {ch.lastLocation && (
                     <Button

@@ -14,7 +14,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, w
 
 import { AppModal, Avatar, Button, Text, useToast } from '@/components/ui';
 import { useForegroundInterval, useMe, useSync } from '@/hooks/queries';
-import { listenNotificationTaps, notificationPermission, registerPush } from '@/lib/push';
+import { listenNotificationTaps, notificationPermission, registerPush, setCurrentPath } from '@/lib/push';
 import { reportLocation } from '@/lib/location';
 import { prefs } from '@/lib/storage';
 import { setPendingLink, setPendingShare } from '@/features/share-store';
@@ -78,6 +78,8 @@ export function GlobalEffects() {
   const role = me.data?.role;
   const shareLocation = !!me.data?.settings?.shareLocation;
 
+  const path = usePathname();
+  useEffect(() => setCurrentPath(path), [path]);
   useEffect(() => listenNotificationTaps(), []);
 
   useEffect(() => {

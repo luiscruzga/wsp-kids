@@ -29,7 +29,7 @@ import type {
   GenerateGameResult,
 } from '@/lib/api-types';
 import type { DeleteAccountResult, Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
-import type { MessagesPage, SlowDownDetails } from '@/lib/api-types';
+import type { MessagesPage, KidPlayReport, PlayKind, PlayRow, SlowDownDetails } from '@/lib/api-types';
 import type { VoiceEffect } from '@/lib/api-types';
 import { useAuthApi } from '@/lib/auth';
 
@@ -267,6 +267,19 @@ export function useGames(q: Query) {
 }
 
 // ---------- Parent ----------
+export function usePlayReport(childId: string | null, days: 7 | 30) {
+  return useQuery({ queryKey: ['parent', 'plays', 'report', childId, days], queryFn: () => get<KidPlayReport>(`/v1/parent/children/${childId}/plays/report`, { days }), enabled: !!childId });
+}
+
+export function usePlays(childId: string | null, q: { page: number; pageSize: number; order: 'asc' | 'desc'; kind?: PlayKind | '' }) {
+  return useQuery({
+    queryKey: ['parent', 'plays', 'list', childId, q],
+    queryFn: () => get<Paginated<PlayRow>>(`/v1/parent/children/${childId}/plays`, { page: q.page, pageSize: q.pageSize, sort: 'playedAt', order: q.order, kind: q.kind || undefined }),
+    enabled: !!childId,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useChildren() {
   return useQuery({ queryKey: ['parent', 'children'], queryFn: async () => (await get<{ items: ChildWithSettings[] }>('/v1/parent/children')).items });
 }

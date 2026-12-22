@@ -36,6 +36,7 @@ import { purchaseDtos, formatClp } from '../services/purchases.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toAlert, toMessage, toSettings, toUser } from '../services/serialize.js';
 import { buildSummary } from '../services/summary.js';
+import { playList, playReport } from '../services/play-report.js';
 import { deleteUserAccount } from '../services/account.js';
 import { gamesMap } from '../services/access.js';
 import type { AppEnv } from '../types.js';
@@ -750,4 +751,31 @@ parentRoutes.patch('/purchase-requests/:id', async (c) => {
     body: `${pr.item} · ${formatClp(pr.amountClp)}${input.note ? ` — "${input.note}"` : ''}`,
   });
   return c.json((await purchaseDtos(db, [row]))[0]);
+});
+
+/** What the kid plays (Arcade, Aprender, calls, party): totals, per day and top games for the last 7/30 days. */
+parentRoutes.get('/children/:id/plays/report', async (c) => {
+  const db = c.get('db');
+  const child = await requireChildOf(db, c.get('user'), param(c, 'id'));
+  const q = query(c, z.object({ days: z.enum(['7', '30']).default('7') }).strict());
+  return c.json(await playReport(db, child.id, Number(q.days)));
+});
+
+/** Each play, newest first (paginated). */
+parentRoutes.get('/children/:id/plays', async (c) => {
+  const db = c.get('db');
+  const child = await requireChildOf(db, c.get('user'), param(c, 'id'));
+  const q = query(
+    c,
+    z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+        sort: z.enum(['playedAt']).default('playedAt'),
+        order: z.enum(['asc', 'desc']).default('desc'),
+        kind: z.enum(['arcade', 'learn', 'call', 'party']).optional(),
+      })
+      .strict(),
+  );
+  return c.json(await playList(db, child.id, q));
 });

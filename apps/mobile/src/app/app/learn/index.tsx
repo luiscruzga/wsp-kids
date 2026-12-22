@@ -101,11 +101,13 @@ export default function Learn() {
     if (subjectParam && SUBJECTS.some((s) => s.id === subjectParam)) setSubject(subjectParam as Subject);
   }, [subjectParam]);
   const [grade, setGradeState] = useState<number | null>(null);
-  const packs = useKidPacks();
+  // adults can play too (to see what their kids play): school packs and challenges are each kid's own
+  const isKid = me.data?.role === 'child';
+  const packs = useKidPacks(isKid);
   const downloads = useDownloads();
   const local = useLocalProgress();
-  const challenges = useChallenges(!!me.data);
-  useFlushResults(!!me.data);
+  const challenges = useChallenges(isKid);
+  useFlushResults(isKid);
 
   useEffect(() => {
     getGrade().then((g) => setGradeState(g ?? gradeFromBirthday(me.data?.birthday)));
@@ -197,7 +199,7 @@ export default function Learn() {
         </View>
       </Card>
 
-      <View style={{ gap: 8 }}>
+      {isKid && (<View style={{ gap: 8 }}>
         <SectionTitle title="De tu colegio" subtitle="Juegos hechos con el material que subieron tus papás" />
         {packs.isLoading ? (
           <Row>
@@ -222,7 +224,7 @@ export default function Learn() {
             ))}
           </View>
         )}
-      </View>
+      </View>)}
 
       <View style={{ gap: 8 }}>
         <SectionTitle title="Para practicar" subtitle="Funciona sin internet, elige tu curso" />
