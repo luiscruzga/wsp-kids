@@ -18,6 +18,9 @@ import { DareCard } from '@/features/progress/DareCard';
 import { ArcadeCard } from '@/features/arcade/ui/ArcadeCard';
 import { buzzStyleOf } from '@/features/chat-extras/buzz-styles';
 import { LinkCard } from '@/features/links/LinkCard';
+import { ReactionChips } from '@/features/chat-extras/Reactions';
+import { VoiceMessage } from '@/features/chat-extras/VoiceMessage';
+import type { ReactionGroup, ReplyQuote } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -95,9 +98,43 @@ interface Props {
   meId?: string;
   /** long-press (native) / right-click or "⋯" (web) → action sheet */
   onActions?: (m: Message) => void;
+  /** tap on a reaction chip (same reaction / take mine back) */
+  onToggleReaction?: (m: Message, g: ReactionGroup) => void;
+  /** long-press on the chips: who reacted */
+  onReactionDetails?: (m: Message) => void;
+  /** tap on the quoted message of a reply: jump to it */
+  onQuotePress?: (id: string) => void;
+  /** briefly highlighted (search result / jump to a reply) */
+  highlighted?: boolean;
 }
 
-export const MessageBubble = memo(function MessageBubble({ message: m, mine, showSender, onImagePress, parentView, meId, onActions }: Props) {
+/** Quoted message inside a reply bubble. */
+function Quote({ q, mine, onPress }: { q: ReplyQuote; mine: boolean; onPress?: (id: string) => void }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const color = colorFor(q.senderName ?? '?');
+  return (
+    <Pressable
+      onPress={q.deleted ? undefined : () => onPress?.(q.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`Responde a ${q.senderName ?? 'un mensaje'}: ${q.preview}`}
+      style={{ flexDirection: 'row', gap: 8, alignItems: 'center', borderRadius: radius.sm, overflow: 'hidden', backgroundColor: mine ? 'rgba(255,247,236,0.28)' : c.surfaceAlt, marginBottom: 6, minWidth: 140 }}
+    >
+      <View style={{ width: 4, alignSelf: 'stretch', backgroundColor: mine ? palette.cream : color }} />
+      <View style={{ flex: 1, paddingVertical: 5, paddingRight: 8 }}>
+        <Text variant="tiny" color={mine ? c.onPrimary : color === palette.sunshine ? c.textMuted : color} numberOfLines={1}>
+          {q.senderName ?? 'Mensaje'}
+        </Text>
+        <Text variant="small" color={mine ? c.onPrimary : c.textMuted} numberOfLines={2} style={q.deleted ? { fontStyle: 'italic' } : undefined}>
+          {q.preview}
+        </Text>
+      </View>
+      {!!q.mediaUrl && <Image source={{ uri: q.mediaUrl }} style={{ width: 40, height: 40 }} contentFit="cover" />}
+    </Pressable>
+  );
+}
+
+export const MessageBubble = memo(function MessageBubble({ message: m, mine, showSender, onImagePress, parentView, meId, onActions, onToggleReaction, onReactionDetails, onQuotePress, highlighted }: Props) {
   const { theme } = useTheme();
   const c = theme.colors;
   const [hover, setHover] = useState(false);
@@ -160,7 +197,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   const actions = !parentView && onActions && hasActions(m) ? () => onActions(m) : undefined;
 
   return (
-    <Animated.View entering={m.pending ? FadeInUp.duration(160) : undefined} style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', gap: 8, marginTop: showSender ? 10 : 3 }}>
+    <Animated.View entering={m.pending ? FadeInUp.duration(160) : undefined} style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', gap: 8, marginTop: showSender ? 10 : 3, borderRadius: radius.md, backgroundColor: highlighted ? 'rgba(255,200,61,0.35)' : 'transparent' }}>
       {!mine && (
         <View style={{ width: 32 }}>{showSender && <Avatar uri={m.sender?.avatarUrl} name={m.sender?.displayName} size={32} />}</View>
       )}
@@ -206,6 +243,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             </Text>
           ) : (
             <>
+          {!!m.replyTo && <Quote q={m.replyTo} mine={mine} onPress={onQuotePress} />}
           {parentView && !!m.deletedAt && (
             <Text variant="tiny" color={c.danger} style={{ paddingHorizontal: m.kind === 'text' ? 0 : 8 }}>
               🗑️ ELIMINADO PARA TODOS
@@ -228,6 +266,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
             </Text>
           )}
           {m.kind === 'sticker' && <StickerMessage message={m} mine={mine} parentView={parentView} />}
+          {m.kind === 'voice' && <VoiceMessage message={m} mine={mine} />}
           {m.kind === 'image' && m.meta?.mediaUrl && (
             <Pressable onPress={() => onImagePress?.(m.meta!.mediaUrl!)} accessibilityLabel="Ver imagen">
               <Image
@@ -273,6 +312,9 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
           </Pressable>
         )}
         </View>
+        {!!m.reactions?.length && !deletedForKid && (
+          <ReactionChips reactions={m.reactions} mine={mine} onToggle={parentView || !onToggleReaction ? undefined : (g) => onToggleReaction(m, g)} onDetails={onReactionDetails ? () => onReactionDetails(m) : undefined} />
+        )}
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 4 }}>
           {m.flagged && (mine || parentView) && (
             <View style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}>

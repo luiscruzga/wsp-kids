@@ -194,6 +194,9 @@ export type MessageMeta = {
   buzzStyle?: string;
 };
 
+/** Reaction to a message (one per person, like WhatsApp): emoji, built-in sticker or a GIF (Giphy id, rating G). */
+export type MessageReaction = { userId: string; kind: 'emoji' | 'sticker' | 'gif'; value: string; at: string };
+
 /** Chat extras: a replaced version of an edited message. */
 export type MessageEdit = { body: string; bodyOriginal: string | null; flagged: boolean; at: string /* when it was replaced */ };
 
@@ -203,7 +206,7 @@ export const messages = pgTable(
     id: text().primaryKey(),
     roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
     senderId: text().references(() => users.id, { onDelete: 'set null' }),
-    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card', /* arcade invite card */ 'arcade', /* shared video/link with preview */ 'link'] }).notNull(),
+    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card', /* arcade invite card */ 'arcade', /* shared video/link with preview */ 'link', /* voice note */ 'voice'] }).notNull(),
     body: text().notNull().default(''),
     bodyOriginal: text(),
     meta: jsonb().$type<MessageMeta>(),
@@ -221,6 +224,9 @@ export const messages = pgTable(
     edits: jsonb().$type<MessageEdit[]>().notNull().default([]),
     /** Users that deleted the message "solo para mí". */
     hiddenFor: jsonb().$type<string[]>().notNull().default([]),
+    /** Reply: the quoted message (same room). */
+    replyToId: text(),
+    reactions: jsonb().$type<MessageReaction[]>().notNull().default([]),
   },
   (t) => [
     index('messages_room_updated_idx').on(t.roomId, t.updatedAt),

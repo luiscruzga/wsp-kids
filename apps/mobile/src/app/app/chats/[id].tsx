@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Palette, Phone, Vibrate, Video } from 'lucide-react-native';
+import { ArrowDown, ArrowLeft, ArrowUp, Palette, Phone, Search, Vibrate, Video } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -7,9 +7,12 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer } from '@/components/chat/Composer';
-import { MessageList } from '@/components/chat/MessageList';
+import { MessageList, type MessageListHandle } from '@/components/chat/MessageList';
 import { Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
-import { post, useMe, useMessages, useRoom, useSendMessage } from '@/hooks/queries';
+import { post, useMe, useMessages, useReactMessage, useRoom, useSendMessage } from '@/hooks/queries';
+import { ReactorsSheet } from '@/features/chat-extras/Reactions';
+import { ChatSearch } from '@/features/chat-extras/ChatSearch';
+import { uploadRecording } from '@/features/stickers/api';
 import { retryAfterOf, useCreatePoll, useSendBuzz, type PollDraft } from '@/hooks/queries';
 import { useBuzzShake } from '@/features/chat-extras/buzz';
 import { BuzzOverlay } from '@/features/chat-extras/BuzzOverlay';
@@ -68,6 +71,46 @@ export default function ChatRoom() {
   const createPoll = useCreatePoll(id);
   const buzz = useSendBuzz(id);
   const shake = useBuzzShake(msgs.messages, me.data?.id, msgs.isSuccess);
+  // ── replies, reactions, unread divider, jumps and search ──
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [reactorsOf, setReactorsOf] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [away, setAway] = useState(false);
+  const [unreadFrom, setUnreadFrom] = useState<string | null | undefined>(undefined);
+  const [unreadPill, setUnreadPill] = useState(0);
+  const listRef = useRef<MessageListHandle>(null);
+  const react = useReactMessage(id, me.data?.id);
+
+  // freeze where the unread messages started when the chat opened (reading it moves lastReadAt)
+  useEffect(() => {
+    if (unreadFrom !== undefined || !room.data) return;
+    setUnreadFrom(room.data.unreadCount > 0 ? (room.data.myLastReadAt ?? null) : null);
+    setUnreadPill(room.data.unreadCount > 6 ? room.data.unreadCount : 0);
+  }, [room.data, unreadFrom]);
+
+  const flash = (msgId: string) => {
+    setHighlightId(msgId);
+    setTimeout(() => setHighlightId((h) => (h === msgId ? null : h)), 2500);
+  };
+  /** Loads older pages if needed and scrolls to a message (reply quote, search result). */
+  const jumpTo = async (msgId: string) => {
+    const ok = await msgs.loadUntil((all) => all.some((m) => m.id === msgId));
+    if (!ok) return toast.show({ title: 'Ese mensaje es muy antiguo', message: 'Sube un poco más en el chat para encontrarlo.', tone: 'info' });
+    setTimeout(() => {
+      listRef.current?.scrollToMessage(msgId);
+      flash(msgId);
+    }, 80);
+  };
+  const jumpToUnread = async () => {
+    setUnreadPill(0);
+    if (!unreadFrom) return;
+    const t = new Date(unreadFrom).getTime();
+    await msgs.loadUntil((all) => all.some((m) => new Date(m.createdAt).getTime() <= t));
+    setTimeout(() => listRef.current?.scrollToUnread(), 80);
+  };
+  const onReact = (m: Message, r: { kind: 'emoji' | 'sticker' | 'gif'; value: string } | null) =>
+    react.mutate(r ? { messageId: m.id, ...r } : { messageId: m.id, remove: true }, { onError: (e) => toast.error('No se pudo reaccionar', errorMessage(e)) });
 
   useEffect(() => {
     if (msgs.messages.length !== lastCount.current) {
@@ -89,13 +132,28 @@ export default function ChatRoom() {
     } else toast.error('No se envió', errorMessage(e));
   };
 
-  const sendWith = (input: Parameters<typeof send.mutate>[0]) =>
-    send.mutate(input, {
+  const sendWith = (raw: Parameters<typeof send.mutate>[0]) => {
+    // replying: the quote goes with whatever is sent next (text, sticker, photo, audio…)
+    const q = replyTo;
+    const input = q ? { ...raw, replyToId: q.id, preview: { ...raw.preview, replyTo: { id: q.id, deleted: false, senderId: q.sender?.id ?? null, senderName: q.sender?.displayName ?? null, kind: q.kind, preview: q.kind === 'text' ? q.body : q.kind === 'voice' ? '🎤 Audio' : q.kind === 'image' ? '📷 Imagen' : q.body || '💬 Mensaje' } } } : raw;
+    if (q) setReplyTo(null);
+    listRef.current?.scrollToBottom();
+    return send.mutate(input, {
       onSuccess: (res) => {
         if (res.moderation.warning) toast.show({ title: 'Ups… 🙊', message: res.moderation.warning, tone: 'warning', duration: 5000 });
       },
       onError: (e) => handleError(e, input.kind === 'text' ? input.body : undefined),
     });
+  };
+
+  const onSendVoice = async (clip: { uri: string; durationMs: number }) => {
+    try {
+      const media = await uploadRecording(clip.uri, clip.durationMs, id);
+      sendWith({ kind: 'voice', mediaId: media.id, clientId: uid(), preview: { meta: { mediaUrl: media.url, audioDurationMs: clip.durationMs } } });
+    } catch (e) {
+      handleError(e);
+    }
+  };
 
   const onCreatePoll = async (p: PollDraft) => {
     try {
@@ -178,6 +236,7 @@ export default function ChatRoom() {
               </Pressable>
             )}
           </View>
+          <IconButton icon={Search} label="Buscar en el chat" variant="ghost" onPress={() => setSearchOpen(true)} />
           <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
           {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={() => setBuzzPicker(true)} />}
           {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
@@ -189,8 +248,34 @@ export default function ChatRoom() {
         <ChatWallpaper wallpaper={r.myWallpaper ?? r.wallpaper} />
         <View style={{ flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center' }}>
           <WallpaperToneContext.Provider value={(r.myWallpaper ?? r.wallpaper) ? (isDarkWallpaper(r.myWallpaper ?? r.wallpaper) ? 'dark' : 'light') : null}>
-            <MessageList messages={msgs.messages} meId={me.data?.id} loading={msgs.isLoading} onLoadOlder={msgs.loadOlder} onActions={setActionMsg} />
+            <MessageList
+              listRef={listRef}
+              messages={msgs.messages}
+              meId={me.data?.id}
+              loading={msgs.isLoading}
+              onLoadOlder={msgs.loadOlder}
+              onActions={setActionMsg}
+              onToggleReaction={(m, g) => onReact(m, g.mine ? null : { kind: g.kind, value: g.value })}
+              onReactionDetails={(m) => setReactorsOf(m.id)}
+              onQuotePress={jumpTo}
+              highlightId={highlightId}
+              unreadFrom={unreadFrom ?? null}
+              onAwayFromBottom={setAway}
+            />
           </WallpaperToneContext.Provider>
+          {unreadPill > 0 && (
+            <Pressable onPress={jumpToUnread} accessibilityRole="button" accessibilityLabel={`Ir a los ${unreadPill} mensajes no leídos`} style={{ position: 'absolute', top: 10, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, height: 36, borderRadius: radius.pill, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.sunshine, boxShadow: `2px 2px 0px ${palette.ink}` }}>
+              <ArrowUp size={16} color={palette.ink} />
+              <Text variant="bodyBold" color={palette.ink}>
+                {formatNumber(unreadPill)} no leídos
+              </Text>
+            </Pressable>
+          )}
+          {away && (
+            <Pressable onPress={() => listRef.current?.scrollToBottom()} accessibilityRole="button" accessibilityLabel="Ir a los mensajes más nuevos" style={{ position: 'absolute', right: 14, bottom: 14, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.border, backgroundColor: c.surface, boxShadow: `2px 2px 0px ${c.shadow}` }}>
+              <ArrowDown size={20} color={c.text} />
+            </Pressable>
+          )}
         </View>
         <View style={{ width: '100%', maxWidth: 900, alignSelf: 'center', borderRadius: radius.lg }}>
           <Composer
@@ -217,12 +302,27 @@ export default function ChatRoom() {
             onShareLink={me.data?.role !== 'child' || settings?.canLinks ? () => router.push({ pathname: '/app/share-link', params: { roomId: id } }) : undefined}
             cooldownUntil={cooldownUntil}
             restoreDraft={restoreDraft}
+            replyTo={replyTo}
+            onCancelReply={() => setReplyTo(null)}
+            onSendVoice={family || settings?.canVoice !== false ? onSendVoice : undefined}
           />
         </View>
       </KeyboardAvoidingView>
       <RoomSettings room={r} visible={custom} onClose={() => setCustom(false)} />
       <FriendProfileSheet visible={profileOpen} onClose={() => setProfileOpen(false)} user={r.kind === 'direct' ? others[0] : undefined} members={r.kind === 'group' ? r.members : undefined} />
-      <MessageActions message={actionMsg} meId={me.data?.id} onClose={() => setActionMsg(null)} />
+      <MessageActions message={actionMsg} meId={me.data?.id} onClose={() => setActionMsg(null)} onReply={setReplyTo} onReact={onReact} />
+      <ReactorsSheet
+        reactions={reactorsOf ? (msgs.messages.find((m) => m.id === reactorsOf)?.reactions ?? null) : null}
+        members={r.members}
+        meId={me.data?.id}
+        onClose={() => setReactorsOf(null)}
+        onRemoveMine={() => {
+          const m = msgs.messages.find((x) => x.id === reactorsOf);
+          if (m) onReact(m, null);
+          setReactorsOf(null);
+        }}
+      />
+      <ChatSearch roomId={id} visible={searchOpen} onClose={() => setSearchOpen(false)} onPick={(m) => (setSearchOpen(false), jumpTo(m.id))} />
       <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
       {shake.overlay && <BuzzOverlay key={shake.overlay.key} style={shake.overlay.style} onImpact={shake.shake} onDone={shake.clearOverlay} />}
       <BuzzPicker visible={buzzPicker} onClose={() => setBuzzPicker(false)} onPick={onBuzz} />

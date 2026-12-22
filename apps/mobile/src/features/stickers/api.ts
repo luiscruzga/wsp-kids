@@ -118,7 +118,12 @@ export function useCreateSticker() {
 }
 
 /** Reads a recorded clip and uploads it as `purpose: 'audio'`. */
-export async function uploadStickerAudio(uri: string, durationMs: number): Promise<{ id: string; url: string }> {
+export function uploadStickerAudio(uri: string, durationMs: number): Promise<{ id: string; url: string }> {
+  return uploadRecording(uri, durationMs);
+}
+
+/** Uploads a recording: sticker sound (≤ 5 s) or, with `voiceRoomId`, a voice note for that chat (≤ 2 min). */
+export async function uploadRecording(uri: string, durationMs: number, voiceRoomId?: string): Promise<{ id: string; url: string }> {
   let base64: string;
   let mime: string;
   if (Platform.OS === 'web') {
@@ -137,6 +142,7 @@ export async function uploadStickerAudio(uri: string, durationMs: number): Promi
   }
   const allowed = ['audio/mp4', 'audio/3gpp', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/mpeg', 'audio/aac'];
   if (!allowed.includes(mime)) mime = 'audio/webm';
+  if (voiceRoomId) return api('/v1/media', { method: 'POST', body: { dataBase64: base64, mime, purpose: 'voice', roomId: voiceRoomId, durationMs: Math.max(100, Math.min(120_000, Math.round(durationMs))) } });
   return api('/v1/media', { method: 'POST', body: { dataBase64: base64, mime, purpose: 'audio', durationMs: Math.max(100, Math.min(5500, Math.round(durationMs))) } });
 }
 

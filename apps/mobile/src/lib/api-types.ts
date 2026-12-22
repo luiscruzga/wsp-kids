@@ -223,7 +223,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link' | 'voice';
 
 export interface Message {
   id: string;
@@ -283,6 +283,32 @@ export interface Message {
   hidden?: true;
   /** parent/admin views only: previous versions, oldest first */
   edits?: MessageEdit[];
+  /** reactions grouped by type (one per person) */
+  reactions?: ReactionGroup[];
+  /** reply: the quoted message */
+  replyTo?: ReplyQuote;
+}
+
+export type ReactionKind = 'emoji' | 'sticker' | 'gif';
+export interface ReactionGroup {
+  kind: ReactionKind;
+  /** emoji, built-in sticker id or Giphy id */
+  value: string;
+  /** gif image */
+  url?: string;
+  count: number;
+  userIds: string[];
+  mine: boolean;
+}
+
+export interface ReplyQuote {
+  id: string;
+  deleted: boolean;
+  senderId: string | null;
+  senderName: string | null;
+  kind: MessageKind;
+  preview: string;
+  mediaUrl?: string;
 }
 
 // ───────────── Chat extras: edit/delete, polls, buzz, antispam ─────────────
@@ -359,6 +385,8 @@ export interface Room {
   members: User[];
   lastMessage: Message | null;
   unreadCount: number;
+  /** where the "Mensajes no leídos" divider goes */
+  myLastReadAt?: string | null;
   activeCall: Call | null;
   updatedAt: string;
   /** Image icon (game art, animated emoji, GIF, photo). When null, `emoji` is shown. */

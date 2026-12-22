@@ -1,4 +1,4 @@
-import type { AlertRow, CallRow, ChildSettingsRow, GameRow, MessageRow, PollRow, PollVoteRow, UserRow } from '../db/schema.js';
+import type { AlertRow, CallRow, ChildSettingsRow, GameRow, MessageReaction, MessageRow, PollRow, PollVoteRow, UserRow } from '../db/schema.js';
 import { hmac } from '../lib/crypto.js';
 import type { ExternalGame, GameSource, Platform } from './game-sources.js';
 
@@ -149,7 +149,57 @@ export interface MessageCtx {
   parentView?: boolean;
   /** Poll data for `poll` messages (see services/chat-extras.ts loadPolls). Voters must be in `users`. */
   polls?: Map<string, PollInfo>;
+  /** Quoted messages of replies (services/chat-extras.ts loadReplies). Their senders should be in `users`. */
+  replies?: Map<string, MessageRow>;
 }
+
+export const gifUrl = (id: string) => `https://media.giphy.com/media/${id}/200w.webp`;
+
+/** Reactions grouped by type (😂 3 · 👍 1…), most used first; `userIds` lets the app show who reacted. */
+export function groupReactions(list: MessageReaction[], viewerId?: string) {
+  const groups = new Map<string, { kind: MessageReaction['kind']; value: string; url?: string; count: number; userIds: string[]; mine: boolean; at: string }>();
+  for (const r of list) {
+    const key = `${r.kind}:${r.value}`;
+    const g = groups.get(key) ?? { kind: r.kind, value: r.value, ...(r.kind === 'gif' ? { url: gifUrl(r.value) } : {}), count: 0, userIds: [], mine: false, at: r.at };
+    g.count++;
+    g.userIds.push(r.userId);
+    if (r.userId === viewerId) g.mine = true;
+    if (r.at < g.at) g.at = r.at;
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.at.localeCompare(b.at)).map(({ at: _at, ...g }) => g);
+}
+
+/** Short preview of a message, for quotes and notifications. */
+export function previewOf(m: Pick<MessageRow, 'kind' | 'body' | 'meta'>): string {
+  switch (m.kind) {
+    case 'text':
+      return m.body.slice(0, 140);
+    case 'image':
+      return m.body ? `📷 ${m.body.slice(0, 120)}` : '📷 Imagen';
+    case 'voice':
+      return `🎤 Audio (${formatClock(m.meta?.audioDurationMs ?? 0)})`;
+    case 'sticker':
+      return '✨ Sticker';
+    case 'game':
+      return '🎮 Juego';
+    case 'arcade':
+      return `🕹️ ${m.body}`;
+    case 'link':
+      return `🎬 ${m.meta?.link?.title ?? 'Video'}`;
+    case 'poll':
+      return `📊 ${m.body}`;
+    case 'buzz':
+      return '📳 Zumbido';
+    default:
+      return m.body.slice(0, 140) || '💬 Mensaje';
+  }
+}
+
+export const formatClock = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 export type PollInfo = { poll: PollRow; votes: PollVoteRow[] };
 
@@ -205,6 +255,23 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
     createdAt: m.createdAt.toISOString(),
   };
   if (m.bodyOriginal && ctx.canSeeOriginal?.(m)) out.bodyOriginal = m.bodyOriginal;
+  if (m.reactions?.length) out.reactions = groupReactions(m.reactions, ctx.viewerId);
+  if (m.replyToId) {
+    const q = ctx.replies?.get(m.replyToId);
+    const qSender = q?.senderId ? ctx.users.get(q.senderId) : undefined;
+    const gone = !q || (!!q.deletedAt && !ctx.parentView) || (!!ctx.viewerId && !ctx.parentView && q.hiddenFor?.includes(ctx.viewerId));
+    out.replyTo = gone
+      ? { id: m.replyToId, deleted: true, senderId: q?.senderId ?? null, senderName: qSender?.displayName ?? null, kind: q?.kind ?? 'text', preview: '🚫 Mensaje eliminado' }
+      : {
+          id: q.id,
+          deleted: false,
+          senderId: q.senderId,
+          senderName: qSender?.displayName ?? null,
+          kind: q.kind,
+          preview: previewOf(q),
+          ...(q.kind === 'image' && q.meta?.mediaId ? { mediaUrl: signedMediaUrl(ctx.origin, q.meta.mediaId) } : {}),
+        };
+  }
   applyChatExtras(out, m, ctx);
   return out;
 }
@@ -232,6 +299,8 @@ function applyChatExtras(out: Record<string, unknown>, m: MessageRow, ctx: Messa
     out.meta = clientId ? { clientId } : null;
     out.flagged = false;
     out.flagCategories = [];
+    delete out.reactions;
+    delete out.replyTo;
     delete out.editedAt;
     delete out.bodyOriginal;
   }

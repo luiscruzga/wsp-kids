@@ -10,7 +10,7 @@ import { rateLimit } from '../lib/rate-limit.js';
 import { approvedFriendIds, getSettings, isParentOf, parentIdsOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
 import { ensureFamilyGroup, familyGroupOf, familyMembers } from '../services/family.js';
 import { sendMessage } from '../services/messages.js';
-import { buildRooms, listMessages } from '../services/rooms.js';
+import { buildRooms, listMessages, searchMessages } from '../services/rooms.js';
 import { toUser } from '../services/serialize.js';
 import { assertWallpaperUnlocked } from '../services/progress.js';
 import type { AppEnv } from '../types.js';
@@ -258,13 +258,34 @@ roomRoutes.get('/rooms/:id/messages', async (c) => {
   return c.json(await listMessages(db, room.id, { ...q, origin: c.get('origin'), viewerId: c.get('user').id }));
 });
 
+/** Search the chat (what the viewer can see: masked text, no deleted or hidden messages), newest first. */
+roomRoutes.get('/rooms/:id/messages/search', rateLimit('msg-search', 30, 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  const q = query(
+    c,
+    z
+      .object({
+        q: z.string().trim().min(2).max(60),
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+        sort: z.enum(['createdAt']).default('createdAt'),
+        order: z.enum(['asc', 'desc']).default('desc'),
+      })
+      .strict(),
+  );
+  return c.json(await searchMessages(db, room.id, user.id, q, c.get('origin')));
+});
+
 roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   const input = await body(
     c,
     z.object({
-      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade', 'link']),
+      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice']),
+      replyToId: z.string().uuid().optional(),
       body: z.string().max(2000).optional(),
       mediaId: z.string().uuid().optional(),
       gameId: zId.optional(),

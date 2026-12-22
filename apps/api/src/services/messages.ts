@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { PLATFORM_LABEL, unfurl } from './links.js';
 import type { DB } from '../db/client.js';
-import { alerts, games, media, messages, moderationTerms, rooms, users, type MessageMeta, type MessageRow, type UserRow } from '../db/schema.js';
+import { alerts, games, media, messages, moderationTerms, roomMembers, rooms, users, type MessageMeta, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
 import { ApiError, badRequest, disabled, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { inQuietHours } from '../lib/time.js';
@@ -11,7 +11,8 @@ import { notifyUsers, sendPush } from './push.js';
 import { assertTimeLeft } from './screen-time.js';
 import { assertNotSpamming } from './antispam.js';
 import { applyStickerToMessage } from './stickers.js';
-import { toMessage } from './serialize.js';
+import { formatClock, previewOf, toMessage } from './serialize.js';
+import { loadReplies } from './chat-extras.js';
 import { bumpChallenges } from './progress.js';
 
 let termsLoadedAt = 0;
@@ -29,7 +30,9 @@ export async function refreshTerms(db: DB, force = false) {
 export const STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
 
 export interface SendInput {
-  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link';
+  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link' | 'voice';
+  /** reply: quoted message of the same room */
+  replyToId?: string;
   /** 'link': the shared URL (allowed platforms only, see services/links.ts) */
   url?: string;
   body?: string;
@@ -107,6 +110,21 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
     text = text.replace(input.url!, '').trim().slice(0, 300);
   } else if (input.kind === 'sticker') {
     await applyStickerToMessage(db, user, settings, input, meta);
+  } else if (input.kind === 'voice') {
+    if (settings && !settings.canVoice) throw disabled('Tus papás desactivaron los audios');
+    if (!input.mediaId) throw badRequest('Falta el audio');
+    const [m] = await db.select().from(media).where(eq(media.id, input.mediaId)).limit(1);
+    if (!m || m.ownerId !== user.id || m.kind !== 'audio' || m.roomId !== roomId) throw notFound('Audio');
+    meta.mediaId = m.id;
+    meta.audioDurationMs = m.durationMs ?? undefined;
+    text = '';
+  }
+
+  let replyToId: string | null = null;
+  if (input.replyToId) {
+    const [q] = await db.select({ id: messages.id, deletedAt: messages.deletedAt }).from(messages).where(and(eq(messages.id, input.replyToId), eq(messages.roomId, roomId))).limit(1);
+    if (!q || q.deletedAt) throw notFound('Mensaje');
+    replyToId = q.id;
   }
 
   await refreshTerms(db);
@@ -138,6 +156,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
       kind: input.kind,
       body,
       bodyOriginal,
+      replyToId,
       meta: Object.keys(meta).length ? meta : null,
       flagged: Boolean(mod?.flagged),
       flagCategories: mod?.categories ?? [],
@@ -150,16 +169,17 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   const tasks: Promise<unknown>[] = [];
   if (mod?.flagged) tasks.push(createModerationAlerts(db, msg!, user, room.name, memberIds, mod.categories, mod.severity!, mod.hits.map((h) => h.term), text));
   // new-message push for the other kids (short preview, masked)
-  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : input.kind === 'link' ? `🎬 Compartió un video de ${PLATFORM_LABEL[meta.link!.platform]}` : '✨ Sticker';
-  tasks.push(sendPush(db, others, { title: `${user.displayName} · ${room.emoji} ${room.name}`, body: preview, data: { type: 'message', roomId }, channelId: 'default' }));
+  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : input.kind === 'link' ? `🎬 Compartió un video de ${PLATFORM_LABEL[meta.link!.platform]}` : input.kind === 'voice' ? `🎤 Audio (${formatClock(meta.audioDurationMs ?? 0)})` : '✨ Sticker';
+  tasks.push(notifyNewMessage(db, room, user, others, preview));
   // progress: "Manda un sticker a un amigo" challenges
   if (input.kind === 'sticker' && user.role === 'child' && others.length) tasks.push(bumpChallenges(db, user.id, [{ metric: 'sticker_sent', amount: 1 }]));
   await Promise.allSettled(tasks);
 
-  const umap = new Map([[user.id, user]]);
+  const replies = await loadReplies(db, [msg!]);
+  const umap = await usersMap(db, [user.id, ...[...replies.values()].map((q) => q.senderId ?? '')]);
   const gmap = meta.gameId ? new Map((await db.select().from(games).where(eq(games.id, meta.gameId))).map((g) => [g.id, g])) : new Map();
   return {
-    message: toMessage(msg!, { origin, users: umap, games: gmap }),
+    message: toMessage(msg!, { origin, users: umap, games: gmap, viewerId: user.id, replies }),
     moderation: {
       flagged: Boolean(mod?.flagged),
       categories: mod?.categories ?? [],
@@ -249,4 +269,42 @@ export async function senderChildMap(db: DB, ids: string[]) {
   if (!ids.length) return new Map<string, UserRow>();
   const rows = await db.select().from(users).where(and(inArray(users.id, ids)));
   return new Map(rows.map((r) => [r.id, r]));
+}
+
+/**
+ * New-message push, one per chat like WhatsApp: with 2+ unread messages in the chat the notification says
+ * "3 mensajes nuevos" and shows the last lines, and (same tag) replaces the previous one instead of stacking.
+ */
+export async function notifyNewMessage(db: DB, room: RoomRow, sender: UserRow, recipientIds: string[], preview: string) {
+  if (!recipientIds.length) return;
+  const base = { data: { type: 'message', roomId: room.id }, channelId: 'default' as const, tag: `room-${room.id}` };
+  const single = { ...base, title: `${sender.displayName} · ${room.emoji} ${room.name}`, body: preview };
+  const reads = await db.select({ userId: roomMembers.userId, lastReadAt: roomMembers.lastReadAt }).from(roomMembers).where(and(eq(roomMembers.roomId, room.id), inArray(roomMembers.userId, recipientIds)));
+  const since = new Date(Math.min(...reads.map((r) => (r.lastReadAt ?? new Date(0)).getTime()), Date.now() - 2 * 86_400_000));
+  const recent = await db
+    .select({ senderId: messages.senderId, kind: messages.kind, body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.roomId, room.id), gt(messages.createdAt, since), isNull(messages.deletedAt), inArray(messages.kind, ['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice', 'poll'])))
+    .orderBy(desc(messages.createdAt))
+    .limit(60);
+  const names = await usersMap(db, [...new Set(recent.map((m) => m.senderId ?? ''))]);
+  const groups = new Map<string, string[]>();
+  const payloads = new Map<string, Parameters<typeof sendPush>[2]>();
+  for (const userId of recipientIds) {
+    const lastRead = reads.find((r) => r.userId === userId)?.lastReadAt?.getTime() ?? 0;
+    const unread = recent.filter((m) => m.senderId && m.senderId !== userId && m.createdAt.getTime() > lastRead);
+    let payload = single;
+    if (unread.length >= 2) {
+      const lines = unread
+        .slice(0, 4)
+        .reverse()
+        .map((m) => (room.kind === 'group' ? `${names.get(m.senderId!)?.displayName ?? ''}: ` : '') + previewOf(m).slice(0, 80));
+      const n = unread.length >= 60 ? '60+' : String(unread.length);
+      payload = { ...base, title: `${room.kind === 'group' ? `${room.emoji} ${room.name}` : sender.displayName} · ${n} mensajes nuevos`, body: lines.join('\n') };
+    }
+    const key = JSON.stringify([payload.title, payload.body]);
+    groups.set(key, [...(groups.get(key) ?? []), userId]);
+    payloads.set(key, payload);
+  }
+  await Promise.allSettled([...groups.entries()].map(([key, ids]) => sendPush(db, ids, payloads.get(key)!)));
 }

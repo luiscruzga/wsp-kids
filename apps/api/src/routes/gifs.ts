@@ -37,6 +37,7 @@ let fetchImpl: FetchLike = (u, i) => fetch(u, i);
 export function setGifFetch(f: FetchLike | null) {
   fetchImpl = f ?? ((u, i) => fetch(u, i));
   cache.clear();
+  verified.clear();
 }
 
 export function mapGiphy(data: GiphyGif[]): GifItem[] {
@@ -56,6 +57,30 @@ export function mapGiphy(data: GiphyGif[]): GifItem[] {
     });
   }
   return out;
+}
+
+const verified = new Map<string, { exp: number; ok: boolean }>();
+
+/** GIF reactions: the id must exist on Giphy with rating G (kids can't sneak in other GIFs by id). */
+export async function verifyGif(id: string): Promise<boolean> {
+  if (!env.giphyApiKey || !/^[A-Za-z0-9]{5,40}$/.test(id)) return false;
+  const hit = verified.get(id);
+  if (hit && hit.exp > Date.now()) return hit.ok;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const res = await fetchImpl(`https://api.giphy.com/v1/gifs/${id}?${new URLSearchParams({ api_key: env.giphyApiKey })}`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) return false;
+    const json = (await res.json()) as { data?: GiphyGif };
+    const ok = json.data?.id === id && (json.data.rating ?? 'g') === 'g';
+    if (verified.size > 1000) verified.delete(verified.keys().next().value!);
+    verified.set(id, { exp: Date.now() + 24 * 3600_000, ok });
+    return ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export const gifRoutes = new Hono<AppEnv>();

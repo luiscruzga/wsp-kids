@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { likeEscape, offsetOf, paged } from '../lib/pagination.js';
 import { reconcileCalls } from './call-presence.js';
 import type { DB } from '../db/client.js';
 import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
 import { familyRoomIds, gamesMap, usersMap } from './access.js';
-import { loadPolls } from './chat-extras.js';
+import { loadPolls, loadReplies } from './chat-extras.js';
 import { toCall, toMessage, toUser } from './serialize.js';
 
 export const CALL_MAX_AGE_MS = 4 * 3600_000;
@@ -76,6 +77,11 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
         .map((u) => toUser(u)),
       lastMessage: last ? toMessage(last, { origin, users: umap, games: gmap }) : null,
       unreadCount: unreadMap.get(r.id) ?? 0,
+      /** where the "Mensajes no leídos" divider goes (the viewer's last read, or when they joined) */
+      myLastReadAt: (() => {
+        const me = viewerId ? members.find((m) => m.roomId === r.id && m.userId === viewerId) : undefined;
+        return me ? (me.lastReadAt ?? me.joinedAt).toISOString() : null;
+      })(),
       activeCall: call
         ? toCall(call, umap.get(call.startedBy ?? ''), parts.filter((p) => p.callId === call.id && !p.hidden && !p.leftAt).length)
         : null,
@@ -142,14 +148,36 @@ export async function listMessages(
         .limit(100)
     : [];
   const all = [...rows, ...changed];
-  const umap = await usersMap(db, all.map((m) => m.senderId ?? ''));
+  const replies = await loadReplies(db, all);
+  const umap = await usersMap(db, [...all, ...replies.values()].map((m) => m.senderId ?? ''));
   const gmap = await gamesMap(db, all.map((m) => m.meta?.gameId ?? ''));
   const polls = await loadPolls(db, all, umap);
-  const ctx = { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal, viewerId: opts.viewerId, parentView: opts.parentView, polls };
+  const ctx = { origin: opts.origin, users: umap, games: gmap, canSeeOriginal: opts.canSeeOriginal, viewerId: opts.viewerId, parentView: opts.parentView, polls, replies };
   return {
     items: rows.map((m) => toMessage(m, ctx)),
     nextCursor,
     ...(opts.changedSince ? { changes: changed.map((m) => toMessage(m, ctx)) } : {}),
     serverTime,
   };
+}
+
+export async function searchMessages(db: DB, roomId: string, viewerId: string, q: { q: string; page: number; pageSize: number; order: 'asc' | 'desc' }, origin: string) {
+  const where = and(
+    eq(messages.roomId, roomId),
+    isNull(messages.deletedAt),
+    inArray(messages.kind, ['text', 'image', 'link', 'poll', 'arcade']),
+    ilike(messages.body, `%${likeEscape(q.q)}%`),
+    sql`not (${messages.hiddenFor} @> ${JSON.stringify([viewerId])}::jsonb)`,
+  );
+  const [{ n }] = (await db.select({ n: count() }).from(messages).where(where)) as [{ n: number }];
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(where)
+    .orderBy(q.order === 'asc' ? asc(messages.createdAt) : desc(messages.createdAt))
+    .limit(q.pageSize)
+    .offset(offsetOf(q.page, q.pageSize));
+  const umap = await usersMap(db, rows.map((m) => m.senderId ?? ''));
+  const ctx = { origin, users: umap, games: new Map(), viewerId };
+  return paged(rows.map((m) => toMessage(m, ctx)), Number(n), q.page, q.pageSize);
 }

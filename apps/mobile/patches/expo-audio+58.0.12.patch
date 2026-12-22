@@ -1,0 +1,13 @@
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+index fb2d0b5..6aabde9 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+@@ -146,7 +146,7 @@ class AudioPlayer(
+   }
+ 
+   override fun setPlaybackRate(rate: Float) {
+-    val playbackRate = rate.coerceIn(0.1f, 2.0f)
++    val playbackRate = rate.coerceIn(0.1f, 2.5f) // pandi: voice notes up to 2,5×
+     val pitch = if (preservesPitch) {
+       1f
+     } else {

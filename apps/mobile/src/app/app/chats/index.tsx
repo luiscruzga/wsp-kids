@@ -32,6 +32,7 @@ function preview(room: Room, meId?: string) {
   }
   if (m.kind === 'link') return `${who}🎬 ${m.meta?.link ? (m.meta.link.title ?? `Video de ${PLATFORMS[m.meta.link.platform].label}`) : m.body}`;
   if (m.kind === 'poll') return `${who}📊 ${m.body}`;
+  if (m.kind === 'voice') return `${who}🎤 Audio`;
   if (m.kind === 'skin') return `${who}👕 Skin: ${m.body}`;
   if (m.kind === 'challenge_card') return `${who}🏆 ${m.body}`;
   if (m.kind === 'arcade') return `${who}🕹️ ${m.body}`;

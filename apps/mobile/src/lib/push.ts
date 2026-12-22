@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
+import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { api } from './api';
@@ -24,15 +25,53 @@ Notifications.setNotificationHandler({
     // a message for the chat that's open right now: it's already on screen, no banner or sound
     const roomId = roomOf(n.request.content.data);
     const here = !!roomId && currentPath === `/app/chats/${roomId}` && n.request.content.data?.type !== 'call';
+    // like WhatsApp: one notification per chat (the server already sends "3 mensajes nuevos" with the last lines)
+    if (roomId && n.request.content.data?.type === 'message') await dismissRoom(roomId, n.request.identifier);
     return { shouldShowBanner: !here, shouldShowList: !here, shouldPlaySound: !here, shouldSetBadge: true };
   },
 });
 
-/** Clears the tray notifications of a room once it's open (they're read now). */
-async function dismissRoom(roomId: string) {
+/**
+ * With the app in the background or closed, Android shows each push on its own. This task runs on every push and
+ * leaves only the newest notification of each chat (it carries the summary of all the unread messages).
+ */
+const COLLAPSE_TASK = 'pandi-collapse-chat-notifications';
+export async function collapseChatNotifications() {
   try {
     const shown = await Notifications.getPresentedNotificationsAsync();
-    await Promise.all(shown.filter((n) => roomOf(n.request.content.data) === roomId).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
+    const newest = new Map<string, { id: string; date: number }>();
+    for (const n of shown) {
+      const roomId = n.request.content.data?.type === 'message' ? roomOf(n.request.content.data) : null;
+      if (!roomId) continue;
+      const cur = newest.get(roomId);
+      if (!cur || n.date > cur.date) newest.set(roomId, { id: n.request.identifier, date: n.date });
+    }
+    await Promise.all(
+      shown
+        .filter((n) => {
+          const roomId = n.request.content.data?.type === 'message' ? roomOf(n.request.content.data) : null;
+          return roomId && newest.get(roomId)!.id !== n.request.identifier;
+        })
+        .map((n) => Notifications.dismissNotificationAsync(n.request.identifier)),
+    );
+  } catch {
+    /* not supported */
+  }
+}
+if (Platform.OS === 'android') {
+  TaskManager.defineTask(COLLAPSE_TASK, async () => {
+    // give the system a moment to put the new one in the tray
+    await new Promise((r) => setTimeout(r, 600));
+    await collapseChatNotifications();
+  });
+  Notifications.registerTaskAsync(COLLAPSE_TASK).catch(() => {});
+}
+
+/** Clears the tray notifications of a room once it's open (they're read now), except `keep`. */
+async function dismissRoom(roomId: string, keep?: string) {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(shown.filter((n) => roomOf(n.request.content.data) === roomId && n.request.identifier !== keep).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
   } catch {
     /* not supported */
   }

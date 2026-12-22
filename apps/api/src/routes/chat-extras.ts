@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { body, param, query } from '../lib/http.js';
 import { rateLimit } from '../lib/rate-limit.js';
-import { BUZZ_STYLE_IDS, closePoll, createPoll, deleteMessage, editMessage, POLL_LIMITS, sendBuzz, votePoll } from '../services/chat-extras.js';
+import { BUZZ_STYLE_IDS, closePoll, createPoll, deleteMessage, editMessage, POLL_LIMITS, removeReaction, sendBuzz, setReaction, votePoll } from '../services/chat-extras.js';
+import { verifyGif } from './gifs.js';
+import { zEmoji } from '../services/filters.js';
 import { badRequest } from '../lib/errors.js';
 import { unfurl } from '../services/links.js';
 import type { AppEnv } from '../types.js';
@@ -20,6 +22,24 @@ chatExtrasRoutes.delete('/rooms/:id/messages/:messageId', rateLimit('msg-delete'
   const q = query(c, z.object({ scope: z.enum(['all', 'me']).default('me') }).strict());
   const res = await deleteMessage(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), q.scope, { origin: c.get('origin') });
   return c.json(res);
+});
+
+/** Reactions: one per person (a new one replaces the previous). Emoji, built-in sticker or GIF (Giphy id). */
+chatExtrasRoutes.put('/rooms/:id/messages/:messageId/reaction', rateLimit('msg-react', 60, 60_000), async (c) => {
+  const input = await body(
+    c,
+    z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('emoji'), value: zEmoji }).strict(),
+        z.object({ kind: z.literal('sticker'), value: z.string().regex(/^[a-z]{2,12}$/) }).strict(),
+        z.object({ kind: z.literal('gif'), value: z.string().regex(/^[A-Za-z0-9]{5,40}$/) }).strict(),
+      ]),
+  );
+  return c.json(await setReaction(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), input, { origin: c.get('origin'), verifyGif }));
+});
+
+chatExtrasRoutes.delete('/rooms/:id/messages/:messageId/reaction', async (c) => {
+  return c.json(await removeReaction(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId'), { origin: c.get('origin') }));
 });
 
 chatExtrasRoutes.post('/rooms/:id/polls', rateLimit('poll-create', 10, 60_000), async (c) => {

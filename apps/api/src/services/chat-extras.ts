@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { messages, pollVotes, polls, rooms, type ChildSettingsRow, type MessageEdit, type MessageRow, type PollOption, type UserRow } from '../db/schema.js';
+import { messages, pollVotes, polls, rooms, type ChildSettingsRow, type MessageEdit, type MessageReaction, type MessageRow, type PollOption, type UserRow } from '../db/schema.js';
 import { ApiError, badRequest, conflict, disabled, forbidden, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { analyze, kidWarning, severityRank, type Category, type Severity } from '../moderation/index.js';
@@ -8,7 +8,7 @@ import { isFamilyRoom, roomMemberIds, usersMap } from './access.js';
 import { assertNotSpamming } from './antispam.js';
 import { assertKidCanUse, createModerationAlerts, refreshTerms } from './messages.js';
 import { sendPush } from './push.js';
-import { pollClosed, toMessage, type PollInfo } from './serialize.js';
+import { pollClosed, previewOf, toMessage, type PollInfo } from './serialize.js';
 
 /** Edits are allowed for 15 minutes after sending, at most 10 times. */
 export const EDIT_WINDOW_MS = 15 * 60_000;
@@ -46,10 +46,76 @@ export async function loadPolls(db: DB, rows: MessageRow[], umap: Map<string, Us
   return out;
 }
 
-async function serializeOne(db: DB, m: MessageRow, viewer: UserRow, origin: string) {
-  const umap = await usersMap(db, [m.senderId ?? '', viewer.id]);
+export async function serializeOne(db: DB, m: MessageRow, viewer: UserRow, origin: string) {
+  const replies = await loadReplies(db, [m]);
+  const umap = await usersMap(db, [m.senderId ?? '', viewer.id, ...[...replies.values()].map((q) => q.senderId ?? '')]);
   const pollsMap = await loadPolls(db, [m], umap);
-  return toMessage(m, { origin, users: umap, games: new Map(), viewerId: viewer.id, polls: pollsMap });
+  return toMessage(m, { origin, users: umap, games: new Map(), viewerId: viewer.id, polls: pollsMap, replies });
+}
+
+/** Quoted messages of the replies in `rows` (only from the same room). */
+export async function loadReplies(db: DB, rows: MessageRow[]) {
+  const byRoom = new Map<string, Set<string>>();
+  for (const m of rows) if (m.replyToId) (byRoom.get(m.roomId) ?? byRoom.set(m.roomId, new Set()).get(m.roomId)!).add(m.replyToId);
+  const out = new Map<string, MessageRow>();
+  for (const [roomId, ids] of byRoom) {
+    const found = await db.select().from(messages).where(and(eq(messages.roomId, roomId), inArray(messages.id, [...ids])));
+    for (const q of found) out.set(q.id, q);
+  }
+  return out;
+}
+
+// ───────────── reactions (one per person, like WhatsApp) ─────────────
+
+const NO_REACTIONS = new Set(['system', 'call', 'parent_notice', 'buzz']);
+export const REACTION_STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
+
+export async function setReaction(
+  db: DB,
+  user: UserRow,
+  roomId: string,
+  messageId: string,
+  input: { kind: MessageReaction['kind']; value: string },
+  { origin, verifyGif }: Ctx & { verifyGif: (id: string) => Promise<boolean> },
+) {
+  const { room } = await memberRoom(db, roomId, user.id);
+  const m = await messageInRoom(db, roomId, messageId);
+  if (m.deletedAt || NO_REACTIONS.has(m.kind) || (m.hiddenFor ?? []).includes(user.id)) throw notFound('Mensaje');
+  await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
+  if (input.kind === 'sticker' && !(REACTION_STICKERS as readonly string[]).includes(input.value)) throw badRequest('Sticker inválido');
+  if (input.kind === 'gif' && !(await verifyGif(input.value))) throw badRequest('Ese GIF no está disponible');
+  const prev = (m.reactions ?? []).find((r) => r.userId === user.id);
+  const reaction: MessageReaction = { userId: user.id, kind: input.kind, value: input.value, at: new Date().toISOString() };
+  // atomic: drop my previous reaction and add the new one in the same UPDATE (no lost reactions when two people react at once)
+  const [updated] = await db
+    .update(messages)
+    .set({
+      reactions: sql`(select coalesce(jsonb_agg(r), '[]'::jsonb) from jsonb_array_elements(${messages.reactions}) r where r->>'userId' <> ${user.id}) || ${JSON.stringify([reaction])}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(eq(messages.id, m.id))
+    .returning();
+  // "Sofía reaccionó 😂 a tu mensaje" (only the first time / when it changes, never to yourself)
+  if (m.senderId && m.senderId !== user.id && (!prev || prev.value !== input.value)) {
+    const what = input.kind === 'emoji' ? input.value : input.kind === 'gif' ? 'con un GIF' : 'con un sticker';
+    await sendPush(db, [m.senderId], { title: `${user.displayName} · ${room.emoji} ${room.name}`, body: `Reaccionó ${what} a: ${previewOf(m).slice(0, 80)}`, data: { type: 'message', roomId }, channelId: 'default' }).catch(() => {});
+  }
+  return { message: await serializeOne(db, updated!, user, origin) };
+}
+
+export async function removeReaction(db: DB, user: UserRow, roomId: string, messageId: string, { origin }: Ctx) {
+  await memberRoom(db, roomId, user.id);
+  const m = await messageInRoom(db, roomId, messageId);
+  if (m.deletedAt) throw notFound('Mensaje');
+  const [updated] = await db
+    .update(messages)
+    .set({
+      reactions: sql`(select coalesce(jsonb_agg(r), '[]'::jsonb) from jsonb_array_elements(${messages.reactions}) r where r->>'userId' <> ${user.id})`,
+      updatedAt: new Date(),
+    })
+    .where(eq(messages.id, m.id))
+    .returning();
+  return { message: await serializeOne(db, updated!, user, origin) };
 }
 
 async function memberRoom(db: DB, roomId: string, userId: string) {
@@ -126,7 +192,7 @@ export async function editMessage(db: DB, user: UserRow, roomId: string, message
   };
 }
 
-const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade', 'link']);
+const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade', 'link', 'voice']);
 
 export async function deleteMessage(db: DB, user: UserRow, roomId: string, messageId: string, scope: 'all' | 'me', { origin }: Ctx) {
   await memberRoom(db, roomId, user.id);

@@ -29,7 +29,7 @@ import type {
   GenerateGameResult,
 } from '@/lib/api-types';
 import type { DeleteAccountResult, Presence, ProfileChange, ProfilePatch } from '@/lib/api-types';
-import type { MessagesPage, KidPlayReport, PlayKind, PlayRow, SlowDownDetails } from '@/lib/api-types';
+import type { MessagesPage, KidPlayReport, PlayKind, PlayRow, ReactionKind, SlowDownDetails } from '@/lib/api-types';
 import type { VoiceEffect } from '@/lib/api-types';
 import { useAuthApi } from '@/lib/auth';
 
@@ -212,7 +212,59 @@ export function useMessages(roomId: string, opts: { parent?: boolean } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qc, base]);
 
-  return { ...query, messages: query.data ?? [], loadOlder, hasOlder: () => !!cursor.current, poll };
+  /** Loads older pages (100 at a time) until `found` matches the loaded messages or there's nothing older (max ~1.000). */
+  const loadUntil = useCallback(
+    async (found: (all: Message[]) => boolean) => {
+      for (let i = 0; i < 10; i++) {
+        if (found(qc.getQueryData<Message[]>(key) ?? [])) return true;
+        if (!cursor.current) return false;
+        const res = await get<{ items: Message[]; nextCursor: string | null }>(base, { before: cursor.current, limit: 100 });
+        cursor.current = res.nextCursor;
+        qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], res.items));
+      }
+      return found(qc.getQueryData<Message[]>(key) ?? []);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [qc, base],
+  );
+
+  return { ...query, messages: query.data ?? [], loadOlder, loadUntil, hasOlder: () => !!cursor.current, poll };
+}
+
+/** Reactions: set (replaces mine) or remove; the list updates right away and then with the server's answer. */
+export function useReactMessage(roomId: string, meId?: string) {
+  const qc = useQueryClient();
+  const key = qk.messages(roomId, false);
+  return useMutation({
+    mutationFn: (r: { messageId: string; kind: ReactionKind; value: string } | { messageId: string; remove: true }) =>
+      'remove' in r
+        ? del<{ message: Message }>(`/v1/rooms/${roomId}/messages/${r.messageId}/reaction`)
+        : put<{ message: Message }>(`/v1/rooms/${roomId}/messages/${r.messageId}/reaction`, { kind: r.kind, value: r.value }),
+    onMutate: (r) => {
+      if (!meId) return;
+      qc.setQueryData<Message[]>(key, (old) =>
+        (old ?? []).map((m) => {
+          if (m.id !== r.messageId) return m;
+          let groups = (m.reactions ?? []).map((g) => (g.userIds.includes(meId) ? { ...g, count: g.count - 1, mine: false, userIds: g.userIds.filter((u) => u !== meId) } : g)).filter((g) => g.count > 0);
+          if (!('remove' in r)) {
+            const ex = groups.find((g) => g.kind === r.kind && g.value === r.value);
+            groups = ex ? groups.map((g) => (g === ex ? { ...g, count: g.count + 1, mine: true, userIds: [...g.userIds, meId] } : g)) : [...groups, { kind: r.kind, value: r.value, count: 1, mine: true, userIds: [meId] }];
+          }
+          return { ...m, reactions: groups };
+        }),
+      );
+    },
+    onSuccess: (res) => qc.setQueryData<Message[]>(key, (old) => (old ?? []).map((m) => (m.id === res.message.id ? { ...res.message, clientId: m.clientId } : m))),
+  });
+}
+
+export function useSearchMessages(roomId: string, q: string, page: number) {
+  return useQuery({
+    queryKey: ['room', roomId, 'search', q, page],
+    queryFn: ({ signal }) => get<Paginated<Message>>(`/v1/rooms/${roomId}/messages/search`, { q, page, pageSize: 20 }, signal),
+    enabled: q.trim().length >= 2,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export interface SendResult {
@@ -224,7 +276,7 @@ export function useSendMessage(roomId: string, me: User | undefined) {
   const qc = useQueryClient();
   const key = qk.messages(roomId, false);
   return useMutation({
-    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link'; body?: string; mediaId?: string; gameId?: string; arcadeId?: string; url?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
+    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link' | 'voice'; replyToId?: string; body?: string; mediaId?: string; gameId?: string; arcadeId?: string; url?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
       const { preview: _p, ...body } = input;
       return post<SendResult>(`/v1/rooms/${roomId}/messages`, body);
     },

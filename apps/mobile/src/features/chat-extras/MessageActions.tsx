@@ -1,4 +1,4 @@
-/** Long-press / right-click menu on a chat bubble: copy, edit (15 min) and delete (for everyone / only for me). */
+/** Long-press / right-click menu on a chat bubble: react, reply, copy, edit (15 min) and delete (for everyone / only for me). */
 import * as Clipboard from 'expo-clipboard';
 import { ChevronLeft, Copy, Pencil, Reply, Trash2, Users, UserX, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -10,9 +10,10 @@ import { errorMessage } from '@/lib/api';
 import type { Message } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
+import { QuickReactions, ReactionPicker, type ReactionPick } from './Reactions';
 
 export const EDIT_WINDOW_MS = 15 * 60_000;
-const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin']);
+const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade', 'link', 'voice']);
 
 export const canEdit = (m: Message, meId?: string) => m.kind === 'text' && !m.deletedAt && !m.pending && m.sender?.id === meId && Date.now() - new Date(m.createdAt).getTime() < EDIT_WINDOW_MS;
 const canDeleteForAll = (m: Message, meId?: string) => !m.deletedAt && !m.pending && m.sender?.id === meId && (DELETABLE.has(m.kind) || m.kind.includes('sticker') || m.kind.includes('audio'));
@@ -27,6 +28,9 @@ function previewText(m: Message) {
   if (m.kind === 'game') return `🎮 ${m.meta?.game?.name ?? 'Juego'}`;
   if (m.kind === 'buzz') return '📳 Zumbido';
   if (m.kind === 'skin') return '🧍 Skin';
+  if (m.kind === 'voice') return '🎤 Audio';
+  if (m.kind === 'link') return `🎬 ${m.meta?.link?.title ?? 'Video'}`;
+  if (m.kind === 'arcade') return `🕹️ ${m.body}`;
   return '✨ Sticker';
 }
 
@@ -59,10 +63,26 @@ function Row({ icon: Icon, label, onPress, danger }: { icon: LucideIcon; label: 
   );
 }
 
-export function MessageActions({ message, meId, onClose, onReply }: { message: Message | null; meId?: string; onClose: () => void; onReply?: (m: Message) => void }) {
+/** Messages that can get reactions (same as the API). */
+export const canReact = (m: Message) => !m.pending && !m.deletedAt && !['system', 'call', 'parent_notice', 'buzz'].includes(m.kind);
+
+export function MessageActions({
+  message,
+  meId,
+  onClose,
+  onReply,
+  onReact,
+}: {
+  message: Message | null;
+  meId?: string;
+  onClose: () => void;
+  onReply?: (m: Message) => void;
+  /** null = take my reaction back */
+  onReact?: (m: Message, r: ReactionPick | null) => void;
+}) {
   const toast = useToast();
   const dialog = useDialog();
-  const [step, setStep] = useState<'menu' | 'delete' | 'edit'>('menu');
+  const [step, setStep] = useState<'menu' | 'delete' | 'edit' | 'react'>('menu');
   const [draft, setDraft] = useState('');
   const edit = useEditMessage(message?.roomId ?? '');
   const remove = useDeleteMessage(message?.roomId ?? '');
@@ -117,7 +137,13 @@ export function MessageActions({ message, meId, onClose, onReply }: { message: M
     );
   };
 
-  const title = step === 'edit' ? 'Editar mensaje ✏️' : step === 'delete' ? 'Eliminar mensaje' : 'Mensaje';
+  const myReaction = m.reactions?.find((g) => g.mine) ?? null;
+  const react = (r: ReactionPick) => {
+    const same = myReaction && myReaction.kind === r.kind && myReaction.value === r.value;
+    onReact?.(m, same ? null : r);
+    onClose();
+  };
+  const title = step === 'edit' ? 'Editar mensaje ✏️' : step === 'delete' ? 'Eliminar mensaje' : step === 'react' ? 'Reaccionar' : 'Mensaje';
   return (
     <AppModal
       visible
@@ -134,7 +160,12 @@ export function MessageActions({ message, meId, onClose, onReply }: { message: M
         ) : undefined
       }
     >
-      {step === 'edit' ? (
+      {step === 'react' ? (
+        <View style={{ gap: 10 }}>
+          <ReactionPicker onPick={react} />
+          <Row icon={ChevronLeft} label="Volver" onPress={() => setStep('menu')} />
+        </View>
+      ) : step === 'edit' ? (
         <TextField value={draft} onChangeText={setDraft} multiline maxLength={1000} autoFocus accessibilityLabel="Nuevo texto del mensaje" inputStyle={{ minHeight: 80 }} />
       ) : (
         <View style={{ gap: 10 }}>
@@ -143,6 +174,7 @@ export function MessageActions({ message, meId, onClose, onReply }: { message: M
           </Text>
           {step === 'menu' ? (
             <>
+              {onReact && canReact(m) && <QuickReactions mine={myReaction} onPick={react} onMore={() => setStep('react')} />}
               {onReply && !m.deletedAt && (
                 <Row
                   icon={Reply}

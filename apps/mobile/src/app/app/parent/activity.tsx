@@ -9,7 +9,7 @@ import { useChildren, useParentMessages } from '@/hooks/queries';
 import { CATEGORY_LABEL, type Message } from '@/lib/api-types';
 import { formatDateTime } from '@/lib/format';
 
-const KIND_LABEL: Record<string, string> = { text: 'Texto', image: 'Imagen', game: 'Juego', sticker: 'Sticker', system: 'Sistema', parent_notice: 'Aviso adulto', call: 'Llamada', skin: 'Skin' };
+const KIND_LABEL: Record<string, string> = { text: 'Texto', image: 'Imagen', game: 'Juego', sticker: 'Sticker', system: 'Sistema', parent_notice: 'Aviso adulto', call: 'Llamada', skin: 'Skin', voice: 'Audio', link: 'Video', poll: 'Encuesta', arcade: 'Arcade', buzz: 'Zumbido' };
 
 export default function Activity() {
   const children = useChildren();
@@ -47,7 +47,7 @@ export default function Activity() {
       render: (m) => (
         <View>
           <Text variant="small" numberOfLines={3}>
-            {m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? ''}` : m.kind === 'image' ? '📸 Imagen' : m.bodyOriginal ?? m.body}
+            {m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? ''}` : m.kind === 'image' ? '📸 Imagen' : m.kind === 'voice' ? '🎤 Audio (escúchalo en el chat)' : m.bodyOriginal ?? m.body}
           </Text>
           {m.bodyOriginal && (
             <Text variant="tiny" muted>

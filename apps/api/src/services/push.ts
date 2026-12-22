@@ -24,6 +24,8 @@ export interface PushPayload {
   /** android channel id (app creates: default, alerts, calls) */
   channelId?: 'default' | 'alerts' | 'calls';
   priority?: 'default' | 'high';
+  /** Same tag ⇒ the new notification replaces the previous one (one per chat, like WhatsApp). */
+  tag?: string;
 }
 
 let vapidReady = false;
@@ -39,7 +41,14 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 /** Sends push notifications (Expo + Web Push) to every device of the given users. Never throws. */
+let testSink: ((userIds: string[], payload: PushPayload) => void) | null = null;
+/** Tests only: see what would be sent. */
+export function capturePush(fn: typeof testSink) {
+  testSink = fn;
+}
+
 export async function sendPush(db: DB, userIds: string[], payload: PushPayload): Promise<void> {
+  testSink?.(userIds, payload);
   if (!env.pushEnabled || env.isTest || !userIds.length) return;
   try {
     const rows = await db.select().from(devices).where(inArray(devices.userId, [...new Set(userIds)]));
@@ -59,6 +68,7 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
         sound: 'default',
         priority: payload.priority ?? 'high',
         channelId: payload.channelId ?? 'default',
+        ...(payload.tag ? { tag: payload.tag, threadIdentifier: payload.tag } : {}),
       }));
       try {
         const res = await withTimeout(
@@ -91,7 +101,7 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
       await Promise.allSettled(
         web.map(async (d) => {
           try {
-            const body = JSON.stringify({ title: payload.title, body: payload.body, data: dataFor(d.userId) });
+            const body = JSON.stringify({ title: payload.title, body: payload.body, data: dataFor(d.userId), ...(payload.tag ? { tag: payload.tag } : {}) });
             await withTimeout(webpush.sendNotification(d.subscription!, body, { TTL: 3600, urgency: payload.priority === 'high' ? 'high' : 'normal' }), 5000);
           } catch (e) {
             const status = (e as { statusCode?: number }).statusCode;

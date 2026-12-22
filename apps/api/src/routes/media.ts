@@ -22,6 +22,9 @@ const AUDIO_MIMES = ['audio/mp4', 'audio/3gpp', 'audio/webm', 'audio/ogg', 'audi
 const STICKER_MAX_BYTES = 1024 * 1024;
 const AUDIO_MAX_BYTES = 600 * 1024;
 export const AUDIO_MAX_MS = 5500;
+/** Voice notes in chats: up to 2 minutes (~48 kbps mono). */
+export const VOICE_MAX_MS = 120_500;
+const VOICE_MAX_BYTES = 1536 * 1024;
 
 export function sniffAudio(buf: Buffer): AudioMime | null {
   if (buf.length < 12) return null;
@@ -60,9 +63,10 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
       avatar: z.boolean().optional(),
       /** 'study': school material for AI study packs (parents only; images or PDF). */
       /** 'sticker': custom sticker image (PNG/WebP ≤ 1 MB) · 'audio': sticker sound (≤ 600 KB, ≤ 5,5 s). */
-      purpose: z.enum(['chat', 'avatar', 'study', 'sticker', 'audio']).optional(),
+      /** 'voice': voice note for a chat (needs roomId, ≤ 2 min). */
+      purpose: z.enum(['chat', 'avatar', 'study', 'sticker', 'audio', 'voice']).optional(),
       /** required for purpose 'audio' */
-      durationMs: z.number().int().min(100).max(AUDIO_MAX_MS).optional(),
+      durationMs: z.number().int().min(100).max(VOICE_MAX_MS).optional(),
     }).strict(),
   );
   const purpose = input.purpose ?? (input.avatar ? 'avatar' : 'chat');
@@ -85,8 +89,20 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
     if (!s.canVoice) throw disabled('Tus papás desactivaron los audios');
   }
   if (input.roomId && !(await isMember(db, input.roomId, user.id))) throw notFound('Sala');
-  if (purpose === 'audio') {
+  if (purpose === 'voice') {
+    if (!input.roomId) throw badRequest('Falta la sala del audio');
     if (!input.durationMs) throw badRequest('Falta la duración del audio');
+    if (user.role === 'child' && !(await getSettings(db, user.id)).canVoice) throw disabled('Tus papás desactivaron los audios');
+    const buf = Buffer.from(input.dataBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+    if (!buf.length || buf.length > VOICE_MAX_BYTES) throw badRequest('El audio es muy largo (máximo 2 minutos)');
+    const mime = sniffAudio(buf);
+    if (!mime) throw badRequest('Formato de audio no soportado');
+    const id = newId();
+    await storeMedia(db, user, { id, kind: 'audio', mime, buf, durationMs: input.durationMs, roomId: input.roomId });
+    return c.json({ id, url: signedMediaUrl(c.get('origin'), id) }, 201);
+  }
+  if (purpose === 'audio') {
+    if (!input.durationMs || input.durationMs > AUDIO_MAX_MS) throw badRequest('El sonido debe durar máximo 5 segundos');
     const buf = Buffer.from(input.dataBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
     if (!buf.length || buf.length > AUDIO_MAX_BYTES) throw badRequest('El sonido es muy largo (máximo 5 segundos)');
     const mime = sniffAudio(buf);

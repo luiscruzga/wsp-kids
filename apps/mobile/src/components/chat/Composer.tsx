@@ -1,17 +1,28 @@
-import { BarChart3, Camera, Clapperboard, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Plus, SendHorizontal, Smile, X } from 'lucide-react-native';
+import { BarChart3, Camera, Clapperboard, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Mic, Plus, Reply, SendHorizontal, Smile, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconButton, Text } from '@/components/ui';
-import type { Game } from '@/lib/api-types';
+import type { Game, Message } from '@/lib/api-types';
+import { VoiceRecorder, type VoiceClip } from '@/features/chat-extras/VoiceRecorder';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, motion, radius } from '@/theme/tokens';
 import type { StickerSend } from '@/features/stickers/api';
 import type { GameDef as ArcadeGame } from '@/features/arcade/types';
 import { GamePicker, StickerPicker } from './Pickers';
 import { EmojiPicker } from '@/features/emoji/EmojiPicker';
+
+function replyPreview(m: Message) {
+  if (m.kind === 'text') return m.body;
+  if (m.kind === 'image') return '📷 Imagen';
+  if (m.kind === 'voice') return '🎤 Audio';
+  if (m.kind === 'sticker') return '✨ Sticker';
+  if (m.kind === 'link') return `🎬 ${m.meta?.link?.title ?? 'Video'}`;
+  if (m.kind === 'poll') return `📊 ${m.body}`;
+  return m.body || '💬 Mensaje';
+}
 
 export function Composer({
   onSendText,
@@ -25,6 +36,9 @@ export function Composer({
   onShareLink,
   cooldownUntil,
   restoreDraft,
+  replyTo,
+  onCancelReply,
+  onSendVoice,
 }: {
   onSendText: (t: string) => void;
   onSendSticker: (s: StickerSend) => void;
@@ -42,6 +56,11 @@ export function Composer({
   cooldownUntil?: number | null;
   /** put back text the server rejected (e.g. 429 slow_down) */
   restoreDraft?: { text: string; key: number } | null;
+  /** reply in progress (shown above the input) */
+  replyTo?: Message | null;
+  onCancelReply?: () => void;
+  /** voice notes (undefined when the kid's adults turned audios off) */
+  onSendVoice?: (clip: VoiceClip) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -51,6 +70,7 @@ export function Composer({
   const [stickers, setStickers] = useState(false);
   const [games, setGames] = useState(false);
   const [emoji, setEmoji] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const cooldown = cooldownUntil && cooldownUntil > now ? Math.ceil((cooldownUntil - now) / 1000) : 0;
   useEffect(() => {
@@ -119,7 +139,30 @@ export function Composer({
           </Text>
         </Animated.View>
       )}
+      {!!replyTo && (
+        <Animated.View entering={FadeIn.duration(150)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingTop: 8 }}>
+          <Reply size={18} color={c.primary} />
+          <View style={{ flex: 1, borderLeftWidth: 4, borderLeftColor: c.primary, paddingLeft: 8 }}>
+            <Text variant="tiny" color={c.primary}>
+              Respondiendo a {replyTo.sender?.displayName ?? 'un mensaje'}
+            </Text>
+            <Text variant="small" muted numberOfLines={1}>
+              {replyPreview(replyTo)}
+            </Text>
+          </View>
+          <IconButton icon={X} label="Cancelar respuesta" variant="ghost" size={36} onPress={onCancelReply} />
+        </Animated.View>
+      )}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 8 }}>
+        {recording ? (
+          <VoiceRecorder
+            onDone={(clip) => {
+              setRecording(false);
+              if (clip) onSendVoice?.(clip);
+            }}
+          />
+        ) : (
+        <>
         <IconButton icon={menu ? X : Plus} label={menu ? 'Cerrar opciones' : 'Más opciones'} onPress={() => setMenu(!menu)} size={46} />
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderWidth: 2, borderColor: c.border, borderRadius: radius.lg, backgroundColor: c.bg, minHeight: 46, paddingLeft: 14 }}>
           <TextInput
@@ -155,9 +198,15 @@ export function Composer({
             }}
           />
         </View>
-        <Animated.View style={sendStyle}>
-          <IconButton icon={SendHorizontal} label={cooldown ? `Espera ${cooldown} segundos` : 'Enviar'} variant="primary" size={46} onPress={send} />
-        </Animated.View>
+        {onSendVoice && !text.trim() && !cooldown ? (
+          <IconButton icon={Mic} label="Grabar un audio" variant="primary" size={46} onPress={() => (Keyboard.dismiss(), setEmoji(false), setMenu(false), setRecording(true))} />
+        ) : (
+          <Animated.View style={sendStyle}>
+            <IconButton icon={SendHorizontal} label={cooldown ? `Espera ${cooldown} segundos` : 'Enviar'} variant="primary" size={46} onPress={send} />
+          </Animated.View>
+        )}
+        </>
+        )}
       </View>
       {emoji && (
         <EmojiPicker
