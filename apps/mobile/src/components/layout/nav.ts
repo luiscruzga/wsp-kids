@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   ShieldBan,
   Shirt,
+  Sparkles,
   Trophy,
   UserRound,
   Users,
@@ -44,6 +45,7 @@ export function navFor(role: Role | undefined): NavItem[] {
       { href: '/app/notifications', label: 'Avisos', icon: Bell, primary: true },
       { href: '/app/time', label: 'Mi tiempo', icon: Hourglass },
       { href: '/app/avatar', label: 'Mi avatar', icon: Shirt, match: /^\/app\/avatar/ },
+      { href: '/app/filters', label: 'Mis filtros', icon: Sparkles },
       { href: '/app/profile', label: 'Yo', icon: UserRound, primary: true },
     ];
   if (role === 'admin')

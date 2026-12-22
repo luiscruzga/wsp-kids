@@ -979,3 +979,17 @@ export interface ConquestWorld extends Creation { flag: WorldFlag | null; myBest
 export interface FlagState { flag: WorldFlag | null; top: WorldFlag[]; myBestMs: number | null }
 export interface ConquerResult extends FlagState { improved: boolean; conquered: boolean }
 export interface ConquestSummary { worlds: number; conquered: number; flags: number; club: FlagClub | null; clubFlags: number; clubs: { club: FlagClub; flags: number; mine: boolean }[] }
+
+// ───────────────────────── Filtros de videollamada ─────────────────────────
+export type { Recipe as FilterRecipe } from '@/features/call/filters/recipe';
+export interface CallFilter {
+  id: string;
+  cover: string;
+  recipe: import('@/features/call/filters/recipe').Recipe;
+  mine: boolean;
+  /** Who gave it (filters from friends). */
+  owner: { id: string; displayName: string; avatarUrl: string | null } | null;
+  sharedCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -1251,3 +1251,29 @@ export const petTrades = pgTable(
   },
   (t) => [index('pet_trades_from_idx').on(t.fromUserId, t.status), index('pet_trades_to_idx').on(t.toUserId, t.status)],
 );
+
+/** Video-call filters made by kids in the studio: a validated recipe (services/filters.ts), no free text. */
+export const callFilters = pgTable(
+  'call_filters',
+  {
+    id: text().primaryKey(),
+    ownerId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** One emoji shown on the filter's button. */
+    cover: text().notNull(),
+    recipe: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: ts().notNull().defaultNow(),
+  },
+  (t) => [index('call_filters_owner_idx').on(t.ownerId, t.createdAt)],
+);
+
+/** A filter given to an approved friend (shows up in their collection). */
+export const callFilterShares = pgTable(
+  'call_filter_shares',
+  {
+    filterId: text().notNull().references(() => callFilters.id, { onDelete: 'cascade' }),
+    userId: text().notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.filterId, t.userId] }), index('call_filter_shares_user_idx').on(t.userId, t.createdAt)],
+);

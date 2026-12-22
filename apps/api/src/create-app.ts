@@ -15,6 +15,7 @@ import { creatorRoutes } from './routes/creator.js';
 import { parentTycoonRoutes, tycoonRoutes } from './routes/tycoon.js';
 import { paradeRoutes } from './routes/parade.js';
 import { creationRoutes, parentCreationRoutes } from './routes/creations.js';
+import { filterRoutes } from './routes/filters.js';
 import { conquestRoutes } from './routes/conquest.js';
 import { gameRoutes } from './routes/games.js';
 import { gifRoutes } from './routes/gifs.js';
@@ -111,6 +112,7 @@ export function createApp() {
   authed.route('/', creatorRoutes); // Taller de juegos: idea → game spec (AI)
   authed.route('/', paradeRoutes); // Desfile de skins: daily theme, looks and star votes among friends
   authed.route('/', creationRoutes); // shared creations (Taller games + Mundo Pandi worlds)
+  authed.route('/', filterRoutes); // kid-made video-call filters
   authed.route('/parent', parentCreationRoutes);
   authed.route('/', conquestRoutes); // Conquista de mundos: best time holds the flag (solo or for the club)
   authed.route('/', tycoonRoutes); // Mi tiendita: shop that grows with chores, homework and learning

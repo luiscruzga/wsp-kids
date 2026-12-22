@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pandi",
     "slug": "pandi",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "default",
     "icon": "./assets/brand/icon.png",
     "scheme": "pandi",
@@ -96,7 +96,8 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "extraProguardRules": "# Expo module views are created by reflection with (Context, AppContext): R8 must keep that constructor (expo-gl GLView crashed 'Mi avatar').\n-keepclassmembers class * extends android.view.View { public <init>(android.content.Context, expo.modules.kotlin.AppContext); }\n-keep class expo.modules.gl.** { *; }\n# Android video filters (local module) and the WebRTC frame processor API it implements\n-keep class expo.modules.pandifacefilters.** { *; }\n-keep class io.livekit.reactnative.webrtc.videoEffects.** { *; }"
           }
         }
       ],

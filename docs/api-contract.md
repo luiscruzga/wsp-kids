@@ -295,6 +295,23 @@ interface Creation { id: string; kind: CreationKind; owner: User | null; title: 
 - `POST /v1/creations/:id/play { score? }` → `{ playCount, count, bestScore }`: suma una partida/visita y guarda el mejor puntaje del visitante. Los adultos no cuentan.
 - Padres: `GET /v1/parent/children/:id/creations?kind&page&pageSize` → paginado `Creation` (todas las del hijo, compartidas o no; ajeno → 404).
 
+### Filtros de videollamada creados por los peques
+Recetas de puros datos, sin texto libre (deformación, stickers emoji sobre puntos de la cara, color y partículas). Las enumeraciones viven en `apps/mobile/src/features/call/filters/recipe.ts` y `apps/api/src/services/filters.ts` (test de paridad). El filtro se "hornea" en el video publicado: los demás lo ven sin descargar nada.
+```ts
+type Anchor = 'cabeza'|'frente'|'ojo-izq'|'ojo-der'|'ojos'|'nariz'|'boca'|'mejilla-izq'|'mejilla-der'|'barbilla'|'cara';
+interface Recipe { v: 1; warp: 'none'|'ojos-grandes'|'ojos-chicos'|'nariz-grande'|'boca-grande'|'boca-chica'|'cabezon'|'cara-chica'|'alargado'|'aplastado'|'cachetes'|'frenton'|'menton'|'remolino'|'gelatina'|'marciano'|'pecera'|'bicho';
+  amount: number /* 0.3..1 */; color: 'none'|'bw'|'sepia'|'vintage'|'frio'|'calido'|'neon'|'comic'|'pixel'|'espejo'|'locos';
+  stickers: { e: string /* 1 emoji */; at: Anchor; dx: number; dy: number /* ±1.6, unidades de cara */; s: number /* 0.08..1.4 */; r: number /* ±360° */; anim: 'quieto'|'salta'|'gira'|'late'|'baila' }[] /* ≤ 10 */;
+  particles: { e: string[] /* 1..3 emojis */; kind: 'lluvia'|'burbujas'|'orbita'|'confeti' } | null }
+interface CallFilter { id: string; cover: string /* emoji */; recipe: Recipe; mine: boolean; owner: { id; displayName; avatarUrl } | null /* quien lo regaló */; sharedCount?: number /* solo propios */; createdAt: string; updatedAt: string }
+```
+- `GET /v1/filters?scope=all|mine|shared (def all)&page&pageSize (≤ 50, def 50)&sort=createdAt|updatedAt&order` → paginado `CallFilter`: los propios y los regalados.
+- `POST /v1/filters { cover, recipe }` → `CallFilter` **201**. Receta estricta (400; vacía también es 400). Máx. 40 por usuario → 409.
+- `PUT /v1/filters/:id { cover, recipe }` → `CallFilter` (solo dueño; si no, 404).
+- `DELETE /v1/filters/:id` → `{ ok: true }`: el dueño lo borra (y desaparece para quienes lo recibieron); quien lo recibió lo quita de su colección; otros 404.
+- `POST /v1/filters/:id/share { userIds: string[] (1..20) }` → `{ shared, sharedCount }` (solo dueño). Todos deben ser amistades aprobadas (si no, 404 y no se regala nada). Idempotente; avisa a los nuevos con la notificación `filter_shared` (`data.url = '/app/filters'`).
+- `GET /v1/filters/:id/shares` → `{ userIds }` (solo dueño).
+
 ### Conquista de mundos (pasear por mundos compartidos y ganar su bandera)
 Un mundo compartido esconde 5 estrellas (el cliente las ubica de forma determinista). Quien las junta en menos tiempo tiene la **bandera**; las banderas también cuentan para el club del peque. Los tiempos viven en `creation_visits.bestTimeMs`. Las estrellas se ubican en el prado del mundo (que crece con lo construido); los mundos antiguos (`m1`) conservan las suyas. Quien entra por un portal a un mundo con bandera aparece en el punto de inicio, así el tiempo sigue siendo comparable.
 ```ts

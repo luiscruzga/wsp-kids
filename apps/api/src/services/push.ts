@@ -61,8 +61,12 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
         );
         const json = (await res.json().catch(() => null)) as { data?: { status: string; details?: { error?: string } }[] } | null;
         json?.data?.forEach((r, idx) => {
-          if (r.status === 'error' && r.details?.error === 'DeviceNotRegistered') invalid.push(chunk[idx]!.token);
+          if (r.status !== 'error') return;
+          if (r.details?.error === 'DeviceNotRegistered') invalid.push(chunk[idx]!.token);
+          // e.g. InvalidCredentials when the EAS project has no FCM V1 key: visible in the logs (never the token)
+          else console.warn('[push] expo ticket error', r.details?.error ?? 'unknown', (r as { message?: string }).message ?? '');
         });
+        if (!res.ok) console.warn('[push] expo send status', res.status);
       } catch (e) {
         console.warn('[push] expo send failed', (e as Error).message);
       }

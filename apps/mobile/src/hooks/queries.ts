@@ -717,3 +717,43 @@ export function useClubMutations() {
 }
 
 export { del, get, patch, post, put };
+
+// ───────────────────────── Filtros de videollamada ─────────────────────────
+const filterKeys = { all: ['filters'] as const, list: (scope: string) => ['filters', 'list', scope] as const, shares: (id: string) => ['filters', 'shares', id] as const };
+
+export function useCallFilters(scope: 'all' | 'mine' | 'shared' = 'all', enabled = true) {
+  return useQuery({
+    queryKey: filterKeys.list(scope),
+    queryFn: () => get<Paginated<import('@/lib/api-types').CallFilter>>('/v1/filters', { scope, pageSize: 50 }),
+    enabled,
+  });
+}
+
+export function useSaveFilter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, cover, recipe }: { id?: string; cover: string; recipe: import('@/features/call/filters/recipe').Recipe }) =>
+      id ? put<import('@/lib/api-types').CallFilter>(`/v1/filters/${id}`, { cover, recipe }) : post<import('@/lib/api-types').CallFilter>('/v1/filters', { cover, recipe }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: filterKeys.all }),
+  });
+}
+
+export function useDeleteFilter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => del<{ ok: true }>(`/v1/filters/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: filterKeys.all }),
+  });
+}
+
+export function useFilterShares(id: string | undefined) {
+  return useQuery({ queryKey: filterKeys.shares(id ?? ''), queryFn: () => get<{ userIds: string[] }>(`/v1/filters/${id}/shares`), enabled: !!id });
+}
+
+export function useShareFilter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, userIds }: { id: string; userIds: string[] }) => post<{ shared: number; sharedCount: number }>(`/v1/filters/${id}/share`, { userIds }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: filterKeys.all }),
+  });
+}

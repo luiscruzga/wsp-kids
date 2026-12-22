@@ -16,3 +16,7 @@ ios/
 *.jks
 google-services.json
 play-service-account.json
+
+# local Expo modules keep their native sources
+!apps/mobile/modules/*/android/
+apps/mobile/modules/*/android/build/

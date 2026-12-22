@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { EyeOff, Gamepad2, ImageUp, MicOff, Mic, MonitorUp, PhoneOff, Sparkles, Video, VideoOff, X } from 'lucide-react-native';
+import { EyeOff, Gamepad2, ImageUp, Maximize2, MicOff, Mic, Minimize2, MonitorUp, PhoneOff, Sparkles, Users, Video, VideoOff, X } from 'lucide-react-native';
 import { useEffect, useState, type ComponentType } from 'react';
 import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
@@ -56,6 +56,11 @@ export default function CallScreen() {
   const [stageExpanded, setStageExpanded] = useState(false);
   /** When a board game/trivia and a screen share are both on: which one is on the stage. */
   const [stageView, setStageView] = useState<'game' | 'screen'>('game');
+  /** During a game: the game takes the whole screen ('game') or the faces come back ('faces'). */
+  const [focus, setFocus] = useState<'game' | 'faces'>('game');
+  /** Small faces strip over a full-screen board game. */
+  const [miniFaces, setMiniFaces] = useState(true);
+  const [webFull, setWebFull] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -79,6 +84,23 @@ export default function CallScreen() {
   const video = (token?.call.kind ?? kind) === 'video';
   const call = useLiveKitCall({ url: token?.url, token: token?.token, video, hidden });
   const game = useCallGame(call.room, hidden);
+  const gameSid = game.session?.sid;
+  // every new game opens full screen
+  useEffect(() => {
+    if (gameSid) setFocus('game');
+  }, [gameSid]);
+  // browser full screen (web): follow the real state (Esc leaves it)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const on = () => setWebFull(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleWebFull = () => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  };
   const overlays = useOverlays(call.room, hidden);
   const filters = useVideoFilters(video && !hidden ? localCameraTrack(call.room) : undefined);
   const settings = me.data?.settings;
@@ -139,14 +161,20 @@ export default function CallScreen() {
       return pub ? [{ participant: p, publication: pub, name: peopleMap[p.identity]?.name ?? p.identity }] : [];
     });
   const stageActive = shares.length > 0 ? (shares.find((s) => s.participant.identity === stageId)?.participant.identity ?? shares[0].participant.identity) : null;
-  const showGame = !!stageGame && (!stageActive || stageView === 'game');
-  const expanded = stageExpanded && !!stageActive && !showGame;
+  const gameOn = !!game.session;
+  const facesView = gameOn && focus === 'faces';
+  /** Full-screen game: no header, compact controls. */
+  const immersive = gameOn && !facesView;
+  const showGame = !!stageGame && !facesView && (!stageActive || stageView === 'game');
+  const showScreen = !!stageActive && !showGame && !facesView;
+  const expanded = stageExpanded && showScreen;
 
   const narrow = width < 640;
-  const strip = !!stageActive || !!stageGame;
+  const strip = showGame || showScreen;
+  const showTiles = !(showGame && immersive && !miniFaces);
   const aspect = !video ? 1.4 : area.w > area.h ? 4 / 3 : 3 / 4;
   // while someone shares: small strip (a bit bigger during a game so forehead cards still fit)
-  const stripW = game.session && !stageGame ? (narrow ? 128 : 176) : stageGame ? (narrow ? 76 : 112) : narrow ? 92 : 132;
+  const stripW = game.session && !stageGame ? (narrow ? 128 : 176) : showGame ? (narrow ? 64 : 96) : narrow ? 92 : 132;
   const grid = strip
     ? { cols: people.length, w: stripW, h: stripW / (video ? 3 / 4 : 1.4) }
     : fitGrid(Math.max(1, people.length), area.w, area.h, aspect, 10);
@@ -186,7 +214,7 @@ export default function CallScreen() {
           </Animated.View>
         )}
         <TileOverlay id={overlays.overlays[p.identity] ?? 'none'} />
-        {game.session && !stageGame && <TileGameLayer api={game} session={game.session} pid={p.identity} presentPlayers={presentCount} compact={compact} />}
+        {game.session && !stageGame && !facesView && <TileGameLayer api={game} session={game.session} pid={p.identity} presentPlayers={presentCount} compact={compact} />}
         <View style={{ position: 'absolute', left: 8, bottom: 8, maxWidth: grid.w - 16, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <Text variant={strip ? 'tiny' : 'small'} color="#fff" numberOfLines={1}>
             {local ? 'Tú' : info?.name} {!p.isMicrophoneEnabled ? '🔇' : ''}
@@ -201,7 +229,7 @@ export default function CallScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.night, paddingTop: insets.top, paddingBottom: insets.bottom }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {!expanded && (
+      {!expanded && !immersive && (
         <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <View style={{ flex: 1, minWidth: 140 }}>
             <Text variant="h2" color={palette.moon} numberOfLines={1}>
@@ -235,10 +263,24 @@ export default function CallScreen() {
         </View>
       )}
 
-      {game.session && !stageGame && !expanded && <GameHud api={game} session={game.session} people={peopleMap} width={width} />}
+      {game.session && !stageGame && !expanded && !facesView && <GameHud api={game} session={game.session} people={peopleMap} width={width} />}
 
-      <View style={{ flex: 1, padding: expanded ? 0 : 12, gap: 10 }}>
-        {stageGame && stageActive && (
+      {facesView && (
+        <Pressable
+          onPress={() => setFocus('game')}
+          accessibilityRole="button"
+          accessibilityLabel="Volver al juego"
+          style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink, boxShadow: pressed ? '1px 1px 0px #000' : '3px 3px 0px #000', transform: [{ translateY: pressed ? 2 : 0 }] })}
+        >
+          <Gamepad2 size={18} color={palette.ink} />
+          <Text variant="bodyBold" color={palette.ink}>
+            Volver al juego
+          </Text>
+        </Pressable>
+      )}
+
+      <View style={{ flex: 1, padding: expanded ? 0 : immersive ? 8 : 12, gap: immersive ? 6 : 10 }}>
+        {stageGame && stageActive && !facesView && (
           <View style={{ flexDirection: 'row', gap: 6, alignSelf: 'center' }}>
             {(['game', 'screen'] as const).map((v) => (
               <Pressable
@@ -260,12 +302,13 @@ export default function CallScreen() {
             <StageGame api={game} session={stageGame} people={peopleMap} width={width} />
           </View>
         )}
-        {stageActive && !showGame && (
+        {showScreen && (
           <View style={{ flex: 1 }}>
             <ScreenStage items={shares} activeId={stageActive} onSelect={setStageId} expanded={expanded} onToggleExpand={() => setStageExpanded((v) => !v)} />
           </View>
         )}
         {!expanded &&
+          showTiles &&
           (strip ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, flexGrow: 1, justifyContent: 'center' }}>
               {tiles}
@@ -285,10 +328,11 @@ export default function CallScreen() {
           ))}
       </View>
 
-      {panel === 'filters' && !hidden && !expanded && (
+      {panel === 'filters' && !hidden && !expanded && !immersive && (
         <FiltersPanel
           onClose={() => setPanel(null)}
           supported={filters.supported}
+          full={filters.full}
           sel={filters.sel}
           loading={filters.loading}
           onChoose={filters.choose}
@@ -298,7 +342,36 @@ export default function CallScreen() {
         />
       )}
 
-      {!expanded && (
+      {immersive && !expanded && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 8 }}>
+          <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 3, gap: 3, borderRadius: radius.pill, backgroundColor: palette.night3, borderWidth: 2, borderColor: palette.ink }}>
+            {(
+              [
+                ['game', '🎲 Juego'],
+                ['faces', '👥 Caras'],
+              ] as const
+            ).map(([v, label]) => (
+              <Pressable
+                key={v}
+                onPress={() => setFocus(v)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: focus === v }}
+                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: focus === v ? palette.sunshine : 'transparent' }}
+              >
+                <Text variant="tiny" color={focus === v ? palette.ink : palette.moon}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {showGame && <MiniBtn onPress={() => setMiniFaces((v) => !v)} label={miniFaces ? 'Ocultar caras pequeñas' : 'Mostrar caras pequeñas'} icon={Users} bg={miniFaces ? '#3B3752' : palette.sky} />}
+          {!hidden && <MiniBtn onPress={call.toggleMic} label={call.micOn ? 'Silenciar micrófono' : 'Activar micrófono'} icon={call.micOn ? Mic : MicOff} bg={call.micOn ? '#3B3752' : palette.sunshine} dark={!call.micOn} />}
+          {Platform.OS === 'web' && <MiniBtn onPress={toggleWebFull} label={webFull ? 'Salir de pantalla completa' : 'Pantalla completa'} icon={webFull ? Minimize2 : Maximize2} bg="#3B3752" />}
+          <MiniBtn onPress={leave} label="Colgar" icon={PhoneOff} bg={palette.danger} />
+        </View>
+      )}
+
+      {!expanded && !immersive && (
         <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: narrow ? 10 : 16, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 14 }}>
           {!hidden && (
             <CallBtn onPress={call.toggleMic} label={call.micOn ? 'Micrófono' : 'Silenciado'} bg={call.micOn ? '#3B3752' : palette.sunshine} size={btnSize} icon={call.micOn ? Mic : MicOff} dark={!call.micOn} />
@@ -344,6 +417,20 @@ export default function CallScreen() {
         />
       )}
     </View>
+  );
+}
+
+/** Small round button for the compact controls of a full-screen game. */
+function MiniBtn({ icon: Icon, onPress, label, bg, dark }: { icon: ComponentType<{ size?: number; color?: string }>; onPress: () => void; label: string; bg: string; dark?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, backgroundColor: bg, borderWidth: 2, borderColor: palette.ink, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.9 : 1 }], boxShadow: '2px 2px 0px #000' })}
+    >
+      <Icon size={18} color={dark ? palette.ink : '#fff'} />
+    </Pressable>
   );
 }
 

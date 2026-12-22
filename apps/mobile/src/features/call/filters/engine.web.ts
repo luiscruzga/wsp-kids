@@ -10,10 +10,11 @@
  */
 import type { LocalVideoTrack, Track, TrackProcessor, VideoProcessorOptions } from 'livekit-client';
 
-import { hasVideoFilter, NO_FILTERS, type FilterSelection } from './catalog';
+import { effectiveColor, hasVideoFilter, needsFace, NO_FILTERS, type FilterSelection } from './catalog';
 import { applyColor, blurInto, drawBackground } from './effects.web';
 import type { VideoFilterEngine } from './engine';
 import { FACE_DRAW, poseFromLandmarks, smoothPose, type FacePose } from './faces.web';
+import { drawParticles, drawStickers, Warper } from './recipe-render.web';
 import { loadFaceLandmarker, loadSegmenter, visionSupported, type FaceLandmarkerLike, type ImageSegmenterLike } from './mediapipe.web';
 
 export type { VideoFilterEngine } from './engine';
@@ -56,6 +57,7 @@ class Renderer {
   private maskImg: ImageData | null = null;
   private maskReady = false;
   private poses: FacePose[] = [];
+  private warper: Warper | null = null;
   private lastFace = 0;
   private lastSeg = 0;
   private lastTs = 0;
@@ -81,10 +83,11 @@ class Renderer {
     if (now <= this.lastTs) now = this.lastTs + 1; // MediaPipe needs strictly increasing timestamps
     this.lastTs = now;
     const t = now / 1000;
-    const { face, color, bg } = this.sel;
+    const { face, bg, recipe } = this.sel;
+    const color = effectiveColor(this.sel);
 
     // 1) detection (throttled, staggered)
-    if (face !== 'none' && this.face && now - this.lastFace >= DETECT_EVERY_MS) {
+    if (needsFace(this.sel) && this.face && now - this.lastFace >= DETECT_EVERY_MS) {
       this.lastFace = now;
       try {
         const res = this.face.detectForVideo(v, now);
@@ -125,7 +128,11 @@ class Renderer {
       ctx.drawImage(v, 0, 0, W, H);
     }
 
-    // 3) color, 4) face stickers
+    // 3) deformation (WebGL), 4) color, 5) face stickers
+    if (recipe?.warp.length && this.poses.length) {
+      this.warper ??= new Warper();
+      if (this.warper.apply(this.canvas, W, H, recipe.warp, this.poses, t)) ctx.drawImage(this.warper.canvas, 0, 0, W, H);
+    }
     applyColor(ctx, color, W, H, t);
     if (face !== 'none') {
       const draw = FACE_DRAW[face];
@@ -136,6 +143,10 @@ class Renderer {
           /* a bad frame shouldn't kill the stream */
         }
       }
+    }
+    if (recipe) {
+      for (const pose of this.poses) drawStickers(ctx, pose, recipe.stickers, t);
+      drawParticles(ctx, recipe, W, H, t, this.poses[0]);
     }
   }
 
@@ -216,7 +227,7 @@ class WebFilterEngine implements VideoFilterEngine {
       return;
     }
     // load models first so a failure leaves the video untouched
-    const [face, seg] = await Promise.all([sel.face !== 'none' ? loadFaceLandmarker() : null, sel.bg !== 'none' ? loadSegmenter() : null]);
+    const [face, seg] = await Promise.all([needsFace(sel) ? loadFaceLandmarker() : null, sel.bg !== 'none' ? loadSegmenter() : null]);
     if (this.disposed) return;
     if (face) this.renderer.face = face;
     if (seg) this.renderer.seg = seg;

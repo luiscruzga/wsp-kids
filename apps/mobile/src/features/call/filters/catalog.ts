@@ -1,4 +1,5 @@
 /** Video filter catalog shared by the picker UI (all platforms) and the web engine. */
+import type { RenderPlan } from './recipe';
 
 export interface FilterItem<T extends string = string> {
   id: T;
@@ -77,10 +78,19 @@ export type ColorFilterId = (typeof COLOR_FILTERS)[number]['id'];
 export type BgFilterId = (typeof BG_FILTERS)[number]['id'];
 
 export interface FilterSelection {
+  /** Hand-drawn face filter (web only). */
   face: FaceFilterId;
   color: ColorFilterId;
+  /** Background (web only). */
   bg: BgFilterId;
+  /** "Caras graciosas" preset or a kid-made filter: `preset:<id>` / `mine:<id>`; its plan in `recipe`. */
+  recipeId: string | null;
+  recipe: RenderPlan | null;
 }
 
-export const NO_FILTERS: FilterSelection = { face: 'none', color: 'none', bg: 'none' };
-export const hasVideoFilter = (s: FilterSelection) => s.face !== 'none' || s.color !== 'none' || s.bg !== 'none';
+export const NO_FILTERS: FilterSelection = { face: 'none', color: 'none', bg: 'none', recipeId: null, recipe: null };
+export const hasVideoFilter = (s: FilterSelection) => s.face !== 'none' || s.color !== 'none' || s.bg !== 'none' || !!s.recipe;
+/** The color in effect: the kid's color choice wins over the recipe's. */
+export const effectiveColor = (s: FilterSelection): ColorFilterId => (s.color !== 'none' ? s.color : (s.recipe?.color ?? 'none'));
+/** Does the selection need face tracking? */
+export const needsFace = (s: FilterSelection) => s.face !== 'none' || !!(s.recipe && (s.recipe.warp.length || s.recipe.stickers.length || s.recipe.particles));

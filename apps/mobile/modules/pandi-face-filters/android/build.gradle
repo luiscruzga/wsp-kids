@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.pandifacefilters'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.pandifacefilters"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+  lint {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // VideoFrameProcessor / ProcessorProvider and the (prefixed) WebRTC classes
+  implementation project(':livekit_react-native-webrtc')
+  // On-device face detection (bundled model: works without Google Play services downloads)
+  implementation 'com.google.mlkit:face-detection:16.1.7'
+}
