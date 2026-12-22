@@ -1,0 +1,1 @@
+ALTER TABLE "child_settings" ADD COLUMN "can_links" boolean DEFAULT false NOT NULL;

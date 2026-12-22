@@ -1,10 +1,11 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Vibration } from 'react-native';
 import { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import type { Message } from '@/lib/api-types';
 import { playBuzzSound } from './buzz-sound';
+import { buzzStyleOf, type BuzzStyle } from './buzz-styles';
 
 /** A buzz older than this when it first shows up (e.g. after reopening the chat) doesn't shake. */
 const FRESH_MS = 45_000;
@@ -35,6 +36,15 @@ export function useBuzzShake(messages: Message[], meId: string | undefined, read
   const rot = useSharedValue(0);
   const seen = useRef<Set<string> | null>(null);
 
+  const [overlay, setOverlay] = useState<{ key: number; style: BuzzStyle } | null>(null);
+
+  /** Classic buzz: shake now. Other styles: play the throw animation; the shake comes with the impact. */
+  const play = (styleId?: string | null) => {
+    const style = buzzStyleOf(styleId);
+    if (style.id === 'clasico') shake();
+    else setOverlay({ key: Date.now(), style });
+  };
+
   const shake = () => {
     buzzFeedback();
     if (reduced) return;
@@ -49,16 +59,16 @@ export function useBuzzShake(messages: Message[], meId: string | undefined, read
       seen.current = new Set(messages.filter((m) => m.kind === 'buzz').map((m) => m.id));
       return;
     }
-    let fire = false;
+    let fire: Message | null = null;
     for (const m of messages) {
       if (m.kind !== 'buzz' || seen.current.has(m.id)) continue;
       seen.current.add(m.id);
-      if (m.sender?.id !== meId && !m.pending && Date.now() - new Date(m.createdAt).getTime() < FRESH_MS) fire = true;
+      if (m.sender?.id !== meId && !m.pending && Date.now() - new Date(m.createdAt).getTime() < FRESH_MS) fire = m;
     }
-    if (fire) shake();
+    if (fire) play(fire.meta?.buzzStyle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, ready, meId]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { rotate: `${rot.value}deg` }] }));
-  return { style, shake };
+  return { style, shake, play, overlay, clearOverlay: () => setOverlay(null) };
 }

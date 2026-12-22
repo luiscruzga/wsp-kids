@@ -50,6 +50,7 @@ export function toSettings(s: ChildSettingsRow) {
     canChangeName: s.canChangeName,
     shareActivity: s.shareActivity,
     canBuzz: s.canBuzz,
+    canLinks: s.canLinks,
   };
 }
 
@@ -188,7 +189,9 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
       if (meta.skinMediaId) outMeta.skinTextureUrl = avatarMediaUrl(ctx.origin, meta.skinMediaId);
     }
     if (meta.dare) outMeta.dare = meta.dare; // progress: "Retar" card
-    if (meta.arcadeId) outMeta.arcadeId = meta.arcadeId; // "¡Juguemos!" Arcade card
+    if (meta.arcadeId) outMeta.arcadeId = meta.arcadeId;
+    if (meta.link) outMeta.link = meta.link;
+    if (meta.buzzStyle) outMeta.buzzStyle = meta.buzzStyle; // "¡Juguemos!" Arcade card
   }
   const out: Record<string, unknown> = {
     id: m.id,

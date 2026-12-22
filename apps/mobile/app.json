@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pandi",
     "slug": "pandi",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "default",
     "icon": "./assets/brand/icon.png",
     "scheme": "pandi",
@@ -120,6 +120,7 @@
         "expo-share-intent",
         {
           "androidIntentFilters": [
+            "text/*",
             "image/*"
           ],
           "androidMainActivityAttributes": {

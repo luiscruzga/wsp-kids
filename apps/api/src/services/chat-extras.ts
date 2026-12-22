@@ -15,6 +15,20 @@ export const EDIT_WINDOW_MS = 15 * 60_000;
 export const MAX_EDITS = 10;
 /** Buzz ("zumbido") limits per sender and room. */
 export const BUZZ = { cooldownMs: 30_000, hourlyMax: 10 } as const;
+
+/** Buzz styles: each one is a different animation in the app (features/chat-extras/buzz-styles). */
+export const BUZZ_STYLES = {
+  clasico: { verb: 'te mandó un zumbido', emoji: '📳' },
+  globo: { verb: 'te lanzó un globo de agua', emoji: '💦' },
+  pastel: { verb: 'te tiró un pastelazo', emoji: '🥧' },
+  nieve: { verb: 'te lanzó una bola de nieve', emoji: '❄️' },
+  almohada: { verb: 'te dio un almohadazo', emoji: '🪶' },
+  confeti: { verb: 'te tiró confeti', emoji: '🎉' },
+  besos: { verb: 'te mandó besos y abrazos', emoji: '💖' },
+  burbujas: { verb: 'te sopló burbujas', emoji: '🫧' },
+} as const;
+export type BuzzStyle = keyof typeof BUZZ_STYLES;
+export const BUZZ_STYLE_IDS = Object.keys(BUZZ_STYLES) as [BuzzStyle, ...BuzzStyle[]];
 export const POLL_LIMITS = { minOptions: 2, maxOptions: 8, questionMax: 140, optionMax: 80, maxDays: 30 } as const;
 
 type Ctx = { origin: string };
@@ -112,7 +126,7 @@ export async function editMessage(db: DB, user: UserRow, roomId: string, message
   };
 }
 
-const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade']);
+const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade', 'link']);
 
 export async function deleteMessage(db: DB, user: UserRow, roomId: string, messageId: string, scope: 'all' | 'me', { origin }: Ctx) {
   await memberRoom(db, roomId, user.id);
@@ -242,7 +256,7 @@ export async function closePoll(db: DB, user: UserRow, roomId: string, messageId
 
 // ───────────── Buzz ("zumbido") ─────────────
 
-export async function sendBuzz(db: DB, user: UserRow, roomId: string, clientId: string | undefined, { origin }: Ctx) {
+export async function sendBuzz(db: DB, user: UserRow, roomId: string, clientId: string | undefined, { origin }: Ctx, style: BuzzStyle = 'clasico') {
   const { room, memberIds } = await memberRoom(db, roomId, user.id);
   const settings = await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
   if (settings && !settings.canBuzz) throw disabled('Tus papás desactivaron los zumbidos 📳');
@@ -264,12 +278,19 @@ export async function sendBuzz(db: DB, user: UserRow, roomId: string, clientId: 
   }
   const [msg] = await db
     .insert(messages)
-    .values({ id: newId(), roomId, senderId: user.id, kind: 'buzz', body: `${user.displayName} mandó un zumbido`, meta: clientId ? { clientId } : null })
+    .values({
+      id: newId(),
+      roomId,
+      senderId: user.id,
+      kind: 'buzz',
+      body: style === 'clasico' ? `${user.displayName} mandó un zumbido` : `${user.displayName} ${BUZZ_STYLES[style].verb.replace(/^te /, '')} ${BUZZ_STYLES[style].emoji}`,
+      meta: { ...(clientId ? { clientId } : {}), ...(style !== 'clasico' ? { buzzStyle: style } : {}) },
+    })
     .returning();
   await db.update(rooms).set({ updatedAt: msg!.createdAt }).where(eq(rooms.id, roomId));
   await sendPush(db, memberIds.filter((id) => id !== user.id), {
     title: `${user.displayName} · ${room.emoji} ${room.name}`,
-    body: `📳 ¡${user.displayName} te mandó un zumbido!`,
+    body: `${BUZZ_STYLES[style].emoji} ¡${user.displayName} ${BUZZ_STYLES[style].verb}!`,
     data: { type: 'message', roomId },
     channelId: 'default',
   }).catch(() => {});

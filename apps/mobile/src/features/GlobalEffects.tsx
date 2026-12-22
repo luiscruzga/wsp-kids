@@ -17,7 +17,7 @@ import { useForegroundInterval, useMe, useSync } from '@/hooks/queries';
 import { listenNotificationTaps, notificationPermission, registerPush } from '@/lib/push';
 import { reportLocation } from '@/lib/location';
 import { prefs } from '@/lib/storage';
-import { setPendingShare } from '@/features/share-store';
+import { setPendingLink, setPendingShare } from '@/features/share-store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { UpdatePrompt } from './UpdatePrompt';
@@ -109,6 +109,10 @@ export function GlobalEffects() {
           onImage={(uri) => {
             setPendingShare(uri);
             router.push('/app/quick-share');
+          }}
+          onLink={(url) => {
+            setPendingLink(url);
+            router.push({ pathname: '/app/share-link', params: { t: String(Date.now()) } });
           }}
         />
       )}

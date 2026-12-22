@@ -282,6 +282,7 @@ parentRoutes.put('/children/:id/settings', async (c) => {
         canChangeName: z.boolean(),
         shareActivity: z.boolean(),
         canBuzz: z.boolean(),
+        canLinks: z.boolean(),
         // read-only, echoed back by clients that send the whole settings object: ignored
         childId: z.string().optional(),
       })

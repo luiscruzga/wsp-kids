@@ -264,11 +264,12 @@ roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) 
   const input = await body(
     c,
     z.object({
-      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade']),
+      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade', 'link']),
       body: z.string().max(2000).optional(),
       mediaId: z.string().uuid().optional(),
       gameId: zId.optional(),
       arcadeId: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
+      url: z.string().url().max(600).optional(),
       sticker: z.string().max(60).optional(),
       stickerId: z.string().uuid().optional(),
       stickerPackId: z.string().uuid().optional(),

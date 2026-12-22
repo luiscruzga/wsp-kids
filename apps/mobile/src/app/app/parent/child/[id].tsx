@@ -217,7 +217,13 @@ function ControlsTab({ child }: { child: ChildWithSettings }) {
           <Switch label="Videollamadas" value={s.canVideo} onChange={(v) => set('canVideo', v)} />
           <Switch label="Enviar fotos y capturas" value={s.canImages} onChange={(v) => set('canImages', v)} />
           <Switch label="Crear salas" description="Si lo apagas, solo podrá chatear en salas existentes." value={s.canCreateRooms} onChange={(v) => set('canCreateRooms', v)} />
-          <Switch label="Mandar zumbidos 📳" description="Hacen vibrar el celular de sus amigos. Máximo 1 cada 30 s y 10 por hora." value={s.canBuzz !== false} onChange={(v) => set('canBuzz', v)} />
+          <Switch label="Mandar zumbidos 📳" description="Hacen vibrar el celular de sus amigos (globo de agua, pastelazo, confeti…). Máximo 1 cada 30 s y 10 por hora." value={s.canBuzz !== false} onChange={(v) => set('canBuzz', v)} />
+          <Switch
+            label="Compartir videos y links 🎬"
+            description="Videos de TikTok, Instagram, YouTube, Spotify o Roblox con vista previa, que se ven dentro del chat. Otros sitios no se pueden compartir. Puedes revisar todo en la vigilancia."
+            value={s.canLinks === true}
+            onChange={(v) => set('canLinks', v)}
+          />
           <Switch label="Ocultar malas palabras a los demás" description="Se enmascaran (p***). Tú igual ves el texto original." value={s.maskBadWords} onChange={(v) => set('maskBadWords', v)} />
           <Switch label="Compartir ubicación conmigo" description="Solo cuando la app está abierta. Siempre se envía en el botón de ayuda." value={s.shareLocation} onChange={(v) => set('shareLocation', v)} />
           <Switch label="Puede cambiar su nombre" description="Si lo apagas, cada cambio de nombre te llegará como solicitud para aprobar." value={s.canChangeName !== false} onChange={(v) => set('canChangeName', v)} />

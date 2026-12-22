@@ -1,4 +1,4 @@
-import { BarChart3, Camera, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Plus, SendHorizontal, Smile, X } from 'lucide-react-native';
+import { BarChart3, Camera, Clapperboard, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Plus, SendHorizontal, Smile, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
@@ -22,6 +22,7 @@ export function Composer({
   canImages,
   disabledReason,
   onCreatePoll,
+  onShareLink,
   cooldownUntil,
   restoreDraft,
 }: {
@@ -35,6 +36,8 @@ export function Composer({
   disabledReason?: string | null;
   // ── chat extras ──
   onCreatePoll?: () => void;
+  /** Share a TikTok/Instagram/YouTube… video (adults, or kids whose adults turned it on) */
+  onShareLink?: () => void;
   /** antispam: epoch ms until sending is allowed again */
   cooldownUntil?: number | null;
   /** put back text the server rejected (e.g. 429 slow_down) */
@@ -105,6 +108,7 @@ export function Composer({
           {canImages && Platform.OS !== 'web' && action('Cámara', Camera, '#2EC4A6', () => onPickImage(true))}
           {action('Juego', Gamepad2, '#FFC83D', () => setGames(true))}
           {action('Sticker', Smile, '#FF7AA8', () => setStickers(true))}
+          {onShareLink && action('Video', Clapperboard, '#FF6B3D', onShareLink)}
           {onCreatePoll && action('Encuesta', BarChart3, '#7C5CFF', onCreatePoll)}
         </Animated.View>
       )}

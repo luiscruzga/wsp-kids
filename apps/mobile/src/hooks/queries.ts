@@ -224,7 +224,7 @@ export function useSendMessage(roomId: string, me: User | undefined) {
   const qc = useQueryClient();
   const key = qk.messages(roomId, false);
   return useMutation({
-    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade'; body?: string; mediaId?: string; gameId?: string; arcadeId?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
+    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link'; body?: string; mediaId?: string; gameId?: string; arcadeId?: string; url?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
       const { preview: _p, ...body } = input;
       return post<SendResult>(`/v1/rooms/${roomId}/messages`, body);
     },
@@ -576,8 +576,8 @@ export function useClosePoll(roomId: string) {
 export function useSendBuzz(roomId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (clientId: string) => post<{ message: Message }>(`/v1/rooms/${roomId}/buzz`, { clientId }),
-    onSuccess: (res, clientId) => {
+    mutationFn: ({ clientId, style }: { clientId: string; style?: string }) => post<{ message: Message }>(`/v1/rooms/${roomId}/buzz`, { clientId, style }),
+    onSuccess: (res, { clientId }) => {
       qc.setQueryData<Message[]>(qk.messages(roomId, false), (old) => mergeMessages(old ?? [], [{ ...res.message, clientId }]));
       qc.invalidateQueries({ queryKey: qk.rooms });
     },

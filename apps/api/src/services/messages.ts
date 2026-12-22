@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { PLATFORM_LABEL, unfurl } from './links.js';
 import type { DB } from '../db/client.js';
 import { alerts, games, media, messages, moderationTerms, rooms, users, type MessageMeta, type MessageRow, type UserRow } from '../db/schema.js';
 import { ApiError, badRequest, disabled, notFound } from '../lib/errors.js';
@@ -28,7 +29,9 @@ export async function refreshTerms(db: DB, force = false) {
 export const STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
 
 export interface SendInput {
-  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade';
+  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link';
+  /** 'link': the shared URL (allowed platforms only, see services/links.ts) */
+  url?: string;
   body?: string;
   /** 'arcade': Arcade game id (format only: the catalog lives in the app) */
   arcadeId?: string;
@@ -96,12 +99,28 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
     if (!input.arcadeId || !/^[a-z0-9-]{1,40}$/.test(input.arcadeId)) throw badRequest('Falta el juego');
     meta.arcadeId = input.arcadeId;
     text = text.slice(0, 80) || '🎮 ¡Juguemos!';
+  } else if (input.kind === 'link') {
+    if (settings && !settings.canLinks) throw disabled('Tus papás aún no activaron compartir videos 🎬');
+    const preview = input.url ? await unfurl(input.url) : null;
+    if (!preview) throw badRequest('Solo se pueden compartir videos de TikTok, Instagram, YouTube, Spotify o Roblox');
+    meta.link = preview;
+    text = text.replace(input.url!, '').trim().slice(0, 300);
   } else if (input.kind === 'sticker') {
     await applyStickerToMessage(db, user, settings, input, meta);
   }
 
   await refreshTerms(db);
-  const mod = text ? analyze(text) : null;
+  let mod = text ? analyze(text) : null;
+  // shared videos: the title is checked too (the URL itself is not "an external link to a stranger": it's an allowed platform)
+  if (meta.link?.title) {
+    const t = analyze(meta.link.title);
+    if (t.flagged) {
+      const severity = mod?.severity && severityRank(mod.severity) > severityRank(t.severity!) ? mod.severity : t.severity;
+      mod = mod
+        ? { ...mod, flagged: true, categories: [...new Set([...mod.categories, ...t.categories])], severity, hits: [...mod.hits, ...t.hits] }
+        : { ...t, masked: text, maskedChanged: false };
+    }
+  }
   let body = text;
   let bodyOriginal: string | null = null;
   const maskNeeded = mod?.flagged && (mod.categories.includes('personal_info') || (settings?.maskBadWords ?? true));
@@ -131,7 +150,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   const tasks: Promise<unknown>[] = [];
   if (mod?.flagged) tasks.push(createModerationAlerts(db, msg!, user, room.name, memberIds, mod.categories, mod.severity!, mod.hits.map((h) => h.term), text));
   // new-message push for the other kids (short preview, masked)
-  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : '✨ Sticker';
+  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : input.kind === 'link' ? `🎬 Compartió un video de ${PLATFORM_LABEL[meta.link!.platform]}` : '✨ Sticker';
   tasks.push(sendPush(db, others, { title: `${user.displayName} · ${room.emoji} ${room.name}`, body: preview, data: { type: 'message', roomId }, channelId: 'default' }));
   // progress: "Manda un sticker a un amigo" challenges
   if (input.kind === 'sticker' && user.role === 'child' && others.length) tasks.push(bumpChallenges(db, user.id, [{ metric: 'sticker_sent', amount: 1 }]));

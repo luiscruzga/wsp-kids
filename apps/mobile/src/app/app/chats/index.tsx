@@ -10,6 +10,8 @@ import { SosButton } from '@/features/SosButton';
 import { useMe, useRooms } from '@/hooks/queries';
 import type { Room } from '@/lib/api-types';
 import { formatChatStamp, formatNumber } from '@/lib/format';
+import { buzzStyleOf } from '@/features/chat-extras/buzz-styles';
+import { PLATFORMS } from '@/features/links/platforms';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { activityText, isOnline, statusLine, usePresenceMap } from '@/features/presence/presence';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -24,7 +26,11 @@ function preview(room: Room, meId?: string) {
   const who = m.sender?.id === meId ? 'Tú: ' : m.sender ? `${m.sender.displayName.split(' ')[0]}: ` : '';
   // chat extras
   if (m.deletedAt) return `${who}🚫 Mensaje eliminado`;
-  if (m.kind === 'buzz') return m.sender?.id === meId ? '📳 Mandaste un zumbido' : `📳 ¡${m.sender?.displayName.split(' ')[0] ?? 'Alguien'} te mandó un zumbido!`;
+  if (m.kind === 'buzz') {
+    const bs = buzzStyleOf(m.meta?.buzzStyle);
+    return m.sender?.id === meId ? `${bs.emoji} ${bs.mine}` : `${bs.emoji} ¡${m.sender?.displayName.split(' ')[0] ?? 'Alguien'} ${bs.verb}!`;
+  }
+  if (m.kind === 'link') return `${who}🎬 ${m.meta?.link ? (m.meta.link.title ?? `Video de ${PLATFORMS[m.meta.link.platform].label}`) : m.body}`;
   if (m.kind === 'poll') return `${who}📊 ${m.body}`;
   if (m.kind === 'skin') return `${who}👕 Skin: ${m.body}`;
   if (m.kind === 'challenge_card') return `${who}🏆 ${m.body}`;

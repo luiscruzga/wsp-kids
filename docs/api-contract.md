@@ -28,7 +28,8 @@ interface ChildSettings { childId: string; canVideo: boolean; canVoice: boolean;
   quietHoursEnabled: boolean; quietStart: string /* HH:mm */; quietEnd: string; dailyLimitMinutes: number /* 0 = sin límite */;
   shareLocation: boolean; alertSensitivity: 'low' | 'medium' | 'high'; maskBadWords: boolean; monthlyBudgetClp: number;
   blockedGameIds: string[]; canChangeName: boolean /* false ⇒ cambiar el nombre es una solicitud */; shareActivity: boolean /* false ⇒ los amigos no ven su actividad */;
-  canBuzz: boolean /* false ⇒ no puede mandar zumbidos */; }
+  canBuzz: boolean /* false ⇒ no puede mandar zumbidos */;
+  canLinks: boolean /* true ⇒ puede compartir videos y links con vista previa; false por defecto */; }
 interface Me extends User { children?: (User & { settings: ChildSettings })[]; settings?: ChildSettings; parents?: User[];
   authMode: 'clerk' | 'mock'; pendingNameChange?: ProfileChange | null /* solo niños */; }
 interface ProfileChange { id: string; childId: string; child?: User; field: 'displayName' | 'status' | 'bio'; oldValue: string | null; newValue: string | null;
@@ -47,14 +48,17 @@ interface Room { id: string; kind: 'direct' | 'group'; family: boolean /* chat f
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
   createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
-type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card' | 'arcade';
+type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link';
 interface Message { id: string; roomId: string; sender: User | null; kind: MessageKind; body: string /* ya enmascarado si aplica */;
   meta: { mediaId?: string; mediaUrl?: string /* firmada, expira */; width?: number; height?: number; game?: Game;
           sticker?: string; noticePreset?: string; callKind?: 'voice' | 'video';
           /* stickers (ver Stickers): */ stickerId?: string /* sticker creado; su imagen es mediaUrl */; stickerPackId?: string /* tarjeta de pack compartido */;
           audioMediaId?: string; audioUrl?: string /* firmada */; audioDurationMs?: number; soundId?: string /* sonido integrado */;
           voiceEffect?: 'ardilla' | 'robot' | 'gigante';
-          arcadeId?: string /* kind 'arcade': juego del Arcade (catálogo en la app) */; } | null;
+          arcadeId?: string /* kind 'arcade': juego del Arcade (catálogo en la app) */;
+          link?: LinkPreview /* kind 'link' */; buzzStyle?: string /* kind 'buzz' */; } | null;
+
+type LinkPreview = { url: string; platform: 'youtube' | 'tiktok' | 'instagram' | 'spotify' | 'roblox'; embedUrl: string | null /* reproductor oficial para ver dentro del chat */; shape: 'vertical' | 'wide' | 'square'; title: string | null; author: string | null; thumbnailUrl: string | null };
   flagged: boolean; flagCategories: string[]; createdAt: string;
   /* chat extras (ver "Chat: editar, eliminar, encuestas, zumbidos y antispam"): */
   editedAt?: string /* editado ("editado") */; deletedAt?: string /* eliminado para todos: en vistas de niños body = '' y meta = null */;
@@ -157,7 +161,7 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 
 ### Niños: amigos, salas, mensajes
 - `GET /v1/friends` → `{ items: Friend[] }` (amigos aprobados del niño; para parent: `?childId=`). En la vista del niño, sus adultos vinculados aparecen primero con `family: true` (no en la vista de los padres).
-- **Chat familiar**: sala `direct` entre un niño y uno de sus adultos (`Room.family: true`). La abre cualquiera de los dos con `POST /v1/rooms { memberIds: [id] }`. Mensajes, encuestas, zumbidos y llamadas ahí **no** se bloquean por horario de descanso, límite diario ni `canVoice`/`canVideo` (como el SOS); `canImages` y `canBuzz` sí aplican. La moderación enmascara igual, pero solo los mensajes del niño crean `Alert`. Si el adulto deja de acompañar al niño, sale de la sala y deja de ser familiar. Los niños ven la presencia de sus adultos. En `Summary.byFriend` solo cuentan otros niños.
+- **Chat familiar**: sala `direct` entre un niño y uno de sus adultos (`Room.family: true`). La abre cualquiera de los dos con `POST /v1/rooms { memberIds: [id] }`. Mensajes, encuestas, zumbidos y llamadas ahí **no** se bloquean por horario de descanso, límite diario ni `canVoice`/`canVideo` (como el SOS); `canImages`, `canBuzz` y `canLinks` sí aplican. La moderación enmascara igual, pero solo los mensajes del niño crean `Alert`. Si el adulto deja de acompañar al niño, sale de la sala y deja de ser familiar. Los niños ven la presencia de sus adultos. En `Summary.byFriend` solo cuentan otros niños.
 - **Grupo familiar** (`Room.familyGroup: true`, `kind: 'group'`, `family: true`): una sala por familia. Familia = todos los niños que comparten al menos un adulto (también a través de hermanos) y todos los adultos de esos niños (componente conexa de `parent_children`); nunca entran niños de otras familias. Mismas reglas que el chat familiar (siempre disponible, llamadas grupales). Los chats de a dos siguen aparte.
   - `GET /v1/family` → `{ members: User[] /* mi familia, sin mí; adultos primero */, canCreateGroup: boolean /* ≥ 3 integrantes y ≤ 30 */, group: Room | null }`.
   - `POST /v1/family/group` → `Room`: abre o crea el grupo y deja sus miembros iguales a la familia actual. < 3 integrantes ⇒ 400; > 30 ⇒ 409. Cualquier integrante (niño o adulto) puede llamarlo.
@@ -173,9 +177,11 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 - `GET /v1/gifs?q=` → `{ enabled: boolean, items: GifItem[] }` (GIPHY, `rating=g`, 24 resultados; sin `q` = tendencias). Sin `GIPHY_API_KEY` → `{ enabled: false, items: [] }`. `q` pasa por moderación (marcado ⇒ lista vacía). Caché 10 min.
 - `GET /v1/rooms/:id/messages?after=<iso>&before=<cursor>&limit=40&changedSince=<iso>` → `{ items: Message[] /* asc */, nextCursor, serverTime, changes?: Message[] }`
   - `changedSince` (el `serverTime` de la respuesta anterior) agrega `changes`: mensajes ya cargados (`createdAt ≤ after`) editados, eliminados o con votos nuevos desde entonces (máx. 100, por `updatedAt`). Los mensajes eliminados "solo para mí" no salen en `items` (en `changes` llegan con `hidden: true`). Igual en `/v1/parent/rooms/:id/messages` (allí nunca se ocultan).
-- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade', body?, mediaId?, gameId?, arcadeId?, sticker?, stickerId?, stickerPackId?, audioMediaId?, soundId?, voiceEffect?, clientId? }` (campos de sticker: ver Stickers) → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
+- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link', body?, mediaId?, gameId?, arcadeId?, url?, sticker?, stickerId?, stickerPackId?, audioMediaId?, soundId?, voiceEffect?, clientId? }` (campos de sticker: ver Stickers) → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
   - 423 `quiet_hours` fuera de horario; 423 `time_up` si se acabó el tiempo del día; 403 `disabled` si `canImages=false`; 429 `slow_down` (antispam, ver abajo).
   - `kind: 'arcade'` (tarjeta "¡Juguemos!"): `arcadeId` `^[a-z0-9-]{1,40}$` (solo se valida el formato; el catálogo vive en `features/arcade/registry.ts` y un id desconocido se muestra como tarjeta genérica). `body` ≤ 80 (moderado; por defecto "🎮 ¡Juguemos!"). Se puede eliminar para todos. La tarjeta abre el juego y, en los juegos de mesa que se sincronizan en llamadas, ofrece jugar juntos en una videollamada de la sala.
+  - `kind: 'link'` (video o link compartido): `url` de TikTok, Instagram, YouTube, Spotify o Roblox (otros sitios → 400). La API arma la vista previa (`meta.link`, `services/links.ts`): sigue links cortos solo dentro de esas plataformas, consulta su oEmbed u Open Graph (4 s máx.) y calcula `embedUrl` (YouTube nocookie, TikTok player, Instagram embed, Spotify embed; Roblox sin reproductor). `body` es el comentario sin el link (≤ 300, moderado); el título también pasa por la moderación. Niños: requiere `canLinks` (403 `disabled` si no), también en chats familiares; adultos siempre. Se puede eliminar para todos.
+- `GET /v1/links/preview?url=` → `LinkPreview` (mismas reglas; 400 si la plataforma no está permitida; 30/min).
 - `POST /v1/rooms/:id/read` → `{ ok }`
 - `POST /v1/media { dataBase64, mime /* image/jpeg|png|webp (application/pdf solo con purpose 'study'; audio/* solo con purpose 'audio') */, width?, height?, roomId?, avatar?: boolean, purpose?: 'chat' | 'avatar' | 'study' | 'sticker' | 'audio', durationMs? }` (≤ 4 MB, `.strict()`) → `{ id, url }` (`purpose: 'study'` solo adultos; ver Aprender; `sticker`/`audio`: ver Stickers)
   - Con `avatar: true` (sin roomId) la URL es **permanente**: `GET /v1/media/:id/avatar` (sin auth, `Cache-Control: immutable`), apta para guardar en `avatarUrl`. Los niños pueden subir avatar aunque `canImages=false`.
@@ -193,7 +199,7 @@ Todas las rutas exigen ser miembro de la sala (si no, **404**), bodies `.strict(
 - `POST /v1/rooms/:id/polls { question: 1..140, options: string[2..8] (1..80 c/u, sin repetir), multiple?: false, anonymous?: false, closesAt?: iso (futuro, ≤ 30 días), clientId? }` → **201** `{ message /* kind 'poll', meta.poll */, moderation }`. Textos moderados (enmascarados si corresponde; el original completo queda en `bodyOriginal` para los padres del creador) y cuenta para el antispam. Push "📊 Encuesta: …".
 - `POST /v1/rooms/:id/polls/:messageId/vote { optionIds: string[] }` → `Message`. Reemplaza mis votos (`[]` = quitar voto). Una sola opción si `!multiple` (400). Cerrada/eliminada → 409. Sin `closesAt`, la cierra su creador:
 - `POST /v1/rooms/:id/polls/:messageId/close` → `Message` (solo quien la creó; si no, 403). Con `closesAt` se cierra sola al llegar la hora.
-- `POST /v1/rooms/:id/buzz { clientId? }` → **201** `{ message /* kind 'buzz', body "Sofía mandó un zumbido" */ }`. Los que tienen el chat abierto ven la pantalla temblar y el celular vibra; el resto recibe push "📳 ¡Sofía te mandó un zumbido!". Límite por emisor y sala: 1 cada **30 s** y **10 por hora** → 429 `rate_limited` con `details.retryAfterSec`. `canBuzz=false` → 403 `disabled`.
+- `POST /v1/rooms/:id/buzz { clientId?, style?: 'clasico' | 'globo' | 'pastel' | 'nieve' | 'almohada' | 'confeti' | 'besos' | 'burbujas' }` → **201** `{ message /* kind 'buzz', body "Sofía mandó un zumbido" o "Sofía lanzó un globo de agua 💦", meta.buzzStyle si no es clásico */ }`. Cada estilo es una animación en la app (alguien lanza algo a la pantalla y salpica; confeti; burbujas); el clásico solo hace temblar. Los que tienen el chat abierto ven la pantalla temblar y el celular vibra; el resto recibe push "📳 ¡Sofía te mandó un zumbido!". Límite por emisor y sala: 1 cada **30 s** y **10 por hora** → 429 `rate_limited` con `details.retryAfterSec`. `canBuzz=false` → 403 `disabled`.
 - **Antispam** (servidor, por emisor y sala, en `POST /messages` y encuestas; umbrales en `services/antispam.ts`): más de 6 mensajes en 10 s, más de 3 stickers/imágenes en 10 s, o el mismo texto 3 veces seguidas en 60 s → 429 `{ code: 'slow_down', message: '¡Más despacio! 🐢 Espera 8 s', details: { retryAfterSec, rule: 'burst' | 'media' | 'repeat' | 'muted', muted: boolean } }`. Tres bloqueos en 2 min ⇒ pausa de **60 s** (`muted: true`) y notificación in-app (sin push) a sus padres: `type: 'antispam'`, "🐢 Antispam activado".
 
 ### Stickers

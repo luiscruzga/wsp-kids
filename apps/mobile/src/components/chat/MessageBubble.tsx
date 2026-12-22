@@ -16,6 +16,8 @@ import { PollCard } from '@/features/chat-extras/PollCard';
 import { SkinCard } from '@/features/skins/SkinCard';
 import { DareCard } from '@/features/progress/DareCard';
 import { ArcadeCard } from '@/features/arcade/ui/ArcadeCard';
+import { buzzStyleOf } from '@/features/chat-extras/buzz-styles';
+import { LinkCard } from '@/features/links/LinkCard';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -119,11 +121,12 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   // ── chat extras: buzz pill ──
   if (m.kind === 'buzz' && (!m.deletedAt || parentView)) {
     const who = m.sender?.displayName ?? 'Alguien';
+    const bs = buzzStyleOf(m.meta?.buzzStyle);
     return (
       <Animated.View entering={FadeInUp.springify().damping(12)} style={{ alignSelf: 'center', marginVertical: 6 }}>
-        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink, boxShadow: `2px 2px 0px ${palette.ink}`, transform: [{ rotate: '-1.5deg' }] }}>
+        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: bs.color, borderWidth: 2, borderColor: palette.ink, boxShadow: `2px 2px 0px ${palette.ink}`, transform: [{ rotate: '-1.5deg' }] }}>
           <Text variant="bodyBold" color={palette.ink}>
-            📳 {mine ? '¡Mandaste un zumbido!' : `¡${who} ${parentView ? 'mandó' : 'te mandó'} un zumbido!`}
+            {bs.emoji} {mine ? `¡${bs.mine}!` : `¡${who} ${parentView ? bs.verb.replace(/^te /, '') : bs.verb}!`}
           </Text>
           <Text variant="tiny" color={palette.ink}>
             {formatTime(m.createdAt)}
@@ -151,7 +154,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   const deletedForKid = !!m.deletedAt && !parentView;
   const bigEmoji = m.kind === 'text' && !deletedForKid ? bigEmojiCount(m.body) : 0;
   const animatedUrl = bigEmoji === 1 ? animatedEmojiUrl(m.body.trim()) : null;
-  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || m.kind === 'arcade' || bigEmoji > 0) && !deletedForKid;
+  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || m.kind === 'arcade' || (m.kind === 'link' && !!m.meta?.link) || bigEmoji > 0) && !deletedForKid;
   const bubbleBg = bare ? 'transparent' : m.kind === 'poll' && !deletedForKid ? c.surface : mine ? c.bubbleMine : m.kind === 'game' ? 'transparent' : c.bubbleOther;
   const fg = mine ? c.onPrimary : c.text;
   const actions = !parentView && onActions && hasActions(m) ? () => onActions(m) : undefined;
@@ -244,6 +247,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
           {m.kind === 'skin' && !deletedForKid && <SkinCard message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'challenge_card' && !deletedForKid && <DareCard message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'arcade' && !deletedForKid && <ArcadeCard message={m} mine={mine} parentView={parentView} />}
+          {m.kind === 'link' && !!m.meta?.link && !deletedForKid && <LinkCard message={m} mine={mine} />}
           {m.kind === 'poll' && <PollCard message={m} meId={meId} parentView={parentView} />}
           {parentView && !!m.edits?.length && (
             <View style={{ marginTop: 6, gap: 2, borderTopWidth: 1.5, borderTopColor: c.borderSoft, paddingTop: 4, paddingHorizontal: m.kind === 'text' ? 0 : 8 }}>

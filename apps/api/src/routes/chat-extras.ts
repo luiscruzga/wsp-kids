@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { body, param, query } from '../lib/http.js';
 import { rateLimit } from '../lib/rate-limit.js';
-import { closePoll, createPoll, deleteMessage, editMessage, POLL_LIMITS, sendBuzz, votePoll } from '../services/chat-extras.js';
+import { BUZZ_STYLE_IDS, closePoll, createPoll, deleteMessage, editMessage, POLL_LIMITS, sendBuzz, votePoll } from '../services/chat-extras.js';
+import { badRequest } from '../lib/errors.js';
+import { unfurl } from '../services/links.js';
 import type { AppEnv } from '../types.js';
 
 /** Chat extras: edit/delete messages, polls and buzz. Every route checks room membership (404 otherwise). */
@@ -48,7 +50,15 @@ chatExtrasRoutes.post('/rooms/:id/polls/:messageId/close', async (c) => {
 });
 
 chatExtrasRoutes.post('/rooms/:id/buzz', async (c) => {
-  const input = await body(c, z.object({ clientId: z.string().max(64).optional() }).strict());
-  const res = await sendBuzz(c.get('db'), c.get('user'), param(c, 'id'), input.clientId, { origin: c.get('origin') });
+  const input = await body(c, z.object({ clientId: z.string().max(64).optional(), style: z.enum(BUZZ_STYLE_IDS).optional() }).strict());
+  const res = await sendBuzz(c.get('db'), c.get('user'), param(c, 'id'), input.clientId, { origin: c.get('origin') }, input.style);
   return c.json(res, 201);
+});
+
+/** Preview of a video/link before sharing it (same rules as the 'link' message: allowed platforms only). */
+chatExtrasRoutes.get('/links/preview', rateLimit('link-preview', 30, 60_000), async (c) => {
+  const { url } = query(c, z.object({ url: z.string().url().max(600) }).strict());
+  const preview = await unfurl(url);
+  if (!preview) throw badRequest('Solo se pueden compartir videos de TikTok, Instagram, YouTube, Spotify o Roblox');
+  return c.json(preview);
 });

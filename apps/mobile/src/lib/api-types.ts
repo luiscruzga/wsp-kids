@@ -88,6 +88,21 @@ export interface ChildSettings {
   shareActivity?: boolean;
   /** false ⇒ the kid can't send "zumbidos" (chat extras) */
   canBuzz?: boolean;
+  /** true ⇒ the kid can share videos and links with preview (off until an adult turns it on) */
+  canLinks?: boolean;
+}
+
+export type LinkPlatform = 'youtube' | 'tiktok' | 'instagram' | 'spotify' | 'roblox';
+
+export interface LinkPreview {
+  url: string;
+  platform: LinkPlatform;
+  /** Player shown inside the chat (null = preview only). */
+  embedUrl: string | null;
+  shape: 'vertical' | 'wide' | 'square';
+  title: string | null;
+  author: string | null;
+  thumbnailUrl: string | null;
 }
 
 export interface LastLocation {
@@ -208,7 +223,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link';
 
 export interface Message {
   id: string;
@@ -245,6 +260,10 @@ export interface Message {
     dare?: { kind: PlayKind; gameId: string; score: number };
     /** 'arcade' card ("¡Juguemos!"): Arcade game id from features/arcade/registry. */
     arcadeId?: string;
+    /** 'link': shared video/link preview (TikTok, Instagram, YouTube, Spotify, Roblox). */
+    link?: LinkPreview;
+    /** 'buzz': animation style (see features/chat-extras/buzz-styles). */
+    buzzStyle?: string;
     clientId?: string;
   } | null;
   flagged: boolean;

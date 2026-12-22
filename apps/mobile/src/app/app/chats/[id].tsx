@@ -12,6 +12,10 @@ import { Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast
 import { post, useMe, useMessages, useRoom, useSendMessage } from '@/hooks/queries';
 import { retryAfterOf, useCreatePoll, useSendBuzz, type PollDraft } from '@/hooks/queries';
 import { useBuzzShake } from '@/features/chat-extras/buzz';
+import { BuzzOverlay } from '@/features/chat-extras/BuzzOverlay';
+import { BuzzPicker } from '@/features/chat-extras/BuzzPicker';
+import type { BuzzStyleId } from '@/features/chat-extras/buzz-styles';
+import { findSharedUrl } from '@/features/links/platforms';
 import { MessageActions } from '@/features/chat-extras/MessageActions';
 import { PollComposer } from '@/features/chat-extras/PollComposer';
 import { ApiError, errorMessage } from '@/lib/api';
@@ -104,9 +108,10 @@ export default function ChatRoom() {
     }
   };
 
-  const onBuzz = () =>
-    buzz.mutate(uid(), {
-      onSuccess: () => shake.shake(),
+  const [buzzPicker, setBuzzPicker] = useState(false);
+  const onBuzz = (style: BuzzStyleId) =>
+    buzz.mutate({ clientId: uid(), style }, {
+      onSuccess: () => shake.play(style),
       onError: (e) => {
         const wait = retryAfterOf(e);
         if (wait) toast.show({ title: 'Espera un poquito 📳', message: errorMessage(e), tone: 'warning' });
@@ -174,7 +179,7 @@ export default function ChatRoom() {
             )}
           </View>
           <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
-          {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={onBuzz} />}
+          {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={() => setBuzzPicker(true)} />}
           {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
           {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
         </View>
@@ -191,7 +196,12 @@ export default function ChatRoom() {
           <Composer
             canImages={settings?.canImages !== false}
             disabledReason={quiet ? `🌙 Chat en pausa hasta las ${settings?.quietEnd}. ¡A descansar!` : null}
-            onSendText={(body) => sendWith({ kind: 'text', body, clientId: uid() })}
+            onSendText={(body) => {
+              // a TikTok/Instagram/YouTube… link becomes a video card (adults, or kids whose adults turned it on)
+              const url = findSharedUrl(body);
+              if (url && (me.data?.role !== 'child' || settings?.canLinks)) sendWith({ kind: 'link', url, body, clientId: uid(), preview: { meta: null } });
+              else sendWith({ kind: 'text', body, clientId: uid() });
+            }}
             onSendSticker={({ preview, ...s }) =>
               sendWith({
                 kind: 'sticker',
@@ -204,6 +214,7 @@ export default function ChatRoom() {
             onSendArcade={(g) => sendWith({ kind: 'arcade', arcadeId: g.id, body: `¡Juguemos ${g.title}!`, clientId: uid(), preview: { meta: { arcadeId: g.id } } })}
             onPickImage={onPickImage}
             onCreatePoll={() => setPollOpen(true)}
+            onShareLink={me.data?.role !== 'child' || settings?.canLinks ? () => router.push({ pathname: '/app/share-link', params: { roomId: id } }) : undefined}
             cooldownUntil={cooldownUntil}
             restoreDraft={restoreDraft}
           />
@@ -213,6 +224,8 @@ export default function ChatRoom() {
       <FriendProfileSheet visible={profileOpen} onClose={() => setProfileOpen(false)} user={r.kind === 'direct' ? others[0] : undefined} members={r.kind === 'group' ? r.members : undefined} />
       <MessageActions message={actionMsg} meId={me.data?.id} onClose={() => setActionMsg(null)} />
       <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
+      {shake.overlay && <BuzzOverlay key={shake.overlay.key} style={shake.overlay.style} onImpact={shake.shake} onDone={shake.clearOverlay} />}
+      <BuzzPicker visible={buzzPicker} onClose={() => setBuzzPicker(false)} onPick={onBuzz} />
     </Animated.View>
   );
 }
