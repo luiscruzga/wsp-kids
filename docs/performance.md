@@ -5,11 +5,15 @@ Pandi corre sobre todo en teléfonos Android de gama media. Ahí JavaScript (Her
 ## Reglas
 1. **Todo componente y hook debe compilarse con el React Compiler.** `npm run check:compiler` (en `apps/mobile`) falla si el compilador se salta alguno, y corre en CI. Un componente saltado no se memoiza y se vuelve a dibujar entero en cada cambio.
 2. **Lo que se mueve a 60 fps no pasa por React.** Posiciones, rotaciones, partículas y sprites van en shared values de Reanimated (`useSharedValue` + `useAnimatedStyle`) o en el buffer de sprites del motor (`engine/arena`, `atrapa/ui` `useFrameBuffer`). React solo se entera de cambios "de pantalla": puntaje, vidas, fase, fin del juego.
+2b. **Lo que se mueve solo (un bloque que va y viene, un fondo que corre) se calcula en el hilo de UI** con `useFrameCallback` (worklet) y shared values, no con un loop de JS: así un tirón del hilo de JS (sonidos, popups, un render) no lo congela. JS solo lee la posición cuando hace falta (ej. al soltar el bloque en `torre`). Los juegos con física (`useFixedLoop`) siguen en JS a 60 Hz fijos y publican un buffer de sprites.
 3. **El estado de React cambia poco y solo si cambió de verdad.** HUD: compara antes de `setState` (clave o valores) y redondea lo que se muestra (segundos enteros, no décimas). Nunca `setState` en cada frame.
 4. **Separa lo estático de lo que cambia.** Tableros, grillas, fondos y decorados van en un componente propio con props estables; así el compilador los salta cuando cambia el resto (ej. `Grass` en gusanito pasó de ~290 a ~36 componentes por movimiento).
 5. **Gestos con la API de hooks de RNGH 3** (`usePanGesture`, `useTapGesture`…) con `runOnJS: true` si tocan refs o estado. Los builders antiguos (`Gesture.Pan().onUpdate(...)`) con refs hacen que el compilador se salte el componente.
 6. **Sonidos**: `fx.play`/`playSfx` reutilizan reproductores; no crees `createAudioPlayer` por evento.
 7. **Listas**: `FlatList`/`FlashList` con `keyExtractor` y elementos de tamaño estable; nada de `.map` sobre cientos de elementos en un `ScrollView`.
+
+8. **Android: actualizaciones síncronas de Reanimated.** `package.json` activa `reanimated.staticFeatureFlags.ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS`: transform, opacity, colores y bordes animados van directo a la vista nativa sin un commit del árbol en cada frame (requiere build nativo; no aplica a web). Consecuencia: el `Pressable` de `react-native` hit-testea con la posición del árbol de React, que no ve esas animaciones. **Un objetivo táctil que se mueve con una animación usa el `Pressable` de `react-native-gesture-handler`** (o un `GestureDetector`), que hit-testea la vista nativa real (ej. asteroides, peces, puertas, fichas del deslizante).
+9. No más de ~100 vistas animadas a la vez en Android de gama baja: para muchas partículas o sprites usa los pools existentes (`ParticleLayer`, `Sprite`) en vez de crear vistas nuevas.
 
 ## Cómo probar
 - `npm run check:compiler`: tiene que terminar en ✅. Con archivos: `node scripts/check-compiler.cjs src/ruta/Archivo.tsx`.

@@ -11,6 +11,8 @@ import type { Difficulty } from '../../types';
 export const TW = 100;
 export const BH = 8;
 export const MAX_FLOORS = 40;
+/** How far the sliding block goes past the tower edges (so kids see the whole block). */
+export const SLIDE_PAST = 6;
 
 export interface Block {
   x: number; // center
@@ -98,8 +100,8 @@ export function stepTower(s: TowerState, dt: number): TowerState {
   s.mx += s.dir * v * dt;
   const half = s.mw / 2;
   // slide a bit past the edges so kids see the whole block
-  const lo = half - 6;
-  const hi = TW - half + 6;
+  const lo = half - SLIDE_PAST;
+  const hi = TW - half + SLIDE_PAST;
   if (s.mx > hi) {
     s.mx = hi;
     s.dir = -1;

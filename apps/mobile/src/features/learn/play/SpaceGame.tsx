@@ -1,6 +1,9 @@
 /** "Patrulla espacial": Capitana Chispa zaps the asteroid with the right answer. Wrong ones just smile and float away. */
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { View, type LayoutChangeEvent } from 'react-native';
+// Tap targets that move with animations use gesture-handler's Pressable: it hit-tests the real native view,
+// so taps still land with Reanimated's synchronous UI-prop updates on Android (see docs/performance.md).
+import { Pressable } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';

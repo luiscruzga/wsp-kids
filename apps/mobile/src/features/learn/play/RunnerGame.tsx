@@ -1,6 +1,9 @@
 /** "Salta la puerta": Saltarín runs towards gates; pick the gate with the right answer and he jumps through. */
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { View, type LayoutChangeEvent } from 'react-native';
+// Tap targets that move with animations use gesture-handler's Pressable: it hit-tests the real native view,
+// so taps still land with Reanimated's synchronous UI-prop updates on Android (see docs/performance.md).
+import { Pressable } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+// Tap targets that move with animations use gesture-handler's Pressable: it hit-tests the real native view,
+// so taps still land with Reanimated's synchronous UI-prop updates on Android (see docs/performance.md).
+import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';

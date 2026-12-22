@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useFrameCallback, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { Critter, type Mood } from '../../characters';
-import { useFixedLoop } from '../../engine/arena';
 import { useJuicy } from '../../fx/anim';
 import { juice } from '../../fx/juice';
 import { ParticleLayer, useEmitter } from '../../fx/ParticleLayer';
@@ -13,7 +12,7 @@ import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, PlayerScores, StatPill, TurnBanner, useStage } from '../../ui/kit';
 import { StartOverlay, starsFor, UP_KEYS, useWebKeys, worldScale } from '../atrapa/ui';
 import { ThumbBob, useFieldOrigin } from '../char-common';
-import { BH, drop, floors, initTower, stepTower, topOf, towerRanking, TW, type Block, type TowerState } from './logic';
+import { BH, drop, floors, initTower, SLIDE_PAST, slideSpeed, topOf, towerRanking, TW, type Block, type TowerState } from './logic';
 
 const VH = 130;
 const GROUND = 12;
@@ -155,7 +154,14 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
   const rider = useJuicy({ idle: 'breathe', reducedMotion });
+  // The sliding block moves on the UI thread (useFrameCallback below): a busy JS thread (sounds, popups,
+  // a new floor) can no longer freeze or stutter it. JS only reads its position when the player drops.
   const mx = useSharedValue(init.mx);
+  const mdir = useSharedValue<number>(init.dir);
+  const mspeed = useSharedValue(slideSpeed(init));
+  const mlo = useSharedValue(init.mw / 2 - SLIDE_PAST);
+  const mhi = useSharedValue(TW - init.mw / 2 + SLIDE_PAST);
+  const sliding = useSharedValue(0);
   const cam = useSharedValue(0);
   const pieceId = useRef(0);
   const landed = useRef('');
@@ -183,11 +189,33 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateY: cam.value * scale }] }));
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: mx.value * scale }] }));
 
-  useFixedLoop(started && !paused && !view.over, (dt) => {
-    const s = sim.current;
-    stepTower(s, dt);
-    mx.set(s.mx);
+  const slideOn = started && !paused && !view.over && !ending;
+  useEffect(() => {
+    sliding.set(slideOn ? 1 : 0);
+  }, [slideOn, sliding]);
+
+  useFrameCallback((info) => {
+    'worklet';
+    if (!sliding.get()) return;
+    const dt = Math.min(0.05, (info.timeSincePreviousFrame ?? 16) / 1000);
+    const x = mx.get() + mdir.get() * mspeed.get() * dt;
+    if (x > mhi.get()) {
+      mx.set(mhi.get());
+      mdir.set(-1);
+    } else if (x < mlo.get()) {
+      mx.set(mlo.get());
+      mdir.set(1);
+    } else mx.set(x);
   });
+
+  /** Hands the new sliding block (after a drop or a turn change) to the UI thread. */
+  const syncSlide = (s: TowerState) => {
+    mx.set(s.mx);
+    mdir.set(s.dir);
+    mspeed.set(slideSpeed(s));
+    mlo.set(s.mw / 2 - SLIDE_PAST);
+    mhi.set(TW - s.mw / 2 + SLIDE_PAST);
+  };
 
   /** Popups start under the block that just landed and barely rise: the row where the next block slides stays clear. */
   const below = (x: number, y: number) => field.toLayer(x, y + px(BH * 2) + 24);
@@ -275,8 +303,11 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     }
     const s = sim.current;
     if (paused || s.over || ending) return;
+    // where the player sees it right now
+    s.mx = mx.get();
+    s.dir = mdir.get() < 0 ? -1 : 1;
     drop(s);
-    mx.set(s.mx);
+    syncSlide(s);
     handle(s);
     setView(snapshot(s, landed.current));
   };
