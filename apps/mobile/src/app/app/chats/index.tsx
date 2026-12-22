@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { MessageCirclePlus, Phone, Search } from 'lucide-react-native';
+import { MessageCirclePlus, Phone, Search, Video } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -9,7 +9,7 @@ import { Avatar, AvatarStack, Button, EmptyState, SkeletonList, Text, TextField 
 import { SosButton } from '@/features/SosButton';
 import { useMe, useRooms } from '@/hooks/queries';
 import type { Room } from '@/lib/api-types';
-import { formatChatStamp } from '@/lib/format';
+import { formatChatStamp, formatNumber } from '@/lib/format';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { activityText, isOnline, statusLine, usePresenceMap } from '@/features/presence/presence';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -95,9 +95,10 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {room.activeCall && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, borderRadius: 8, backgroundColor: c.success }}>
-                <Phone size={11} color="#0D2B25" />
+                {room.activeCall.kind === 'video' ? <Video size={11} color="#0D2B25" /> : <Phone size={11} color="#0D2B25" />}
                 <Text variant="tiny" color="#0D2B25">
-                  EN LLAMADA
+                  {room.activeCall.kind === 'video' ? 'EN VIDEOLLAMADA' : 'EN LLAMADA'}
+                  {room.activeCall.participantCount > 1 ? ` · ${formatNumber(room.activeCall.participantCount)}` : ''}
                 </Text>
               </View>
             )}

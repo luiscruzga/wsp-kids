@@ -15,7 +15,8 @@ import { useBuzzShake } from '@/features/chat-extras/buzz';
 import { MessageActions } from '@/features/chat-extras/MessageActions';
 import { PollComposer } from '@/features/chat-extras/PollComposer';
 import { ApiError, errorMessage } from '@/lib/api';
-import type { Game, Message } from '@/lib/api-types';
+import type { Call, Game, Message } from '@/lib/api-types';
+import { formatNumber, formatTime } from '@/lib/format';
 import { pickImage, uploadImage } from '@/lib/media';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { RoomSettings } from '@/features/rooms/RoomSettings';
@@ -24,7 +25,7 @@ import { FriendProfileSheet } from '@/features/profile/FriendProfileSheet';
 import { WallpaperToneContext } from '@/components/chat/wallpaperTone';
 import { ChatWallpaper, isDarkWallpaper } from '@/features/rooms/wallpapers';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius } from '@/theme/tokens';
+import { palette, radius } from '@/theme/tokens';
 
 const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -177,18 +178,7 @@ export default function ChatRoom() {
           {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
           {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
         </View>
-        {r.activeCall && (
-          <Pressable
-            onPress={() => startCall(r.activeCall!.kind)}
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 8, backgroundColor: c.success, borderTopWidth: 2, borderTopColor: c.border }}
-            accessibilityRole="button"
-          >
-            <Phone size={16} color="#0D2B25" />
-            <Text variant="bodyBold" color="#0D2B25">
-              Hay una llamada en curso · Toca para unirte
-            </Text>
-          </Pressable>
-        )}
+        {r.activeCall && <ActiveCallBar call={r.activeCall} roomId={r.id} meId={me.data?.id} />}
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} keyboardVerticalOffset={0}>
         <ChatWallpaper wallpaper={r.myWallpaper ?? r.wallpaper} />
@@ -224,5 +214,40 @@ export default function ChatRoom() {
       <MessageActions message={actionMsg} meId={me.data?.id} onClose={() => setActionMsg(null)} />
       <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
     </Animated.View>
+  );
+}
+
+/** "Videollamada en curso · 3 personas · Unirme": anyone in the chat can join while the call is going on. */
+function ActiveCallBar({ call, roomId, meId }: { call: Call; roomId: string; meId?: string }) {
+  const video = call.kind === 'video';
+  const Icon = video ? Video : Phone;
+  const n = call.participantCount;
+  const mine = call.startedBy?.id === meId && n > 0;
+  const who = n === 1 && call.startedBy ? `${call.startedBy.displayName} está ahí` : `${formatNumber(n)} ${n === 1 ? 'persona' : 'personas'}`;
+  const join = () => router.push({ pathname: '/app/call/[id]', params: { id: roomId, kind: call.kind, callId: call.id } });
+  return (
+    <Pressable
+      onPress={join}
+      accessibilityRole="button"
+      accessibilityLabel={`Unirme a la ${video ? 'videollamada' : 'llamada'}`}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 14, backgroundColor: palette.mint, borderTopWidth: 2, borderTopColor: palette.ink, opacity: pressed ? 0.85 : 1 })}
+    >
+      <Icon size={18} color={palette.ink} />
+      <View style={{ flex: 1 }}>
+        <Text variant="bodyBold" color={palette.ink} numberOfLines={1}>
+          {video ? 'Videollamada en curso' : 'Llamada en curso'}
+        </Text>
+        {n > 0 && (
+          <Text variant="tiny" color={palette.ink} numberOfLines={1}>
+            {who} · desde las {formatTime(call.startedAt)}
+          </Text>
+        )}
+      </View>
+      <View style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.ink }}>
+        <Text variant="bodyBold" color={palette.cream}>
+          {mine ? 'Volver' : 'Unirme'}
+        </Text>
+      </View>
+    </Pressable>
   );
 }

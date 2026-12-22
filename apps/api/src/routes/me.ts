@@ -14,6 +14,8 @@ import { inQuietHours } from '../lib/time.js';
 import { deleteUserAccount, soleChildrenOf } from '../services/account.js';
 import { getSettings, settingsMap, usersMap } from '../services/access.js';
 import { latestPending, tickUsage, usageToday } from '../services/screen-time.js';
+import { reconcileCalls } from '../services/call-presence.js';
+import { CALL_MAX_AGE_MS } from '../services/rooms.js';
 import { applyProfilePatch, NAME_MAX_KID, pendingNameRequest, toProfileChange } from '../services/profile.js';
 import { toCall, toSettings, toUser } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
@@ -178,7 +180,7 @@ meRoutes.get('/sync', async (c) => {
 
   const memberships = await db.select().from(roomMembers).where(eq(roomMembers.userId, user.id));
   const roomIds = memberships.map((m) => m.roomId);
-  let roomsOut: { id: string; updatedAt: string; unreadCount: number }[] = [];
+  let roomsOut: { id: string; updatedAt: string; unreadCount: number; call: { id: string; kind: 'voice' | 'video'; participantCount: number } | null }[] = [];
   let incomingCalls: unknown[] = [];
   let unreadMessages = 0;
   if (roomIds.length) {
@@ -197,7 +199,25 @@ meRoutes.get('/sync', async (c) => {
       .groupBy(messages.roomId);
     const umap = new Map(unread.map((u) => [u.roomId, Number(u.n)]));
     unreadMessages = [...umap.values()].reduce((a, b) => a + b, 0);
-    roomsOut = roomRows.map((r) => ({ id: r.id, updatedAt: r.updatedAt.toISOString(), unreadCount: umap.get(r.id) ?? 0 }));
+    // calls going on in my rooms (after checking with LiveKit who is really there) → "en llamada" + join
+    const open = await db
+      .select()
+      .from(calls)
+      .where(and(inArray(calls.roomId, roomIds), isNull(calls.endedAt), gt(calls.startedAt, new Date(Date.now() - CALL_MAX_AGE_MS))));
+    const endedNow = await reconcileCalls(db, open);
+    const live = open.filter((o) => !endedNow.has(o.id));
+    const liveParts = live.length
+      ? await db
+          .select({ callId: callParticipants.callId, n: count() })
+          .from(callParticipants)
+          .where(and(inArray(callParticipants.callId, live.map((l) => l.id)), isNull(callParticipants.leftAt), eq(callParticipants.hidden, false)))
+          .groupBy(callParticipants.callId)
+      : [];
+    const callOf = (roomId: string) => {
+      const l = live.find((x) => x.roomId === roomId);
+      return l ? { id: l.id, kind: l.kind, participantCount: Number(liveParts.find((p) => p.callId === l.id)?.n ?? 0) } : null;
+    };
+    roomsOut = roomRows.map((r) => ({ id: r.id, updatedAt: r.updatedAt.toISOString(), unreadCount: umap.get(r.id) ?? 0, call: callOf(r.id) }));
 
     const recent = new Date(Date.now() - 10 * 60_000);
     const active = await db

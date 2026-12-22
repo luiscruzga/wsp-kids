@@ -439,7 +439,8 @@ export interface SyncState {
     pendingRequest?: boolean;
   } | null;
   unreadMessages: number;
-  rooms: { id: string; updatedAt: string; unreadCount: number }[];
+  /** `call`: the call going on in that room right now (checked with LiveKit), to show "en llamada" and let others join. */
+  rooms: { id: string; updatedAt: string; unreadCount: number; call: { id: string; kind: 'voice' | 'video'; participantCount: number } | null }[];
   incomingCalls: (Call & { roomName: string })[];
   serverTime: string;
 }

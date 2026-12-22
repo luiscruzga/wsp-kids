@@ -112,6 +112,8 @@ export function useSync(enabled: boolean) {
       const prev = last.current;
       if (!prev || prev.unreadMessages !== s.unreadMessages || JSON.stringify(prev.rooms) !== JSON.stringify(s.rooms)) {
         qc.invalidateQueries({ queryKey: qk.rooms });
+        // the open chat's header too (call started / someone joined / call ended)
+        if (prev && JSON.stringify(prev.rooms.map((r) => r.call)) !== JSON.stringify(s.rooms.map((r) => r.call))) qc.invalidateQueries({ queryKey: ['room'] });
       }
       if (prev && prev.unreadNotifications !== s.unreadNotifications) qc.invalidateQueries({ queryKey: ['notifications'] });
       if (prev && JSON.stringify([prev.limits?.bonusMinutes, prev.limits?.pendingRequest, prev.limits?.limitMinutes]) !== JSON.stringify([s.limits?.bonusMinutes, s.limits?.pendingRequest, s.limits?.limitMinutes]))

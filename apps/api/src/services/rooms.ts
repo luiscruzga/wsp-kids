@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { reconcileCalls } from './call-presence.js';
 import type { DB } from '../db/client.js';
 import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
 import { familyRoomIds, gamesMap, usersMap } from './access.js';
@@ -37,10 +38,13 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
     for (const u of unread) unreadMap.set(u.roomId, Number(u.n));
   }
 
-  const active = await db
+  const maybeActive = await db
     .select()
     .from(calls)
     .where(and(inArray(calls.roomId, ids), isNull(calls.endedAt), gt(calls.startedAt, new Date(Date.now() - CALL_MAX_AGE_MS))));
+  // ask LiveKit who is really there: closed apps don't leave a call "en curso" for hours
+  const endedNow = await reconcileCalls(db, maybeActive);
+  const active = maybeActive.filter((a) => !endedNow.has(a.id));
   const parts = active.length ? await db.select().from(callParticipants).where(inArray(callParticipants.callId, active.map((a) => a.id))) : [];
 
   const umap = await usersMap(db, [...members.map((m) => m.userId), ...lastRows.map((m) => m.senderId ?? ''), ...active.map((a) => a.startedBy ?? '')]);
