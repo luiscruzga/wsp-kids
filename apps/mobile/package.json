@@ -1,6 +1,6 @@
 {
   "name": "pandi",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "main": "index.ts",
   "dependencies": {
     "@clerk/expo": "^4.18.11",
