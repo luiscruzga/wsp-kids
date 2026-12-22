@@ -4,7 +4,7 @@
  * The same board runs offline and in calls (TurnBoardProps only).
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import { PanResponder, Platform, Pressable, ScrollView, View, type GestureResponderEvent, type HostInstance, type ViewStyle } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 
 import { Button, Text } from '@/components/ui';
@@ -58,6 +58,8 @@ type A = BatallaAction;
 
 /** Critter size in world units. */
 const SIZE = 32;
+/** Web only: dragging the slingshot must not select text (not part of RN's ViewStyle types). */
+const NO_SELECT = Platform.OS === 'web' ? ({ userSelect: 'none' } as unknown as ViewStyle) : null;
 
 const BOOM_STYLE: Record<BoomKind, { color: string; bits: string[]; sfx: SfxName }> = {
   globo: { color: palette.sky, bits: ['💧', '💦'], sfx: 'splash' },
@@ -630,7 +632,7 @@ export function Board({ state, dispatch, chat, players, canAct, fx, reducedMotio
           measure();
         }}
         {...pan.panHandlers}
-        style={{ flex: 1, minHeight: 220, borderRadius: radius.lg, borderWidth: 2, borderColor: c.border, overflow: 'hidden', userSelect: 'none' }}
+        style={[{ flex: 1, minHeight: 220, borderRadius: radius.lg, borderWidth: 2, borderColor: c.border, overflow: 'hidden' }, NO_SELECT]}
       >
         {stage.ready && <Backdrop map={map} seed={state.seed % 9973} camX={Math.round(camX)} k={k} width={stage.width} height={stage.height} />}
         {stage.ready && (
