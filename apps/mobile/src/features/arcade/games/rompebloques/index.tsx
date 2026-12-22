@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { Text } from '@/components/ui';
 import { palette } from '@/theme/tokens';
@@ -9,7 +9,7 @@ import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
 import { useFieldMap } from '../../fx/anim';
 import { juice } from '../../fx/juice';
-import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale } from '../atrapa/ui';
+import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale, setShake } from '../atrapa/ui';
 import {
   BALL_R,
   BLOCK_H,
@@ -47,7 +47,8 @@ function snapshot(blocks: Block[]) {
 function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const stage = useStage();
   const scale = worldScale(stage.width, stage.height, W, H);
-  const sim = useRef(initBreak(setup.seed, setup.difficulty));
+  const [initial] = useState(() => initBreak(setup.seed, setup.difficulty));
+  const sim = useRef(initial);
   const input = useRef<BreakInput>({ dir: 0, target: null, launch: false });
   const keys = useRef({ l: false, r: false });
   const { buf, frame, push } = useFrameBuffer(SLOTS);
@@ -57,10 +58,10 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
   const lastVersion = useRef(-1);
   const [started, setStarted] = useState(false);
   const [over, setOver] = useState(false);
-  const [blocks, setBlocks] = useState(() => snapshot(sim.current.blocks));
+  const [blocks, setBlocks] = useState(() => snapshot(initial.blocks));
   const [hud, setHud] = useState({ score: 0, lives: 3, level: 1, stuck: true });
   const [toast, setToast] = useState<string | null>(null);
-  const field = useFieldMap();
+  const { ref: fieldRef, ...field } = useFieldMap();
 
   const pack = () => {
     const s = sim.current;
@@ -77,12 +78,10 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
     for (let k = 0; k < POWER_KINDS; k++) for (let j = used[k]; j < PER_POWER; j++) hideSprite(buf, SLOT_POWERS + k * PER_POWER + j);
     s.sparks.forEach((p, i) => (p.life > 0 ? writeSprite(buf, SLOT_SPARKS + i, p.x, p.y, Math.min(1, p.life * 3), 0, p.tint) : hideSprite(buf, SLOT_SPARKS + i)));
     if (shake.current > 0.05) {
-      buf[0] = (hash01(ticks.current, 1) - 0.5) * shake.current * 2;
-      buf[1] = (hash01(ticks.current, 2) - 0.5) * shake.current * 2;
+      setShake(buf, (hash01(ticks.current, 1) - 0.5) * shake.current * 2, (hash01(ticks.current, 2) - 0.5) * shake.current * 2);
       shake.current *= 0.85;
     } else {
-      buf[0] = 0;
-      buf[1] = 0;
+      setShake(buf, 0, 0);
     }
     push();
   };
@@ -189,19 +188,23 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
     },
   );
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const tap = useRef({ x: 0, y: 0, moved: false });
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
+      tap.current = { x: e.x, y: e.y, moved: false };
       if (scale) input.current.target = e.x / scale;
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
+      if (Math.abs(e.x - tap.current.x) >= 10 || Math.abs(e.y - tap.current.y) >= 10) tap.current.moved = true;
       if (scale) input.current.target = e.x / scale;
-    })
-    .onFinalize((e) => {
+    },
+    onFinalize: () => {
       input.current.target = null;
-      if (Math.abs(e.translationX) < 10 && Math.abs(e.translationY) < 10) input.current.launch = true;
-    });
+      if (!tap.current.moved) input.current.launch = true;
+    },
+  });
 
   const px = (u: number) => u * scale;
   const paddle = (w: number) => (
@@ -219,7 +222,7 @@ function RompeBloques({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
         {scale > 0 && (
           <View>
             <GestureDetector gesture={pan}>
-              <View ref={field.ref} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la paleta y toca para lanzar">
+              <View ref={fieldRef} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la paleta y toca para lanzar">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.night3}>
                   {blocks.map((b, i) =>
                     b.hp > 0 ? (

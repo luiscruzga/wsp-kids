@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text as RNText, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import Svg, { Path, Rect } from 'react-native-svg';
 
@@ -36,6 +36,16 @@ interface Live {
 
 /** "para ti" / "para Ana". */
 const forWhom = (people: PeopleMap, id: string) => (people[id]?.local ? 'ti' : nameOf(people, id));
+
+/** A live-stroke packet from the drawer, or null (other games share the live channel). */
+function parseLive(bytes: Uint8Array): Live | null {
+  try {
+    const m = JSON.parse(utf8Decode(bytes)) as Live & { k?: string };
+    return m.k === 'dib' && typeof m.p === 'string' ? m : null;
+  } catch {
+    return null;
+  }
+}
 
 const strokePath = (p: string, side: number) => pathFrom(decodePoints(p).map((q) => ({ x: q.x * side, y: q.y * side })));
 
@@ -121,24 +131,21 @@ function Round({ api, session, people, d }: { api: CallGameApi; session: GameSes
     if (iDraw) return;
     return api.rt.subscribe((from, bytes) => {
       if (from !== d.drawer) return;
-      try {
-        const m = JSON.parse(utf8Decode(bytes)) as Live & { k?: string };
-        if (m.k === 'dib' && m.sid === session.sid && typeof m.p === 'string') setLive(m);
-      } catch {
-        // not ours
-      }
+      const m = parseLive(bytes);
+      if (m && m.sid === session.sid) setLive(m);
     });
   }, [api.rt, iDraw, d.drawer, session.sid]);
   const liveShown = live && live.n >= d.strokes.length && d.phase === 'draw' ? live : null;
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .enabled(iDraw && d.phase === 'draw')
-    .minDistance(0)
-    .maxPointers(1)
-    .onBegin((e) => onStart(e.x, e.y))
-    .onUpdate((e) => onMove(e.x, e.y))
-    .onFinalize(() => onEnd());
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled: iDraw && d.phase === 'draw',
+    minDistance: 0,
+    maxPointers: 1,
+    onBegin: (e) => onStart(e.x, e.y),
+    onUpdate: (e) => onMove(e.x, e.y),
+    onFinalize: () => onEnd(),
+  });
 
   // ── guesses ──
   const [text, setText] = useState('');

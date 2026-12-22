@@ -28,7 +28,7 @@ function BlockView({ b, k, scale, land }: { b: Block; k: number; scale: number; 
   // the newest block lands with a little squash (mounts once per floor)
   const t = useSharedValue(land ? 0 : 1);
   useEffect(() => {
-    if (land) t.value = withSpring(1, { damping: 9, stiffness: 320 });
+    if (land) t.set(withSpring(1, { damping: 9, stiffness: 320 }));
   }, [land, t]);
   const landing = useAnimatedStyle(() => ({ transform: [{ translateY: (t.value - 1) * BH * scale * 0.5 }, { scaleX: 1 + (1 - t.value) * 0.12 }, { scaleY: 0.7 + t.value * 0.3 }] }));
   return (
@@ -58,7 +58,7 @@ function FallingPiece({ x, w, k, color, scale, dir, onDone }: { x: number; w: nu
     done.current = onDone;
   });
   useEffect(() => {
-    t.value = withTiming(1, { duration: 900, easing: Easing.in(Easing.quad) });
+    t.set(withTiming(1, { duration: 900, easing: Easing.in(Easing.quad) }));
     const h = setTimeout(() => done.current(), 950);
     return () => clearTimeout(h);
   }, [t]);
@@ -87,7 +87,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const turnos = players.length > 1;
   const sim = useRef(initTower(players.length, setup.seed, setup.difficulty));
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const rider = useJuicy({ idle: 'breathe', reducedMotion });
   const mx = useSharedValue(sim.current.mx);
   const cam = useSharedValue(0);
@@ -107,7 +107,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   const camFor = (k: number) => Math.max(0, (k + 3) * BH - (VH - GROUND) * 0.6);
   useEffect(() => {
-    cam.value = reducedMotion ? camFor(top) : withSpring(camFor(top), { damping: 16, stiffness: 120 });
+    cam.set(reducedMotion ? camFor(top) : withSpring(camFor(top), { damping: 16, stiffness: 120 }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [top, s.current, version]);
 
@@ -116,7 +116,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   useFixedLoop(started && !paused && !s.over, (dt) => {
     stepTower(s, dt);
-    mx.value = s.mx;
+    mx.set(s.mx);
   });
 
   /** Popups start under the block that just landed and barely rise: the row where the next block slides stays clear. */
@@ -200,7 +200,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     }
     if (paused || s.over || ending) return;
     drop(s);
-    mx.value = s.mx;
+    mx.set(s.mx);
     handle();
     setVersion((v) => v + 1);
   };
@@ -257,7 +257,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       )}
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout}>
             <Pressable onPressIn={doDrop} accessibilityRole="button" accessibilityLabel="Toca para soltar el bloque">
               <View style={{ width: px(TW) + 4, height: px(VH) + 4, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sky, overflow: 'hidden', boxShadow: `4px 4px 0px ${theme.colors.shadow}` }}>
                 {/* sky decoration */}

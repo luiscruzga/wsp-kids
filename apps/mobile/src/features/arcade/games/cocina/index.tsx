@@ -66,7 +66,7 @@ function CocinaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const ref = useRef(s);
   const [started, setStarted] = useState(false);
   const slotAnchors = [useAnchor(), useAnchor(), useAnchor()];
-  const plateAnchor = useAnchor();
+  const { ref: plateAnchorRef, ...plateAnchor } = useAnchor();
   const plateJ = useJuicy({ reducedMotion });
   const finished = useRef(false);
   const lastSecond = useRef(SHIFT_SECONDS);
@@ -204,7 +204,7 @@ function CocinaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
       {/* plate */}
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <Animated.View ref={plateAnchor.ref} collapsable={false} style={[{ width: 170, minHeight: 92, alignItems: 'center', justifyContent: 'flex-end' }, plateJ.style]}>
+        <Animated.View ref={plateAnchorRef} collapsable={false} style={[{ width: 170, minHeight: 92, alignItems: 'center', justifyContent: 'flex-end' }, plateJ.style]}>
           <View style={{ alignItems: 'center', marginBottom: -8 }}>
             {[...s.plate].reverse().map((ing, i) => (
               <Animated.View key={`${s.plate.length - i}-${ing}`} entering={reducedMotion ? undefined : BounceInDown.duration(420)} exiting={FadeOut.duration(120)} style={{ marginTop: i ? -14 : 0 }}>

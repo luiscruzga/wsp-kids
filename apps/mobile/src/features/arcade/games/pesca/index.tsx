@@ -102,7 +102,7 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
   const keys = useRef({ l: false, r: false, down: false });
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const anchor = useAnchor();
+  const { ref: anchorRef, ...anchor } = useAnchor();
   const origin = useRef({ x: 0, y: 0 });
   const ticks = useRef(0);
   const [mood, setMood] = useState<Mood>('happy');
@@ -273,7 +273,7 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={anchor.ref} collapsable={false} onLayout={measure}>
+          <View ref={anchorRef} collapsable={false} onLayout={measure}>
             <GestureDetector gesture={pan}>
               <View accessible accessibilityLabel="Mar: toca para mover el bote y mantén apretado para bajar el anzuelo">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg="#BFE6FF">

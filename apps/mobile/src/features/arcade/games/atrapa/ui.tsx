@@ -2,7 +2,7 @@
  * Small helpers shared by the solo arcade games (atrapa, rompebloques, gusanito):
  * a world-scaled play field, a shake layer, the "¡Toca para empezar!" overlay and web keys.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, ZoomIn, type SharedValue } from 'react-native-reanimated';
 
@@ -13,12 +13,18 @@ import { BUFFER_HEADER, SPRITE_STRIDE } from '../../engine/arena';
 
 /** Render buffer + shared value for `Sprite`s. */
 export function useFrameBuffer(slots: number) {
-  const buf = useRef<number[]>(new Array(BUFFER_HEADER + slots * SPRITE_STRIDE).fill(0)).current;
-  const frame = useSharedValue<number[]>(buf.slice());
+  const [buf] = useState(() => new Array<number>(BUFFER_HEADER + slots * SPRITE_STRIDE).fill(0));
+  const frame = useSharedValue<number[]>(new Array(BUFFER_HEADER + slots * SPRITE_STRIDE).fill(0));
   const push = () => {
-    frame.value = buf.slice();
+    frame.set(buf.slice());
   };
   return { buf, frame, push };
+}
+
+/** Screen shake offset (header of the frame buffer). A helper so games don't write the hook's buffer inline. */
+export function setShake(buf: number[], x: number, y: number) {
+  buf[0] = x;
+  buf[1] = y;
 }
 
 /** Pixels per world unit so a W×H world fits the measured area. */

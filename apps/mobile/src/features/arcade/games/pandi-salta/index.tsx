@@ -87,7 +87,7 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
   const sim = useRef(initRun(setup.seed, setup.difficulty));
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion });
   const ticks = useRef(0);
   const crash = useRef({ t: 0, y: 0, vy: 0, rot: 0 });
@@ -126,8 +126,8 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
       if (p.kind === 0 && leaf < LEAVES) writeSprite(buf, SLOT_LEAF + leaf++, p.x, p.y, 1, spin * 0.3);
       else if (p.kind === 1 && coin < COINS) writeSprite(buf, SLOT_COIN + coin++, p.x, p.y, 0.85 + Math.abs(spin) * 0.2);
     }
-    for (; leaf < LEAVES; leaf++) hideSprite(buf, SLOT_LEAF + leaf);
-    for (; coin < COINS; coin++) hideSprite(buf, SLOT_COIN + coin);
+    while (leaf < LEAVES) { hideSprite(buf, SLOT_LEAF + leaf); leaf += 1; }
+    while (coin < COINS) { hideSprite(buf, SLOT_COIN + coin); coin += 1; }
     push();
   };
 
@@ -273,7 +273,7 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout}>
             <Pressable onPressIn={doJump} accessibilityRole="button" accessibilityLabel="Toca para saltar">
               <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.sky}>
                 <View style={{ position: 'absolute', left: px(118), top: px(8), width: px(14), height: px(14), borderRadius: px(7), backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink }} />

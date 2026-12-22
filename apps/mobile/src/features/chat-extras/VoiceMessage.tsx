@@ -74,7 +74,7 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
   const pos = status.currentTime ?? 0;
   const progress = total > 0 ? Math.min(1, pos / total) : 0;
   const fg = mine ? c.onPrimary : c.text;
-  const wave = useRef(bars(m.id)).current;
+  const [wave] = useState(() => bars(m.id));
 
   useEffect(() => {
     if (status.didJustFinish) {
@@ -111,15 +111,14 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
     await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers' }).catch(() => {});
     if (!loaded.current) {
       setPreparing(true);
-      try {
-        player.replace({ uri: await playableUri(m) });
-        loaded.current = true;
-      } catch {
+      const uri = await playableUri(m).catch(() => null);
+      setPreparing(false);
+      if (!uri) {
         toast.error('No se pudo cargar el audio', 'Revisa tu conexión y vuelve a intentarlo');
         return;
-      } finally {
-        setPreparing(false);
       }
+      player.replace({ uri });
+      loaded.current = true;
     }
     player.setPlaybackRate(speed, 'high');
     playing = player;

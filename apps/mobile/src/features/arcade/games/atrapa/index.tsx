@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { Text } from '@/components/ui';
 import { palette } from '@/theme/tokens';
@@ -10,7 +10,7 @@ import { fmt, HudRow, StatPill, useStage } from '../../ui/kit';
 import { useFieldMap } from '../../fx/anim';
 import { juice } from '../../fx/juice';
 import { BASKET_W, BASKET_Y, fruitPoints, H, initCatch, ITEM_EMOJI, KINDS, MAX_PARTICLES, stepCatch, W, type CatchInput } from './logic';
-import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale } from './ui';
+import { FieldMessage, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, starsFor, useFrameBuffer, useWebKeys, worldScale, setShake } from './ui';
 
 const PER_KIND = 4;
 const SLOT_BASKET = 0;
@@ -26,7 +26,7 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const keys = useRef({ l: false, r: false });
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const shake = useRef(0);
-  const field = useFieldMap();
+  const { ref: fieldRef, ...field } = useFieldMap();
   const ticks = useRef(0);
   const lastHud = useRef('');
   const [started, setStarted] = useState(false);
@@ -45,12 +45,10 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     for (let k = 0; k < KINDS; k++) for (let j = used[k]; j < PER_KIND; j++) hideSprite(buf, SLOT_ITEMS + k * PER_KIND + j);
     s.sparks.forEach((p, i) => (p.life > 0 ? writeSprite(buf, SLOT_SPARKS + i, p.x, p.y, Math.min(1, p.life * 2.5), 0, p.tint) : hideSprite(buf, SLOT_SPARKS + i)));
     if (shake.current > 0.05) {
-      buf[0] = (hash01(ticks.current, 1) - 0.5) * shake.current * 2;
-      buf[1] = (hash01(ticks.current, 2) - 0.5) * shake.current * 2;
+      setShake(buf, (hash01(ticks.current, 1) - 0.5) * shake.current * 2, (hash01(ticks.current, 2) - 0.5) * shake.current * 2);
       shake.current *= 0.86;
     } else {
-      buf[0] = 0;
-      buf[1] = 0;
+      setShake(buf, 0, 0);
     }
     push();
   };
@@ -136,18 +134,19 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     },
   );
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
       if (scale) input.current.target = e.x / scale;
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (scale) input.current.target = e.x / scale;
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       input.current.target = null;
-    });
+    },
+  });
 
   const px = (u: number) => u * scale;
 
@@ -162,7 +161,7 @@ function AtrapaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
         {scale > 0 && (
           <View>
             <GestureDetector gesture={pan}>
-              <View ref={field.ref} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la canasta">
+              <View ref={fieldRef} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel="Zona de juego: arrastra para mover la canasta">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.sky}>
                   {/* soft hills */}
                   <View style={{ position: 'absolute', left: -px(10), right: -px(10), bottom: -px(6), height: px(22), borderTopLeftRadius: px(60), borderTopRightRadius: px(60), backgroundColor: palette.lime, borderTopWidth: 2, borderColor: palette.ink }} />

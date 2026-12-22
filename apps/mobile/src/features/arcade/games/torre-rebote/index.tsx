@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
@@ -80,23 +80,24 @@ function TorreReboteGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   const stage = useStage();
   const scale = worldScale(stage.width, stage.height, W, H);
   const px = (u: number) => u * scale;
-  const sim = useRef<TowerState>(initTower(setup.seed, setup.difficulty));
+  const [initial] = useState(() => initTower(setup.seed, setup.difficulty));
+  const sim = useRef<TowerState>(initial);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion });
   const ticks = useRef(0);
   const drawn = useRef({ rot: Number.NaN, ver: -1, i0: -1, i1: -1 });
   const held = useRef(new Set<string>());
   const buttons = useRef(0);
   const lastHud = useRef('');
-  const [view, setView] = useState<TowerView>(() => buildView(sim.current));
+  const [view, setView] = useState<TowerView>(() => buildView(initial));
   const [started, setStarted] = useState(false);
   const [ending, setEnding] = useState(false);
   const [over, setOver] = useState(false);
   const [mood, setMood] = useState<Mood>('happy');
   const [superOn, setSuperOn] = useState(false);
-  const [hud, setHud] = useState({ score: 0, lives: sim.current.lives, level: 1, floor: 0, floors: sim.current.floors.length - 1, stars: 0 });
+  const [hud, setHud] = useState({ score: 0, lives: initial.lives, level: 1, floor: 0, floors: initial.floors.length - 1, stars: 0 });
   const moodTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const level = themeFor(view.theme + 1);
 
@@ -333,13 +334,14 @@ function TorreReboteGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
     applyKeys();
   };
 
-  const drag = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(1)
-    .onChange((e) => {
+  const drag = usePanGesture({
+    runOnJS: true,
+    minDistance: 1,
+    onUpdate: (e) => {
       if (!started || paused || sim.current.over) return;
       rotate(sim.current, (-e.changeX / Math.max(1, W * scale)) * DRAG_TURNS);
-    });
+    },
+  });
 
   // the art's circle fills 92 of its 120-unit box: size it so the drawn ball is BALL_R wide
   const ballSize = px((BALL_R * 2 * 120) / 92);
@@ -354,7 +356,7 @@ function TorreReboteGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout}>
             <GestureDetector gesture={drag}>
               <View accessible accessibilityLabel="Torre. Arrastra a los lados para girarla." collapsable={false}>
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={level.bg[1]}>

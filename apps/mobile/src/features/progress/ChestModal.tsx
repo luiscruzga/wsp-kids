@@ -26,14 +26,14 @@ export function ChestModal({ chestIds, visible, onClose }: { chestIds: string[];
 
   useEffect(() => {
     if (!visible || reduced || result) return;
-    shake.value = withRepeat(withSequence(withTiming(-8, { duration: 90 }), withTiming(8, { duration: 90 }), withTiming(0, { duration: 90 }), withTiming(0, { duration: 700 })), -1, false);
+    shake.set(withRepeat(withSequence(withTiming(-8, { duration: 90 }), withTiming(8, { duration: 90 }), withTiming(0, { duration: 90 }), withTiming(0, { duration: 700 })), -1, false));
   }, [visible, reduced, result, shake]);
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${shake.value}deg` }] }));
 
   const doOpen = async () => {
     if (!current) return;
     try {
-      shake.value = reduced ? 0 : withSequence(withTiming(-16, { duration: 60 }), withTiming(16, { duration: 60 }), withTiming(-16, { duration: 60 }), withSpring(0));
+      shake.set(reduced ? 0 : withSequence(withTiming(-16, { duration: 60 }), withTiming(16, { duration: 60 }), withTiming(-16, { duration: 60 }), withSpring(0)));
       const r = await open.mutateAsync(current);
       setOpened((o) => [...o, current]);
       setResult(r);

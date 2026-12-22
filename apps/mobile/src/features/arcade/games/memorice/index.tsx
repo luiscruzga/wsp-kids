@@ -17,7 +17,7 @@ function MemoCard({ emoji, up, matched, wrong, hinted, ownerColor, size, onPress
   const { theme } = useTheme();
   const flip = useSharedValue(up ? 1 : 0);
   const j = useJuicy({ reducedMotion });
-  const anchor = useAnchor();
+  const { ref: anchorRef, ...anchor } = useAnchor();
   const first = useRef(true);
   useEffect(() => {
     flip.value = reducedMotion ? withTiming(up ? 1 : 0, { duration: 0 }) : withSpring(up ? 1 : 0, { damping: 16, stiffness: 200 });
@@ -59,7 +59,7 @@ function MemoCard({ emoji, up, matched, wrong, hinted, ownerColor, size, onPress
   };
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => ({ width: size, height: size * 1.2, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
-      <Animated.View ref={anchor.ref} collapsable={false} style={[{ width: size, height: size * 1.2 }, j.style]}>
+      <Animated.View ref={anchorRef} collapsable={false} style={[{ width: size, height: size * 1.2 }, j.style]}>
       <Animated.View style={[face, { backgroundColor: palette.grape }, back]}>
         <View style={{ width: size * 0.62, height: size * 0.62, borderRadius: size * 0.31, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.sunshine, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontSize: size * 0.3, lineHeight: size * 0.4 }}>❓</Text>

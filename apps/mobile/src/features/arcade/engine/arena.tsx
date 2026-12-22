@@ -361,12 +361,21 @@ export function ActionButton({ size, color, emoji, label, onChange }: { size: nu
   );
 }
 
+/** Inputs are written outside render (module helpers keep the component compilable). */
+function setStick(bank: InputBank, slot: number, x: number, y: number) {
+  bank[slot].x = x;
+  bank[slot].y = y;
+}
+function setAction(bank: InputBank, slot: number, down: boolean) {
+  bank[slot].action = down;
+}
+
 function ControlCluster({ player, bank, slot, compact, action, mirror }: { player: PlayerProfile; bank: InputBank; slot: number; compact: boolean; action: { label: string; emoji: string }; mirror?: boolean }) {
   const stick = compact ? 96 : 124;
   const btn = compact ? 58 : 72;
   const items = [
-    <Joystick key="j" size={stick} color={player.color} label={`Control de ${player.name}`} onChange={(x, y) => ((bank[slot].x = x), (bank[slot].y = y))} />,
-    <ActionButton key="b" size={btn} color={player.color} emoji={action.emoji} label={`${action.label} (${player.name})`} onChange={(d) => (bank[slot].action = d)} />,
+    <Joystick key="j" size={stick} color={player.color} label={`Control de ${player.name}`} onChange={(x, y) => setStick(bank, slot, x, y)} />,
+    <ActionButton key="b" size={btn} color={player.color} emoji={action.emoji} label={`${action.label} (${player.name})`} onChange={(d) => setAction(bank, slot, d)} />,
   ];
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 18 }}>
@@ -399,11 +408,12 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const { theme } = useTheme();
   const { width: winW, height: winH } = useWindowDimensions();
   const baseOpts: RealtimeOptions = { difficulty: setup.difficulty, variant: setup.variant, extra: setup.extra };
-  const layout = useRef(game.arrange?.(Math.min(4, setup.players.filter((p) => !p.cpu).length), baseOpts) ?? { seats: 4 }).current;
+  // computed once (useState initializers: cheap re-renders and compiler friendly)
+  const [layout] = useState(() => game.arrange?.(Math.min(4, setup.players.filter((p) => !p.cpu).length), baseOpts) ?? { seats: 4 });
   const opts: RealtimeOptions = { ...baseOpts, teams: layout.teams };
   const teamOf = layout.teams;
   const teams = game.teams && teamOf ? { list: game.teams.list, of: (i: number) => teamOf[i] ?? 0 } : undefined;
-  const players = useRef(arenaPlayers(setup.players, layout.seats).map((p, i) => (teams ? { ...p, color: teams.list[teams.of(i)]?.color ?? p.color } : p))).current;
+  const [players] = useState(() => arenaPlayers(setup.players, layout.seats).map((p, i) => (teams ? { ...p, color: teams.list[teams.of(i)]?.color ?? p.color } : p)));
   const humanSlots = players.map((p, i) => (p.cpu ? -1 : i)).filter((i) => i >= 0);
   const rounds = setup.variant === '1' ? 1 : setup.variant === '5' ? 5 : 3;
   /** "Fácil" runs the whole arena a bit slower for the youngest kids. */
@@ -414,20 +424,29 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const [count, setCount] = useState(3);
   const [roundWinner, setRoundWinner] = useState<number | null>(null);
   const [tally, setTally] = useState<number[]>(() => players.map(() => 0));
-  const stateRef = useRef<S>(game.init(players, setup.seed, opts));
-  const bank = useRef<InputBank>(players.map(() => ({ ...NO_INPUT }))).current;
+  const [initialState] = useState(() => game.init(players, setup.seed, opts));
+  const stateRef = useRef<S>(initialState);
+  const [bank] = useState<InputBank>(() => players.map(() => ({ ...NO_INPUT })));
   const readKeys = useKeyboardInputs(humanSlots.length);
-  const buf = useRef<number[]>(new Array(BUFFER_HEADER + game.slots * SPRITE_STRIDE).fill(0)).current;
-  const frame = useSharedValue<number[]>(buf.slice());
-  const [hud, setHud] = useState<ArenaHud>(() => game.hud(stateRef.current));
+  const bufRef = useRef<number[] | null>(null);
+  const frame = useSharedValue<number[]>(new Array(BUFFER_HEADER + game.slots * SPRITE_STRIDE).fill(0));
+  const [hud, setHud] = useState<ArenaHud>(() => game.hud(initialState));
+  /** Every human critter is out (checked by the loop, so render never reads the live state). */
+  const [allHumansOut, setAllHumansOut] = useState(false);
+  /** Scratch buffer the loop packs sprites into (only touched in effects). */
+  const getBuf = () => {
+    if (!bufRef.current) bufRef.current = new Array(BUFFER_HEADER + game.slots * SPRITE_STRIDE).fill(0);
+    return bufRef.current;
+  };
   const hudKey = useRef('');
   const lastHaptic = useRef(0);
   const shakeAmp = useRef(0);
 
   // Initial frame
   useEffect(() => {
+    const buf = getBuf();
     game.pack(stateRef.current, buf);
-    frame.value = buf.slice();
+    frame.set(buf.slice());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
 
@@ -499,6 +518,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         }
       }
 
+      const buf = getBuf();
       game.pack(s, buf);
       if (shakeAmp.current > 0.05) {
         buf[0] = (hash01(frames, 1) - 0.5) * shakeAmp.current * 2;
@@ -508,16 +528,20 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         buf[0] = 0;
         buf[1] = 0;
       }
-      frame.value = buf.slice();
+      frame.set(buf.slice());
 
-      frames++;
+      frames += 1;
       if (frames % 6 === 0) {
-        const h = game.hud(s);
+        // whole seconds: the clock only shows those, and a fractional time made the HUD "change" (and the arena re-render) every check
+        const raw = game.hud(s);
+        const h = { ...raw, timeLeft: Math.ceil(raw.timeLeft) };
         const key = JSON.stringify(h);
         if (key !== hudKey.current) {
           hudKey.current = key;
           setHud(h);
         }
+        const out = !!game.isOut && humanSlots.length > 0 && humanSlots.every((i) => game.isOut!(s, i));
+        setAllHumansOut(out);
       }
 
       if (game.isOver(s)) {
@@ -562,6 +586,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         return;
       }
       stateRef.current = game.init(players, setup.seed + round * 101, opts);
+      setAllHumansOut(false);
       setHud(game.hud(stateRef.current));
       setRound((r) => r + 1);
       setCount(3);
@@ -589,7 +614,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
 
   // The kid is out and only bots are left: offer to end the whole match with a random bot winner.
   const isOut = game.isOut;
-  const humansOut = !!isOut && !teams && phase === 'play' && humanSlots.length > 0 && players.some((p) => p.cpu) && humanSlots.every((i) => isOut(stateRef.current, i));
+  const humansOut = !!isOut && !teams && phase === 'play' && humanSlots.length > 0 && players.some((p) => p.cpu) && allHumansOut;
   const finishNow = () => {
     if (!isOut) return;
     const s = stateRef.current;
@@ -691,8 +716,8 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
           <View style={{ height: ctrlH, width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 10 }}>
             {humans === 1 ? (
               <>
-                <Joystick size={compact ? 104 : 124} color={players[humanSlots[0]].color} label={`Control de ${players[humanSlots[0]].name}`} onChange={(x, y) => ((bank[humanSlots[0]].x = x), (bank[humanSlots[0]].y = y))} />
-                <ActionButton size={compact ? 70 : 84} color={players[humanSlots[0]].color} emoji={game.action.emoji} label={game.action.label} onChange={(d) => (bank[humanSlots[0]].action = d)} />
+                <Joystick size={compact ? 104 : 124} color={players[humanSlots[0]].color} label={`Control de ${players[humanSlots[0]].name}`} onChange={(x, y) => setStick(bank, humanSlots[0], x, y)} />
+                <ActionButton size={compact ? 70 : 84} color={players[humanSlots[0]].color} emoji={game.action.emoji} label={game.action.label} onChange={(d) => setAction(bank, humanSlots[0], d)} />
               </>
             ) : (
               <>

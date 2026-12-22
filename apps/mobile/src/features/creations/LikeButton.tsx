@@ -37,9 +37,9 @@ export function LikeButton({ liked, count, onToggle, disabled, label }: { liked:
       fx.play('pop');
       fx.haptic('light');
       if (!reduced) {
-        s.value = withSequence(withTiming(1.5, { duration: 90 }), withSpring(1, { damping: 5, stiffness: 300 }));
-        burst.value = 0;
-        burst.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.quad) });
+        s.set(withSequence(withTiming(1.5, { duration: 90 }), withSpring(1, { damping: 5, stiffness: 300 })));
+        burst.set(0);
+        burst.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.quad) }));
       }
     } else if (!reduced) s.value = withSequence(withTiming(0.8, { duration: 70 }), withSpring(1, { damping: 8, stiffness: 300 }));
     onToggle(next);

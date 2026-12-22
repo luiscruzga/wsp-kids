@@ -46,7 +46,7 @@ export const useFx = () => useContext(FxCtx);
 function BurstParticle({ i, n, big }: { i: number; n: number; big: boolean }) {
   const p = useSharedValue(0);
   useEffect(() => {
-    p.value = withTiming(1, { duration: 650 + (i % 3) * 90, easing: Easing.out(Easing.cubic) });
+    p.set(withTiming(1, { duration: 650 + (i % 3) * 90, easing: Easing.out(Easing.cubic) }));
   }, [i, p]);
   const angle = (i / n) * Math.PI * 2 + (i % 2) * 0.3;
   const dist = (big ? 110 : 70) * (0.7 + ((i * 37) % 10) / 25);
@@ -73,8 +73,8 @@ function Burst({ x, y, emoji, big }: { x: number; y: number; emoji: string; big:
   const ring = useSharedValue(0);
   const pop = useSharedValue(0);
   useEffect(() => {
-    ring.value = withTiming(1, { duration: 500, easing: Easing.out(Easing.quad) });
-    pop.value = withSequence(withSpring(1, { damping: 7, stiffness: 260 }), withDelay(250, withTiming(0, { duration: 250 })));
+    ring.set(withTiming(1, { duration: 500, easing: Easing.out(Easing.quad) }));
+    pop.set(withSequence(withSpring(1, { damping: 7, stiffness: 260 }), withDelay(250, withTiming(0, { duration: 250 }))));
   }, [pop, ring]);
   const ringStyle = useAnimatedStyle(() => ({ opacity: 1 - ring.value, transform: [{ scale: 0.2 + ring.value * (big ? 2.4 : 1.6) }] }));
   const popStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, pop.value * 1.5), transform: [{ scale: 0.3 + pop.value * (big ? 1.3 : 0.9) }, { translateY: -10 * pop.value }] }));
@@ -96,7 +96,7 @@ function Coin({ x, y, tx, ty, delay, onArrive }: { x: number; y: number; tx: num
   const p = useSharedValue(0);
   const arrived = useRef(onArrive);
   useEffect(() => {
-    p.value = withDelay(delay, withTiming(1, { duration: 650, easing: Easing.inOut(Easing.cubic) }));
+    p.set(withDelay(delay, withTiming(1, { duration: 650, easing: Easing.inOut(Easing.cubic) })));
     const t = setTimeout(() => arrived.current(), delay + 650);
     return () => clearTimeout(t);
   }, [delay, p]);
@@ -114,7 +114,7 @@ function Coin({ x, y, tx, ty, delay, onArrive }: { x: number; y: number; tx: num
 function FloatText({ x, y, text, color }: { x: number; y: number; text: string; color: string }) {
   const p = useSharedValue(0);
   useEffect(() => {
-    p.value = withTiming(1, { duration: 1000, easing: Easing.out(Easing.quad) });
+    p.set(withTiming(1, { duration: 1000, easing: Easing.out(Easing.quad) }));
   }, [p]);
   const style = useAnimatedStyle(() => ({ opacity: p.value < 0.7 ? 1 : (1 - p.value) / 0.3, transform: [{ translateY: -50 * p.value }, { scale: p.value < 0.15 ? 0.6 + p.value * 2.6 : 1 }] }));
   return (
@@ -163,7 +163,7 @@ export function FxStage({ children, style }: { children: ReactNode; style?: Styl
     [remove],
   );
   const onArrive = useCallback(() => {
-    bump.value = withSequence(withTiming(1, { duration: 90 }), withSpring(0, { damping: 6 }));
+    bump.set(withSequence(withTiming(1, { duration: 90 }), withSpring(0, { damping: 6 })));
     learnFx.coin();
   }, [bump]);
 
@@ -221,11 +221,11 @@ export function StreakFlame({ streak }: { streak: number }) {
   const flick = useSharedValue(0);
   useEffect(() => {
     if (reduced || streak < 2) return;
-    pulse.value = withSequence(withTiming(1, { duration: 120 }), withSpring(0, { damping: 5 }));
+    pulse.set(withSequence(withTiming(1, { duration: 120 }), withSpring(0, { damping: 5 })));
   }, [pulse, reduced, streak]);
   useEffect(() => {
     if (reduced || streak < 3) return;
-    flick.value = withRepeat(withSequence(withTiming(1, { duration: 180 }), withTiming(-1, { duration: 180 })), -1, true);
+    flick.set(withRepeat(withSequence(withTiming(1, { duration: 180 }), withTiming(-1, { duration: 180 })), -1, true));
   }, [flick, reduced, streak]);
   const hot = streak >= 5;
   const style = useAnimatedStyle(() => ({ transform: [{ scale: 1 + pulse.value * 0.45 }, { rotate: `${flick.value * 6}deg` }] }));
@@ -248,7 +248,7 @@ export function Sunburst({ size = 260, color = palette.sunshine, style }: { size
   const r = useSharedValue(0);
   useEffect(() => {
     if (reduced) return;
-    r.value = withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1);
+    r.set(withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1));
   }, [r, reduced]);
   const anim = useAnimatedStyle(() => ({ transform: [{ rotate: `${r.value}deg` }] }));
   const rays = 14;
@@ -272,7 +272,7 @@ export function useWobble(trigger: unknown) {
   const r = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    r.value = withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.6, { duration: 110 }), withSpring(0, { damping: 8 }));
+    r.set(withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.6, { duration: 110 }), withSpring(0, { damping: 8 })));
   }, [reduced, trigger, r]);
   return useAnimatedStyle(() => ({ transform: [{ rotate: `${r.value * 3}deg` }, { translateX: r.value * 5 }] }));
 }
@@ -283,7 +283,7 @@ export function usePop(trigger: unknown, amount = 0.15) {
   const s = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    s.value = withSequence(withTiming(1, { duration: 110 }), withSpring(0, { damping: 6 }));
+    s.set(withSequence(withTiming(1, { duration: 110 }), withSpring(0, { damping: 6 })));
   }, [reduced, trigger, s]);
   return useAnimatedStyle(() => ({ transform: [{ scale: 1 + s.value * amount }] }));
 }

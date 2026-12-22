@@ -43,7 +43,7 @@ export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotio
 
   useEffect(() => {
     if (reduced || !opts.idle || opts.idle === 'none') return;
-    idle.value = withRepeat(withTiming(1, { duration: opts.idle === 'bob' ? 900 : 1600, easing: Easing.inOut(Easing.sin) }), -1, true);
+    idle.set(withRepeat(withTiming(1, { duration: opts.idle === 'bob' ? 900 : 1600, easing: Easing.inOut(Easing.sin) }), -1, true));
     return () => cancelAnimation(idle);
   }, [reduced, opts.idle, idle]);
 
@@ -61,34 +61,34 @@ export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotio
     style,
     squash(k = 0.28) {
       if (reduced) return;
-      sx.value = withSequence(withTiming(1 + k, { duration: 60 }), withSpring(1, spring));
-      sy.value = withSequence(withTiming(1 - k, { duration: 60 }), withSpring(1, spring));
+      sx.set(withSequence(withTiming(1 + k, { duration: 60 }), withSpring(1, spring)));
+      sy.set(withSequence(withTiming(1 - k, { duration: 60 }), withSpring(1, spring)));
     },
     stretch(k = 0.22) {
       if (reduced) return;
-      sx.value = withSequence(withTiming(1 - k, { duration: 70 }), withSpring(1, spring));
-      sy.value = withSequence(withTiming(1 + k, { duration: 70 }), withSpring(1, spring));
+      sx.set(withSequence(withTiming(1 - k, { duration: 70 }), withSpring(1, spring)));
+      sy.set(withSequence(withTiming(1 + k, { duration: 70 }), withSpring(1, spring)));
     },
     jump(h = 26) {
       if (reduced) return;
-      sx.value = withSequence(withTiming(1.2, { duration: 60 }), withTiming(0.85, { duration: 90 }), withTiming(1, { duration: 140 }), withTiming(1.2, { duration: 60 }), withSpring(1, spring));
-      sy.value = withSequence(withTiming(0.8, { duration: 60 }), withTiming(1.2, { duration: 90 }), withTiming(1, { duration: 140 }), withTiming(0.8, { duration: 60 }), withSpring(1, spring));
-      ty.value = withSequence(withTiming(0, { duration: 60 }), withTiming(-h, { duration: 180, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 170, easing: Easing.in(Easing.quad) }));
+      sx.set(withSequence(withTiming(1.2, { duration: 60 }), withTiming(0.85, { duration: 90 }), withTiming(1, { duration: 140 }), withTiming(1.2, { duration: 60 }), withSpring(1, spring)));
+      sy.set(withSequence(withTiming(0.8, { duration: 60 }), withTiming(1.2, { duration: 90 }), withTiming(1, { duration: 140 }), withTiming(0.8, { duration: 60 }), withSpring(1, spring)));
+      ty.set(withSequence(withTiming(0, { duration: 60 }), withTiming(-h, { duration: 180, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 170, easing: Easing.in(Easing.quad) })));
     },
     wobble() {
       if (reduced) return;
-      rot.value = withSequence(withTiming(-12, { duration: 50 }), withTiming(10, { duration: 70 }), withTiming(-7, { duration: 70 }), withTiming(4, { duration: 70 }), withSpring(0, spring));
+      rot.set(withSequence(withTiming(-12, { duration: 50 }), withTiming(10, { duration: 70 }), withTiming(-7, { duration: 70 }), withTiming(4, { duration: 70 }), withSpring(0, spring)));
     },
     pop(k = 0.35) {
       if (reduced) return;
-      sx.value = withSequence(withTiming(1 + k, { duration: 90 }), withSpring(1, spring));
-      sy.value = withSequence(withTiming(1 + k, { duration: 90 }), withSpring(1, spring));
+      sx.set(withSequence(withTiming(1 + k, { duration: 90 }), withSpring(1, spring)));
+      sy.set(withSequence(withTiming(1 + k, { duration: 90 }), withSpring(1, spring)));
     },
     hit(dir = 1) {
       if (reduced) return;
-      tx.value = withSequence(withTiming(10 * dir, { duration: 50 }), withSpring(0, spring));
-      rot.value = withSequence(withTiming(14 * dir, { duration: 50 }), withSpring(0, spring));
-      sx.value = withSequence(withTiming(0.8, { duration: 50 }), withSpring(1, spring));
+      tx.set(withSequence(withTiming(10 * dir, { duration: 50 }), withSpring(0, spring)));
+      rot.set(withSequence(withTiming(14 * dir, { duration: 50 }), withSpring(0, spring)));
+      sx.set(withSequence(withTiming(0.8, { duration: 50 }), withSpring(1, spring)));
     },
   };
 }
@@ -96,7 +96,7 @@ export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotio
 /* ───────────── anchors (effects at an element) ───────────── */
 
 /**
- * `const a = useAnchor(); <View ref={a.ref} collapsable={false}/>; a.at((x, y) => juice.sparkle(x, y))`
+ * `const { ref: aRef, ...a } = useAnchor(); <View ref={aRef} collapsable={false}/>; a.at((x, y) => juice.sparkle(x, y))`
  * measures the element and calls back with its center in FxLayer coordinates.
  */
 export function useAnchor() {
@@ -154,12 +154,12 @@ export function JuicyPressable({
         onPress?.();
       }}
       onPressIn={() => {
-        p.value = withTiming(1, { duration: 60 });
-        s.value = withTiming(0.94, { duration: 60 });
+        p.set(withTiming(1, { duration: 60 }));
+        s.set(withTiming(0.94, { duration: 60 }));
       }}
       onPressOut={() => {
-        p.value = withSpring(0, { damping: 8, stiffness: 300 });
-        s.value = withSequence(withTiming(1.06, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 300 }));
+        p.set(withSpring(0, { damping: 8, stiffness: 300 }));
+        s.set(withSequence(withTiming(1.06, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 300 })));
       }}
       disabled={disabled}
       accessibilityRole="button"
@@ -180,7 +180,7 @@ function Floater({ i, w, h, color, reduced }: { i: number; w: number; h: number;
   const seed = (i * 7919) % 97;
   useEffect(() => {
     if (reduced) return;
-    t.value = withDelay((seed * 61) % 2000, withRepeat(withTiming(1, { duration: 7000 + seed * 90, easing: Easing.inOut(Easing.sin) }), -1, true));
+    t.set(withDelay((seed * 61) % 2000, withRepeat(withTiming(1, { duration: 7000 + seed * 90, easing: Easing.inOut(Easing.sin) }), -1, true)));
     return () => cancelAnimation(t);
   }, [reduced, seed, t]);
   const x = ((seed * 37) % 100) / 100;
@@ -211,8 +211,8 @@ export function StarBurst({ color = palette.sunshine, size = 260, reducedMotion 
   const spin = useSharedValue(0);
   const grow = useSharedValue(0);
   useEffect(() => {
-    grow.value = withSpring(1, { damping: 10, stiffness: 120 });
-    if (!reducedMotion) spin.value = withRepeat(withTiming(1, { duration: 9000, easing: Easing.linear }), -1, false);
+    grow.set(withSpring(1, { damping: 10, stiffness: 120 }));
+    if (!reducedMotion) spin.set(withRepeat(withTiming(1, { duration: 9000, easing: Easing.linear }), -1, false));
     return () => cancelAnimation(spin);
   }, [reducedMotion, spin, grow]);
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }, { scale: grow.value }] }));
@@ -241,7 +241,7 @@ export function CountUp({ value, format = String, duration = 900, onTick }: { va
     const steps = Math.min(24, Math.max(1, value));
     let i = 0;
     const h = setInterval(() => {
-      i++;
+      i += 1;
       setShown(Math.round((value * i) / steps));
       onTick?.();
       if (i >= steps) clearInterval(h);
@@ -286,7 +286,7 @@ export function FxSpot({
   style?: StyleProp<ViewStyle>;
   reducedMotion?: boolean;
 }) {
-  const a = useAnchor();
+  const { ref: anchorRef, at } = useAnchor();
   const j = useJuicy({ reducedMotion });
   const mounted = useRef(false);
   const fire = when === undefined ? trigger !== undefined : when;
@@ -298,7 +298,7 @@ export function FxSpot({
     }
     if (!fire) return;
     if (anim !== 'none') j[anim === 'pop' ? 'pop' : anim]();
-    a.at((x, y, w) => {
+    at((x, y, w) => {
       const colors = color ? [color, palette.sunshine, palette.cream] : undefined;
       if (effect === 'sparkle') juice.sparkle(x, y, colors);
       else if (effect === 'ring') juice.ring(x, y, color ?? palette.sunshine, w * 1.8);
@@ -310,7 +310,7 @@ export function FxSpot({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return (
-    <Animated.View ref={a.ref} collapsable={false} style={[style, j.style]}>
+    <Animated.View ref={anchorRef} collapsable={false} style={[style, j.style]}>
       {children}
     </Animated.View>
   );

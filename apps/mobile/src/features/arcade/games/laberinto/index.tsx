@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
@@ -61,7 +61,7 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
   const sim = useRef(initMaze(setup.seed, setup.difficulty));
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const pandiAnim = useJuicy({ reducedMotion });
   const lastHud = useRef('');
   const ticks = useRef(0);
@@ -221,19 +221,20 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
   });
 
   const swiped = useRef(false);
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(8)
-    .onStart(() => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 8,
+    onActivate: () => {
       swiped.current = false;
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (swiped.current) return;
       const { translationX: x, translationY: y } = e;
       if (Math.max(Math.abs(x), Math.abs(y)) < 16) return;
       swiped.current = true;
       want(Math.abs(x) > Math.abs(y) ? (x > 0 ? 1 : 3) : y > 0 ? 2 : 0);
-    });
+    },
+  });
 
   const s = sim.current;
   return (
@@ -246,7 +247,7 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
       </HudRow>
       <View style={{ flex: 1, flexDirection: side ? 'row' : 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout}>
             <GestureDetector gesture={pan}>
               <View accessible accessibilityLabel="Laberinto: desliza el dedo o usa las flechas para mover a Pandi">
                 <PlayField W={COLS} H={ROWS} scale={scale} frame={frame} bg={palette.night3}>

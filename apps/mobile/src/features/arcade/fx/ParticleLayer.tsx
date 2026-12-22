@@ -112,8 +112,8 @@ export function ParticleLayer({ emitter, disabled }: { emitter: Emitter; disable
           touched[kd] = true;
         }
         for (let p = 0; p < 4; p++) if (touched[p]) pools[p].value = arrs[p];
-        cursor.value = cur;
-        alive.value = 1;
+        cursor.set(cur);
+        alive.set(1);
       }, flat);
     });
   }, [emitter, disabled, dot, confetti, star, ring, cursor, alive]);
@@ -147,9 +147,9 @@ export function ParticleLayer({ emitter, disabled }: { emitter: Emitter; disable
         a[k + 9] += a[k + 10] * dt;
         if (a[k + 4] > 0) any = true;
       }
-      pools[p].value = a;
+      pools[p].set(a);
     }
-    if (!any) alive.value = 0;
+    if (!any) alive.set(0);
   });
 
   if (disabled) return null;

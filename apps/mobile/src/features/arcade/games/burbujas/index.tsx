@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, ZoomIn } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
@@ -87,7 +87,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
   const ghostId = useRef(0);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const anchor = useAnchor();
+  const { ref: anchorRef, ...anchor } = useAnchor();
   const origin = useRef({ x: 0, y: 0 });
   const shooterJ = useJuicy({ idle: 'breathe', reducedMotion });
   const ceiling = useSharedValue(0);
@@ -127,7 +127,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
       writeSprite(buf, SLOT_DOTS + dot, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 1 - (dist / max) * 0.5, 0, stateRef.current.current);
       dot++;
     }
-    for (; dot < NDOTS; dot++) hideSprite(buf, SLOT_DOTS + dot);
+    while (dot < NDOTS) { hideSprite(buf, SLOT_DOTS + dot); dot += 1; }
   };
 
   const packAll = () => {
@@ -149,7 +149,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
     if (!list.length) return;
     setGhosts((g) => [...g, ...list.map((x) => ({ ...x, id: ++ghostId.current }))].slice(-40));
   };
-  const removeGhost = useRef((id: number) => setGhosts((g) => g.filter((x) => x.id !== id))).current;
+  const removeGhost = (id: number) => setGhosts((g) => g.filter((x) => x.id !== id));
 
   const land = () => {
     const f = flight.current!;
@@ -264,22 +264,23 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
     return true;
   };
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
       aiming.current = setAimFrom(e.x, e.y);
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (aiming.current) setAimFrom(e.x, e.y);
-    })
-    .onEnd(() => {
+    },
+    onDeactivate: () => {
       if (aiming.current) fire();
       aiming.current = false;
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       aiming.current = false;
-    });
+    },
+  });
 
   useWebKeys((code) => {
     if (LEFT_KEYS.includes(code) || RIGHT_KEYS.includes(code)) {
@@ -313,7 +314,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={anchor.ref} collapsable={false} onLayout={measure}>
+          <View ref={anchorRef} collapsable={false} onLayout={measure}>
             <GestureDetector gesture={pan}>
               <View accessible accessibilityLabel="Tablero de gotitas: arrastra para apuntar y suelta para disparar">
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.cream}>

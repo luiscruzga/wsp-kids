@@ -48,8 +48,8 @@ export function QuickShareFab() {
       if (!v) return;
       try {
         const p = JSON.parse(v) as { side: 'l' | 'r'; ry: number };
-        x.value = p.side === 'l' ? MARGIN : width - SIZE - MARGIN;
-        y.value = Math.min(maxY, Math.max(minY, p.ry * height));
+        x.set(p.side === 'l' ? MARGIN : width - SIZE - MARGIN);
+        y.set(Math.min(maxY, Math.max(minY, p.ry * height)));
       } catch {
         /* ignore */
       }
@@ -59,14 +59,14 @@ export function QuickShareFab() {
 
   // keep it on screen when the window resizes (web) or rotates
   useEffect(() => {
-    x.value = withSpring(x.value + SIZE / 2 < width / 2 ? MARGIN : width - SIZE - MARGIN);
-    y.value = withSpring(Math.min(maxY, Math.max(minY, y.value)));
+    x.set(withSpring(x.value + SIZE / 2 < width / 2 ? MARGIN : width - SIZE - MARGIN));
+    y.set(withSpring(Math.min(maxY, Math.max(minY, y.value))));
   }, [width, height, maxY, minY, x, y]);
 
   // a little wiggle every so often so kids discover it
   useEffect(() => {
     const t = setInterval(() => {
-      wiggle.value = withSequence(withTiming(-12, { duration: 90 }), withTiming(12, { duration: 120 }), withTiming(-6, { duration: 90 }), withTiming(0, { duration: 90 }));
+      wiggle.set(withSequence(withTiming(-12, { duration: 90 }), withTiming(12, { duration: 120 }), withTiming(-6, { duration: 90 }), withTiming(0, { duration: 90 })));
     }, 20000);
     return () => clearInterval(t);
   }, [wiggle]);
@@ -83,22 +83,22 @@ export function QuickShareFab() {
   const pan = Gesture.Pan()
     .minDistance(6)
     .onStart(() => {
-      startX.value = x.value;
-      startY.value = y.value;
-      scale.value = withSpring(1.12);
+      startX.set(x.value);
+      startY.set(y.value);
+      scale.set(withSpring(1.12));
     })
     .onUpdate((e) => {
-      x.value = startX.value + e.translationX;
-      y.value = Math.min(maxY, Math.max(minY, startY.value + e.translationY));
+      x.set(startX.value + e.translationX);
+      y.set(Math.min(maxY, Math.max(minY, startY.value + e.translationY)));
     })
     .onEnd((e) => {
       const toLeft = x.value + SIZE / 2 + e.velocityX * 0.1 < width / 2;
-      x.value = withSpring(toLeft ? MARGIN : width - SIZE - MARGIN, { damping: 16, stiffness: 180 });
-      scale.value = withSpring(1);
+      x.set(withSpring(toLeft ? MARGIN : width - SIZE - MARGIN, { damping: 16, stiffness: 180 }));
+      scale.set(withSpring(1));
       scheduleOnRN(save, toLeft ? 'l' : 'r', y.value / height);
     });
   const tap = Gesture.Tap().onEnd(() => {
-    scale.value = withSequence(withTiming(0.88, { duration: 80 }), withSpring(1));
+    scale.set(withSequence(withTiming(0.88, { duration: 80 }), withSpring(1)));
     scheduleOnRN(open);
   });
 

@@ -73,7 +73,7 @@ export function VoiceRecorder({ onDone }: { onDone: (clip: VoiceClip | null) => 
         await recorder.prepareToRecordAsync();
         recorder.record();
         started.current = Date.now();
-        pulse.value = withRepeat(withTiming(0.2, { duration: 600 }), -1, true);
+        pulse.set(withRepeat(withTiming(0.2, { duration: 600 }), -1, true));
         tick = setInterval(() => {
           const t = Date.now() - started.current;
           setMs(t);

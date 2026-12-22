@@ -123,7 +123,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const beatIdx = useRef(0);
   const { buf, frame, push } = useFrameBuffer(NOTE_SLOTS);
   const dancer = useRef<DancerApi | null>(null);
-  const anchor = useAnchor();
+  const { ref: anchorRef, ...anchor } = useAnchor();
   const origin = useRef({ x: 0, y: 0 });
   const f0 = useSharedValue(0);
   const f1 = useSharedValue(0);
@@ -158,7 +158,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       writeSprite(buf, slot, (n.lane + 0.5) * laneW, y, s, n.judged === 3 ? 0.6 : 0, n.judged === 3 ? TINT.ink : LANE_TINT[n.lane]);
       slot++;
     }
-    for (; slot < NOTE_SLOTS; slot++) hideSprite(buf, slot);
+    while (slot < NOTE_SLOTS) { hideSprite(buf, slot); slot += 1; }
     push();
   };
 
@@ -198,7 +198,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   const tap = (lane: number) => {
     if (!started || paused || over || lane >= lanes) return;
-    flashes[lane].value = withSequence(withTiming(1, { duration: 40 }), withTiming(0, { duration: 220 }));
+    flashes[lane].set(withSequence(withTiming(1, { duration: 40 }), withTiming(0, { duration: 220 })));
     const r = judgeTap(song, score.current, lane, songT.current, setup.difficulty);
     if (!r) {
       fx.play('click', { volume: 0.4 });
@@ -317,7 +317,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
                 </View>
               </View>
             </View>
-            <View ref={anchor.ref} collapsable={false} onLayout={measure}>
+            <View ref={anchorRef} collapsable={false} onLayout={measure}>
               <PlayField W={W} H={H} scale={scale} frame={frame} bg={palette.night3}>
                 {/* lane stripes */}
                 {Array.from({ length: lanes }, (_, l) => (

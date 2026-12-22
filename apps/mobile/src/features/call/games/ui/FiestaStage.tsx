@@ -179,7 +179,9 @@ function Live({ api, session, people, profiles, mySeat }: { api: CallGameApi; se
     let raf = 0;
     let alive = true;
     let lastHudKey = '';
-    const pushHud = (h: ArenaHud) => {
+    const pushHud = (raw: ArenaHud) => {
+      // whole seconds (what the clock shows): tenths made every HUD packet re-render the stage
+      const h = { ...raw, timeLeft: Math.ceil(raw.timeLeft) };
       const key = JSON.stringify(h);
       if (key === lastHudKey) return;
       lastHudKey = key;

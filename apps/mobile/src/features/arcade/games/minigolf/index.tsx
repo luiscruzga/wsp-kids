@@ -215,7 +215,7 @@ function MiniGolfGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
   const sim = useRef<GolfState>(initGolf(players.length));
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const stage = useStage();
   const clock = useLoopClock(reducedMotion);
   const ticks = useRef(0);
@@ -575,7 +575,7 @@ function MiniGolfGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps)
       {multi && <PlayerScores players={players} scores={hud.totals} current={hud.player} />}
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout} {...pan.panHandlers}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout} {...pan.panHandlers}>
             <PlayField W={hole.w} H={hole.h} scale={scale} frame={frame} bg={C.garden}>
               <HoleArt hole={hole} idx={hud.hole} scale={scale} />
               <WaterRipples key={`w${hud.hole}`} hole={hole} px={scale} clock={clock} />

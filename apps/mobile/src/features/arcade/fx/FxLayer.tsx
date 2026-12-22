@@ -154,7 +154,7 @@ function Overlay() {
   const [combo, setCombo] = useState(0);
   const [banner, setBanner] = useState<{ text: string; color: string; emoji?: string; id: number; at: 'top' | 'center' } | null>(null);
   const ids = useRef(0);
-  const done = useRef((id: number) => setPopups((p) => p.filter((x) => x.id !== id))).current;
+  const done = (id: number) => setPopups((p) => p.filter((x) => x.id !== id));
 
   useEffect(() => {
     let bannerTimer: ReturnType<typeof setTimeout> | undefined;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -69,24 +69,24 @@ function Sopa({ setup, resume, onSave, onFinish, paused, fx }: GameProps) {
     return cy * n + cx;
   };
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .enabled(!paused && !allFound && cell > 0)
-    .onBegin((e) => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    enabled: !paused && !allFound && cell > 0,
+    onBegin: (e) => {
       const c = cellAt(e.x, e.y);
       start.current = c >= 0 ? c : null;
       moved.current = false;
       if (c >= 0) select([c]);
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       const a = start.current;
       if (a === null) return;
       const line = snapLine(n, a, e.x / cell, e.y / cell);
       if (line.length > 1) moved.current = true;
       select(line);
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       const a = start.current;
       start.current = null;
       if (a === null) return;
@@ -109,7 +109,8 @@ function Sopa({ setup, resume, onSave, onFinish, paused, fx }: GameProps) {
       select([]);
       if (line) commit(line);
       else fx.bad();
-    });
+    },
+  });
 
   // color per cell from found words
   const colorOf: (string | undefined)[] = new Array(n * n).fill(undefined);

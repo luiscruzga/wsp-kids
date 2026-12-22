@@ -61,7 +61,7 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
   const keys = useRef({ l: false, r: false, u: false, d: false });
   const slots = SLOT_ITEMS + sim.current.kinds.length * PER_KIND;
   const { buf, frame, push } = useFrameBuffer(slots);
-  const field = useFieldMap();
+  const { ref: fieldRef, ...field } = useFieldMap();
   const shake = useRef(0);
   const pulse = useRef(0);
   const ticks = useRef(0);
@@ -306,7 +306,7 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
         {scale > 0 && (
           <View>
             <GestureDetector gesture={pan}>
-              <View ref={field.ref} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel={`Zona de juego. ${info.verb}`}>
+              <View ref={fieldRef} collapsable={false} onLayout={field.onLayout} accessible accessibilityLabel={`Zona de juego. ${info.verb}`}>
                 <PlayField W={W} H={H} scale={scale} frame={frame} bg={scene.bg}>
                   {DECOR_SPOTS.map((d, i) => (
                     <Text key={i} style={{ position: 'absolute', left: px(d.x - d.s / 2), top: px(d.y - d.s / 2), fontSize: px(d.s * 0.8), lineHeight: px(d.s), opacity: 0.75 }}>

@@ -181,7 +181,7 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const sim = useRef(initSled(setup.seed, setup.difficulty));
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion });
   const [stores] = useState(() => {
     const s = sim.current;
@@ -261,8 +261,8 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       }
     }
     for (let k = 0; k < 3; k++) for (let j = used[k]; j < PER_OBS; j++) hideSprite(buf, SLOT_OBS + k * PER_OBS + j);
-    for (; flake < FLAKES; flake++) hideSprite(buf, SLOT_FLAKE + flake);
-    for (; gold < GOLDS; gold++) hideSprite(buf, SLOT_GOLD + gold);
+    while (flake < FLAKES) { hideSprite(buf, SLOT_FLAKE + flake); flake += 1; }
+    while (gold < GOLDS) { hideSprite(buf, SLOT_GOLD + gold); gold += 1; }
 
     // falling snow (drifts with the camera, a bit of wind)
     const sn = snow.current;
@@ -511,7 +511,7 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       <Hud store={stores.hud} />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={field.onLayout}>
+          <View ref={fieldRef} collapsable={false} onLayout={field.onLayout}>
             <Pressable onPressIn={press} onPressOut={release} accessibilityRole="button" accessibilityLabel="Mantén apretado para bajar con fuerza, suelta para saltar">
               <PlayField W={W} H={H} scale={scale} frame={frame} bg={theme.colors.surfaceAlt}>
                 <SkyLayer phase={stores.phase} scale={scale} />

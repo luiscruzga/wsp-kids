@@ -36,6 +36,13 @@ const MUTED = '#A49DBB';
  * Extras: filters (web face/color/background + animated frames everywhere), mini-games synced over
  * LiveKit data, screen sharing (web) and a "share a capture" shortcut.
  */
+/** Token to listen (parent), join a call or start one. Outside the component: the compiler doesn't support branches inside try. */
+function requestCallToken(id: string, kind: 'voice' | 'video', callId?: string, listen?: string) {
+  if (listen) return post<CallToken>(`/v1/parent/calls/${listen}/listen`);
+  if (callId) return post<CallToken>(`/v1/calls/${callId}/join`);
+  return post<CallToken>(`/v1/rooms/${id}/calls`, { kind });
+}
+
 export default function CallScreen() {
   // games=1: opened from a chat "¡Juguemos!" card → show the games picker as soon as the call connects (games=dibujo: on "Dibuja y adivina")
   const { id, kind = 'voice', callId, listen, games } = useLocalSearchParams<{ id: string; kind?: 'voice' | 'video'; callId?: string; listen?: string; games?: string }>();
@@ -67,11 +74,7 @@ export default function CallScreen() {
     let alive = true;
     (async () => {
       try {
-        const t = listen
-          ? await post<CallToken>(`/v1/parent/calls/${listen}/listen`)
-          : callId
-            ? await post<CallToken>(`/v1/calls/${callId}/join`)
-            : await post<CallToken>(`/v1/rooms/${id}/calls`, { kind });
+        const t = await requestCallToken(id, kind, callId, listen);
         if (alive) setToken(t);
       } catch (e) {
         if (alive) setError(e instanceof ApiError && e.code === 'disabled' ? 'Las llamadas aún no están configuradas en este servidor (falta LiveKit).' : errorMessage(e));

@@ -41,14 +41,14 @@ function Scene({ props }: { props: GameProps }) {
   useEffect(() => {
     if (!item) return;
     setLane(null);
-    bunnyY.value = withTiming(((lanes - 1) / 2) * LANE_H, { duration: 250 });
-    gateX.value = w + 20;
-    gateX.value = withDelay(reduced ? 0 : 250, withTiming(waitX, { duration: reduced ? 0 : Math.round(1800 / pace.motion), easing: Easing.out(Easing.cubic) }));
+    bunnyY.set(withTiming(((lanes - 1) / 2) * LANE_H, { duration: 250 }));
+    gateX.set(w + 20);
+    gateX.set(withDelay(reduced ? 0 : 250, withTiming(waitX, { duration: reduced ? 0 : Math.round(1800 / pace.motion), easing: Easing.out(Easing.cubic) })));
   }, [s.index, w]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (reduced) return;
-    ground.value = withRepeat(withTiming(1, { duration: Math.round(1200 / pace.motion), easing: Easing.linear }), -1);
+    ground.set(withRepeat(withTiming(1, { duration: Math.round(1200 / pace.motion), easing: Easing.linear }), -1));
   }, [ground, pace.motion, reduced]);
 
   useFinishWhen(s.phase === 'done', () => {
@@ -60,10 +60,10 @@ function Scene({ props }: { props: GameProps }) {
     if (!item || s.phase !== 'ask' || paused || lane !== null) return;
     learnFx.tap();
     setLane(i);
-    bunnyY.value = withTiming(i * LANE_H, { duration: 200 });
+    bunnyY.set(withTiming(i * LANE_H, { duration: 200 }));
     const right = i === item.answer;
-    gateX.value = withTiming(BUNNY + 24, { duration: reduced ? 0 : 420, easing: Easing.in(Easing.quad) });
-    if (right && !reduced) hop.value = withDelay(260, withSequence(withTiming(1, { duration: 200 }), withTiming(0, { duration: 260 })));
+    gateX.set(withTiming(BUNNY + 24, { duration: reduced ? 0 : 420, easing: Easing.in(Easing.quad) }));
+    if (right && !reduced) hop.set(withDelay(260, withSequence(withTiming(1, { duration: 200 }), withTiming(0, { duration: 260 }))));
     setTimeout(() => {
       const y = offY + 12 + i * LANE_H + LANE_H / 2;
       if (right) {
@@ -75,7 +75,7 @@ function Scene({ props }: { props: GameProps }) {
         fx.text(w / 2, y - 10, `+${100 + Math.min(s.streak, 5) * 10}`);
       } else {
         learnFx.bad();
-        gateX.value = withTiming(waitX, { duration: 300 });
+        gateX.set(withTiming(waitX, { duration: 300 }));
       }
       dispatch({ type: 'answer', choice: i });
     }, reduced ? 0 : 460);

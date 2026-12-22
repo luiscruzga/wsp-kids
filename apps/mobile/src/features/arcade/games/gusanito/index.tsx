@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { IconButton, Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -17,16 +17,32 @@ import { FOOD_EMOJI, initSnake, stepSnake, turn, type Dir, type SnakeState } fro
 
 const SWIPE = 22;
 
+/** Checkered grass: n×n views that never change while playing (own component, so moves don't re-render it). */
+function Grass({ n, cell }: { n: number; cell: number }) {
+  return (
+    <>
+      {Array.from({ length: n }, (_, y) => (
+        <View key={y} style={{ flexDirection: 'row' }}>
+          {Array.from({ length: n }, (_, x) => (
+            <View key={x} style={{ width: cell, height: cell, backgroundColor: (x + y) % 2 ? 'rgba(255,255,255,0.12)' : 'transparent' }} />
+          ))}
+        </View>
+      ))}
+    </>
+  );
+}
+
 function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
   const { theme } = useTheme();
   const arcade = useArcade();
   const stage = useStage();
-  const sim = useRef<SnakeState>(initSnake(setup.seed, setup.difficulty));
-  const [view, setView] = useState<SnakeState>(sim.current);
+  const [initial] = useState(() => initSnake(setup.seed, setup.difficulty));
+  const sim = useRef<SnakeState>(initial);
+  const [view, setView] = useState<SnakeState>(initial);
   const [started, setStarted] = useState(false);
   const [over, setOver] = useState(false);
   const swipeBase = useRef({ x: 0, y: 0 });
-  const field = useFieldMap();
+  const { ref: fieldRef, onLayout: onFieldLayout, map: mapToFx } = useFieldMap();
   const cellRef = useRef(0);
 
   const best = arcade.stats.gusanito?.best[statKey(setup.difficulty, setup.variant)] ?? 0;
@@ -43,7 +59,7 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
     if (s.moves !== prev.moves || s.alive !== prev.alive) {
       if (s.events.length) {
         const head = s.body[0];
-        const [hx, hy] = field.map(2 + (head.x + 0.5) * cellRef.current, 2 + (head.y + 0.5) * cellRef.current);
+        const [hx, hy] = mapToFx(2 + (head.x + 0.5) * cellRef.current, 2 + (head.y + 0.5) * cellRef.current);
         if (s.events.includes('eat')) {
           fx.good();
           fx.play('chomp');
@@ -96,19 +112,20 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
     return true;
   });
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(8)
-    .onStart(() => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 8,
+    onActivate: () => {
       swipeBase.current = { x: 0, y: 0 };
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       const dx = e.translationX - swipeBase.current.x;
       const dy = e.translationY - swipeBase.current.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
       press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
       swipeBase.current = { x: e.translationX, y: e.translationY };
-    });
+    },
+  });
 
   const n = view.n;
   const side = stage.ready ? Math.min(stage.width, stage.height) - 8 : 0;
@@ -131,9 +148,9 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
           <View>
             <GestureDetector gesture={pan}>
               <View
-                ref={field.ref}
+                ref={fieldRef}
                 collapsable={false}
-                onLayout={field.onLayout}
+                onLayout={onFieldLayout}
                 accessible
                 accessibilityLabel="Tablero del gusanito: desliza para cambiar de dirección"
                 style={{
@@ -147,14 +164,7 @@ function Gusanito({ setup, paused, fx, onFinish }: GameProps) {
                   boxShadow: `4px 4px 0px ${theme.colors.shadow}`,
                 }}
               >
-                {/* checkered grass */}
-                {Array.from({ length: n }, (_, y) => (
-                  <View key={y} style={{ flexDirection: 'row' }}>
-                    {Array.from({ length: n }, (_, x) => (
-                      <View key={x} style={{ width: cell, height: cell, backgroundColor: (x + y) % 2 ? 'rgba(255,255,255,0.12)' : 'transparent' }} />
-                    ))}
-                  </View>
-                ))}
+                <Grass n={n} cell={cell} />
                 {!view.wrap && <View pointerEvents="none" style={{ position: 'absolute', inset: 0, borderWidth: 3, borderColor: palette.tangerine, borderRadius: radius.md }} />}
                 <View style={{ position: 'absolute', left: view.food.x * cell, top: view.food.y * cell, width: cell, height: cell, alignItems: 'center', justifyContent: 'center' }}>
                   <Text style={{ fontSize: cell * 0.78, lineHeight: cell }}>{FOOD_EMOJI[view.food.kind]}</Text>

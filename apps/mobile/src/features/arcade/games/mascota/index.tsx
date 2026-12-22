@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming, ZoomIn } from 'react-native-reanimated';
 
 import { Button, Text, TextField } from '@/components/ui';
@@ -46,7 +46,7 @@ function Ball({ size, onHit }: { size: number; onHit: () => void }) {
   const y = useSharedValue(0);
   const hop = useSharedValue(0);
   useEffect(() => {
-    hop.value = withRepeat(withTiming(1, { duration: 420, easing: Easing.out(Easing.quad) }), -1, true);
+    hop.set(withRepeat(withTiming(1, { duration: 420, easing: Easing.out(Easing.quad) }), -1, true));
     return () => cancelAnimation(hop);
   }, [hop]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value - hop.value * 28 }] }));
@@ -59,8 +59,8 @@ function Ball({ size, onHit }: { size: number; onHit: () => void }) {
         bg={palette.sunshine}
         style={{ width: size, height: size }}
         onPress={() => {
-          x.value = withSpring((Math.random() - 0.5) * size * 3, { damping: 9 });
-          y.value = withSpring((Math.random() - 0.3) * size * 1.2, { damping: 9 });
+          x.set(withSpring((Math.random() - 0.5) * size * 3, { damping: 9 }));
+          y.set(withSpring((Math.random() - 0.3) * size * 1.2, { damping: 9 }));
           onHit();
         }}
       >
@@ -86,7 +86,7 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
   const dim = useSharedValue(0);
   const rub = useRef({ dist: 0, lastX: 0, lastY: 0, lastFx: 0, lastSnd: 0 });
   const finished = useRef(false);
-  const petAnchor = useAnchor();
+  const { ref: petAnchorRef, ...petAnchor } = useAnchor();
   const petAt = petAnchor.at;
 
   useEffect(() => {
@@ -138,7 +138,7 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
   }, [phase, paused, s.over]);
 
   useEffect(() => {
-    dim.value = withTiming(s.sleeping ? 0.55 : 0, { duration: 500 });
+    dim.set(withTiming(s.sleeping ? 0.55 : 0, { duration: 500 }));
   }, [s.sleeping, dim]);
 
   useEffect(() => {
@@ -218,14 +218,14 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
     if (!state.sleeping) j.stretch();
   };
 
-  const bathPan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const bathPan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
       rub.current.lastX = e.x;
       rub.current.lastY = e.y;
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (!canAct || tool !== 'bath') return;
       const r = rub.current;
       const d = Math.hypot(e.x - r.lastX, e.y - r.lastY);
@@ -255,7 +255,8 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
           react('love');
         } else react('happy', 400);
       }
-    });
+    },
+  });
 
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
 
@@ -341,7 +342,7 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
                 </Text>
               </Animated.View>
             )}
-            <Animated.View ref={petAnchor.ref} collapsable={false} style={j.style}>
+            <Animated.View ref={petAnchorRef} collapsable={false} style={j.style}>
               <Critter look={look} size={petSize} mood={mood} />
             </Animated.View>
             <Text variant="h3" center>

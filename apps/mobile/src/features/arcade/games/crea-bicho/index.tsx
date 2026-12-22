@@ -72,7 +72,7 @@ function CreaBichoGame({ setup, fx, onFinish, reducedMotion }: GameProps) {
   const [gallery, setGallery] = useState<Bicho[]>([]);
   const [saved, setSaved] = useState(0);
   const j = useJuicy({ idle: 'breathe', reducedMotion });
-  const anchor = useAnchor();
+  const { ref: anchorRef, ...anchor } = useAnchor();
   const note = useRef(0);
 
   useEffect(() => {
@@ -152,7 +152,7 @@ function CreaBichoGame({ setup, fx, onFinish, reducedMotion }: GameProps) {
   const previewBlock = (
     <View style={{ alignItems: 'center', gap: 8 }}>
       <View style={{ width: preview + 24, height: preview + 24, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', boxShadow: `5px 5px 0px ${theme.colors.shadow}` }}>
-        <Animated.View ref={anchor.ref} collapsable={false} style={j.style}>
+        <Animated.View ref={anchorRef} collapsable={false} style={j.style}>
           <Critter look={look} size={preview} mood={mood} />
         </Animated.View>
       </View>

@@ -124,7 +124,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   const sim = useRef(initCut(setup.seed, setup.difficulty, mode));
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
-  const field = useFieldOrigin();
+  const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion, idle: 'breathe' });
   const origin = useRef({ x: 0, y: 0 });
   const stroke = useRef({ on: false, x: 0, y: 0, len: 0, whoosh: 0 });
@@ -387,7 +387,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   /* ───────── swipe input ───────── */
   const measure = () => {
     field.measure();
-    field.ref.current?.measureInWindow((x: number, y: number) => {
+    fieldRef.current?.measureInWindow((x: number, y: number) => {
       origin.current = { x, y };
     });
   };
@@ -473,7 +473,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={field.ref} collapsable={false} onLayout={measure} style={webStyle} {...pan.panHandlers} accessibilityLabel="Tabla de picar: desliza el dedo para cortar las frutas">
+          <View ref={fieldRef} collapsable={false} onLayout={measure} style={webStyle} {...pan.panHandlers} accessibilityLabel="Tabla de picar: desliza el dedo para cortar las frutas">
             <PlayField W={W} H={H} scale={scale} frame={frame} bg="#D9A066">
               <Board w={px(W)} h={px(H)} />
               {Array.from({ length: MAX_STAINS }, (_, i) => (
