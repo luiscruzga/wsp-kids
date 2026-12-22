@@ -3,11 +3,12 @@
  * The player is created only when you press play (a chat can have many audios), and only one plays at a time.
  */
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioPlayer } from 'expo-audio';
-import { Mic, Pause, Play } from 'lucide-react-native';
+import { Pause, Play } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, View, type LayoutChangeEvent } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Text, useToast } from '@/components/ui';
+import { get } from '@/lib/api';
 import type { Message } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
@@ -15,6 +16,32 @@ import { palette, radius } from '@/theme/tokens';
 export const SPEEDS = [1, 1.5, 2, 2.5] as const;
 let speedPref: number = 1;
 let playing: AudioPlayer | null = null;
+
+/** Seconds until the signed link expires (`?exp=` in the URL). */
+const secondsLeft = (url: string) => {
+  const exp = Number(/[?&]exp=(\d+)/.exec(url)?.[1] ?? 0);
+  return exp - Date.now() / 1000;
+};
+
+/**
+ * What to give the player: a fresh link if the one in the message is about to expire (messages stay loaded for
+ * hours) and, on the phone, the file downloaded to the cache (plays at once, offline next time, no streaming issues).
+ */
+async function playableUri(m: Message): Promise<string> {
+  const mediaId = m.meta?.mediaId;
+  let url = m.meta?.mediaUrl ?? '';
+  if (!mediaId) return url;
+  if (Platform.OS !== 'web') {
+    const { File, Paths } = await import('expo-file-system');
+    const file = new File(Paths.cache, `voice-${mediaId}.m4a`);
+    if (file.exists && file.size > 0) return file.uri;
+    if (!url || secondsLeft(url) < 120) url = (await get<{ url: string }>(`/v1/rooms/${m.roomId}/media/${mediaId}`)).url;
+    const done = await File.downloadFileAsync(url, file, { idempotent: true });
+    return done.uri;
+  }
+  if (!url || secondsLeft(url) < 120) url = (await get<{ url: string }>(`/v1/rooms/${m.roomId}/media/${mediaId}`)).url;
+  return url;
+}
 
 export const clock = (sec: number) => {
   const s = Math.max(0, Math.round(sec));
@@ -39,6 +66,8 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
   const player = useAudioPlayer(null, { updateInterval: 200 });
   const status = useAudioPlayerStatus(player);
   const loaded = useRef(false);
+  const toast = useToast();
+  const [preparing, setPreparing] = useState(false);
   const [speed, setSpeed] = useState(speedPref);
   const [width, setWidth] = useState(1);
   const total = status.duration > 0 ? status.duration : (m.meta?.audioDurationMs ?? 0) / 1000;
@@ -61,8 +90,16 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
     [player],
   );
 
+  // the file could not be played: let them try again (fresh link + new download)
+  useEffect(() => {
+    if (!status.error) return;
+    loaded.current = false;
+    toast.error('No se pudo reproducir el audio', 'Revisa tu conexión y vuelve a intentarlo');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.error]);
+
   const toggle = async () => {
-    if (!url) return;
+    if (!url || preparing) return;
     if (status.playing) return player.pause();
     if (playing && playing !== player) {
       try {
@@ -73,8 +110,16 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
     }
     await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers' }).catch(() => {});
     if (!loaded.current) {
-      player.replace({ uri: url });
-      loaded.current = true;
+      setPreparing(true);
+      try {
+        player.replace({ uri: await playableUri(m) });
+        loaded.current = true;
+      } catch {
+        toast.error('No se pudo cargar el audio', 'Revisa tu conexión y vuelve a intentarlo');
+        return;
+      } finally {
+        setPreparing(false);
+      }
     }
     player.setPlaybackRate(speed, 'high');
     playing = player;
@@ -102,7 +147,7 @@ export function VoiceMessage({ message: m, mine }: { message: Message; mine: boo
         accessibilityLabel={status.playing ? 'Pausar audio' : 'Escuchar audio'}
         style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: mine ? palette.cream : palette.tangerine, borderWidth: 2, borderColor: palette.ink, transform: [{ scale: pressed ? 0.92 : 1 }] })}
       >
-        {status.isBuffering && status.playing ? <Mic size={18} color={palette.ink} /> : <Icon size={18} color={palette.ink} fill={palette.ink} />}
+        {preparing || (status.isBuffering && status.playing) ? <ActivityIndicator size="small" color={palette.ink} /> : <Icon size={18} color={palette.ink} fill={palette.ink} />}
       </Pressable>
       <View style={{ flex: 1, gap: 4 }}>
         <Pressable

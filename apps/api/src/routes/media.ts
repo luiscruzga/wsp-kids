@@ -193,24 +193,45 @@ export async function deleteMedia(db: DB, ids: string[]) {
 /** Public (signature-protected) media serving. */
 export const mediaServeRoutes = new Hono<AppEnv>();
 
-async function serve(db: DB, id: string, cache: string) {
+/**
+ * Serves a media file with Content-Length and byte ranges (206): audio/video players (Android's ExoPlayer, browsers)
+ * ask for ranges to seek, and m4a files recorded on Android keep their index at the end of the file.
+ */
+async function serve(db: DB, id: string, cache: string, range?: string | null) {
   const [m] = await db.select().from(media).where(eq(media.id, id)).limit(1);
   if (!m) throw notFound('Imagen');
-  const headers = {
+  const headers: Record<string, string> = {
     'Content-Type': m.mime,
     'Cache-Control': cache,
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': 'inline',
     'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Accept-Ranges': 'bytes',
   };
+  let bytes: Uint8Array<ArrayBuffer>;
   if (m.storage === 'blob' && m.blobPath) {
     const { get } = await import('@vercel/blob');
     const res = await get(m.blobPath, { access: 'private', token: env.blobToken });
     if (!res || res.statusCode !== 200) throw notFound('Imagen');
-    return { m, response: new Response(res.stream, { headers }) };
+    bytes = new Uint8Array(await new Response(res.stream).arrayBuffer()); // ≤ 4 MB: fine to buffer
+  } else {
+    if (!m.data) throw notFound('Imagen');
+    bytes = new Uint8Array(m.data);
   }
-  if (!m.data) throw notFound('Imagen');
-  return { m, response: new Response(new Uint8Array(m.data), { headers }) };
+  const total = bytes.length;
+  const r = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  if (r && (r[1] || r[2])) {
+    let start = r[1] ? Number(r[1]) : Math.max(0, total - Number(r[2]));
+    let end = r[1] && r[2] ? Math.min(Number(r[2]), total - 1) : total - 1;
+    if (start >= total || start > end) return { m, response: new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${total}` } }) };
+    start = Math.max(0, start);
+    end = Math.max(start, end);
+    return {
+      m,
+      response: new Response(bytes.slice(start, end + 1), { status: 206, headers: { ...headers, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': String(end - start + 1) } }),
+    };
+  }
+  return { m, response: new Response(bytes, { headers: { ...headers, 'Content-Length': String(total) } }) };
 }
 
 mediaServeRoutes.get('/media/:id/avatar', async (c) => {
@@ -225,6 +246,6 @@ mediaServeRoutes.get('/media/:id', async (c) => {
   const exp = Number(c.req.query('exp'));
   const sig = c.req.query('sig') ?? '';
   if (!Number.isFinite(exp) || exp < Date.now() / 1000 || !safeEqual(hmac(`${id}.${exp}`), sig)) throw notFound('Imagen');
-  const { response } = await serve(c.get('db'), id, 'private, max-age=3600');
+  const { response } = await serve(c.get('db'), id, 'private, max-age=3600', c.req.header('range'));
   return response;
 });

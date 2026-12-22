@@ -11,7 +11,7 @@ import { approvedFriendIds, getSettings, isParentOf, parentIdsOf, requireRoomMem
 import { ensureFamilyGroup, familyGroupOf, familyMembers } from '../services/family.js';
 import { sendMessage } from '../services/messages.js';
 import { buildRooms, listMessages, searchMessages } from '../services/rooms.js';
-import { toUser } from '../services/serialize.js';
+import { signedMediaUrl, toUser } from '../services/serialize.js';
 import { assertWallpaperUnlocked } from '../services/progress.js';
 import type { AppEnv } from '../types.js';
 
@@ -276,6 +276,15 @@ roomRoutes.get('/rooms/:id/messages/search', rateLimit('msg-search', 30, 60_000)
       .strict(),
   );
   return c.json(await searchMessages(db, room.id, user.id, q, c.get('origin')));
+});
+
+/** Fresh signed URL of a file sent in this chat (voice notes keep working after the link in the message expires). */
+roomRoutes.get('/rooms/:id/media/:mediaId', rateLimit('media-url', 120, 60_000), async (c) => {
+  const db = c.get('db');
+  const room = await requireRoomMember(db, param(c, 'id'), c.get('user').id);
+  const [m] = await db.select({ id: media.id, roomId: media.roomId }).from(media).where(eq(media.id, param(c, 'mediaId'))).limit(1);
+  if (!m || m.roomId !== room.id) throw notFound('Archivo');
+  return c.json({ url: signedMediaUrl(c.get('origin'), m.id) });
 });
 
 roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) => {

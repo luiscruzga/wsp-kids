@@ -163,3 +163,24 @@ describe('search and unread marker', () => {
     expect(typeof room.body.myLastReadAt).toBe('string');
   });
 });
+
+describe('voice notes: serving', () => {
+  it('fresh link for members, byte ranges for players', async () => {
+    const kidId = (await call('/v1/me', { token: kid })).body.id;
+    await call(`/v1/parent/children/${kidId}/settings`, { method: 'PUT', token: parent, body: { canVoice: true } });
+    const up = await call('/v1/media', { method: 'POST', token: kid, body: { dataBase64: fakeM4a(), mime: 'audio/mp4', purpose: 'voice', roomId, durationMs: 3000 } });
+    const fresh = await call(`/v1/rooms/${roomId}/media/${up.body.id}`, { token: parent });
+    expect(fresh.body.url).toContain(`/v1/media/${up.body.id}?exp=`);
+    expect((await call(`/v1/rooms/${roomId}/media/${up.body.id}`, { token: otherParent })).status).toBe(404);
+    const path = new URL(fresh.body.url).pathname + new URL(fresh.body.url).search;
+    const full = await app.request(path);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('content-length')).toBe('2048');
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    const part = await app.request(path, { headers: { range: 'bytes=1000-' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 1000-2047/2048');
+    expect((await part.arrayBuffer()).byteLength).toBe(1048);
+    expect((await app.request(path, { headers: { range: 'bytes=5000-' } })).status).toBe(416);
+  });
+});

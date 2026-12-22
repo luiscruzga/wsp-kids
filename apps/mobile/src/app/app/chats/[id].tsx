@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowDown, ArrowLeft, ArrowUp, Palette, Phone, Search, Vibrate, Video } from 'lucide-react-native';
+import { ArrowDown, ArrowLeft, ArrowUp, LogOut, MoreVertical, Palette, Phone, Search, Vibrate, Video, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer } from '@/components/chat/Composer';
 import { MessageList, type MessageListHandle } from '@/components/chat/MessageList';
-import { Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
+import { AppModal, Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
 import { post, useMe, useMessages, useReactMessage, useRoom, useSendMessage } from '@/hooks/queries';
 import { ReactorsSheet } from '@/features/chat-extras/Reactions';
 import { ChatSearch } from '@/features/chat-extras/ChatSearch';
@@ -79,6 +80,9 @@ export default function ChatRoom() {
   const [away, setAway] = useState(false);
   const [unreadFrom, setUnreadFrom] = useState<string | null | undefined>(undefined);
   const [unreadPill, setUnreadPill] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { width: screenW } = useWindowDimensions();
+  const qc = useQueryClient();
   const listRef = useRef<MessageListHandle>(null);
   const react = useReactMessage(id, me.data?.id);
 
@@ -191,6 +195,20 @@ export default function ChatRoom() {
 
   const startCall = (kind: 'voice' | 'video') => router.push({ pathname: '/app/call/[id]', params: { id, kind } });
 
+  const leaveGroup = async () => {
+    setMenuOpen(false);
+    const ok = await dialog.confirm({ title: '¿Salir del grupo?', message: 'Ya no verás los mensajes nuevos. Para volver, alguien del grupo te tiene que agregar.', confirmLabel: 'Salir', tone: 'danger' });
+    if (!ok) return;
+    try {
+      await post(`/v1/rooms/${id}/leave`);
+      qc.invalidateQueries({ queryKey: ['rooms'] });
+      toast.success('Saliste del grupo 👋');
+      router.replace('/app/chats');
+    } catch (e) {
+      toast.error('No pudiste salir', errorMessage(e));
+    }
+  };
+
   if (room.isLoading) return <PandiLoader fullscreen />;
   if (!room.data) return <PandiLoader fullscreen caption={false} />;
   const r = room.data;
@@ -200,6 +218,10 @@ export default function ChatRoom() {
   const family = r.family;
   const quiet = !family && inQuietHours(settings);
   const onlineCount = others.filter((m) => isOnline(m, presence.get(m.id))).length;
+  // phones: only call + video + "⋯" in the header (the title and "en línea" need the room)
+  const narrow = screenW < 600;
+  const canBuzz = settings?.canBuzz !== false && !quiet;
+  const canLeave = r.kind === 'group' && !r.familyGroup;
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, shake.style]}>
@@ -215,15 +237,15 @@ export default function ChatRoom() {
               <RoomIcon room={r} size={42} />
             </Pressable>
           )}
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text variant="h3" numberOfLines={1}>
               {title}
             </Text>
             {r.kind === 'group' ? (
-              <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel="Ver integrantes" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <AvatarStack users={others} size={18} max={6} />
+              <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel="Ver integrantes" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
+                <AvatarStack users={others} size={18} max={narrow ? 3 : 6} />
                 {onlineCount > 0 && (
-                  <Text variant="tiny" color={c.success}>
+                  <Text variant="tiny" color={c.success} numberOfLines={1} style={{ flexShrink: 1 }}>
                     {onlineCount} en línea
                   </Text>
                 )}
@@ -236,11 +258,16 @@ export default function ChatRoom() {
               </Pressable>
             )}
           </View>
-          <IconButton icon={Search} label="Buscar en el chat" variant="ghost" onPress={() => setSearchOpen(true)} />
-          <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
-          {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={() => setBuzzPicker(true)} />}
-          {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
-          {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
+          {!narrow && (
+            <>
+              <IconButton icon={Search} label="Buscar en el chat" variant="ghost" onPress={() => setSearchOpen(true)} />
+              <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
+              {canBuzz && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={() => setBuzzPicker(true)} />}
+            </>
+          )}
+          {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" size={narrow ? 40 : undefined} onPress={() => startCall('voice')} />}
+          {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" size={narrow ? 40 : undefined} onPress={() => startCall('video')} />}
+          {(narrow || canLeave) && <IconButton icon={MoreVertical} label="Más opciones del chat" variant="ghost" size={narrow ? 40 : undefined} onPress={() => setMenuOpen(true)} />}
         </View>
         {r.activeCall && <ActiveCallBar call={r.activeCall} roomId={r.id} meId={me.data?.id} />}
       </View>
@@ -322,11 +349,37 @@ export default function ChatRoom() {
           setReactorsOf(null);
         }}
       />
+      <AppModal visible={menuOpen} onClose={() => setMenuOpen(false)} title={title} maxWidth={420}>
+        <View style={{ gap: 10 }}>
+          {narrow && <MenuRow icon={Search} label="Buscar en el chat" onPress={() => (setMenuOpen(false), setSearchOpen(true))} />}
+          {narrow && <MenuRow icon={Palette} label="Fondo y personalizar" onPress={() => (setMenuOpen(false), setCustom(true))} />}
+          {narrow && canBuzz && <MenuRow icon={Vibrate} label="Mandar un zumbido" onPress={() => (setMenuOpen(false), setBuzzPicker(true))} />}
+          {canLeave && <MenuRow icon={LogOut} label="Salir del grupo" danger onPress={leaveGroup} />}
+        </View>
+      </AppModal>
       <ChatSearch roomId={id} visible={searchOpen} onClose={() => setSearchOpen(false)} onPick={(m) => (setSearchOpen(false), jumpTo(m.id))} />
       <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
       {shake.overlay && <BuzzOverlay key={shake.overlay.key} style={shake.overlay.style} onImpact={shake.shake} onDone={shake.clearOverlay} />}
       <BuzzPicker visible={buzzPicker} onClose={() => setBuzzPicker(false)} onPick={onBuzz} />
     </Animated.View>
+  );
+}
+
+function MenuRow({ icon: Icon, label, onPress, danger }: { icon: LucideIcon; label: string; onPress: () => void; danger?: boolean }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.md, borderWidth: 2, borderColor: c.border, backgroundColor: pressed ? c.surfaceAlt : c.surface })}
+    >
+      <Icon size={20} color={danger ? c.danger : c.text} />
+      <Text variant="bodyBold" color={danger ? c.danger : undefined}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 

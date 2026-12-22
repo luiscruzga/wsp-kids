@@ -256,7 +256,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
               <Text style={{ fontSize: bigEmoji === 1 ? 56 : 42, lineHeight: bigEmoji === 1 ? 68 : 52 }}>{m.body.trim()}</Text>
             )
           ) : m.kind === 'text' && (
-            <Text color={fg} selectable>
+            <Text color={fg} selectable={Platform.OS === 'web'}>
               {parentView && m.bodyOriginal ? m.bodyOriginal : m.body}
             </Text>
           )}
