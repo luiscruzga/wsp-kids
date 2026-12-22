@@ -5,7 +5,7 @@ import { ApiError, badRequest, disabled, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { inQuietHours } from '../lib/time.js';
 import { analyze, CATEGORY_LABELS, kidWarning, setExtraTerms, severityRank, shouldNotify, type Category, type Severity } from '../moderation/index.js';
-import { getSettings, parentIdsOf, roomMemberIds, settingsMap, usersMap } from './access.js';
+import { getSettings, isFamilyRoom, parentIdsOf, roomMemberIds, settingsMap, usersMap } from './access.js';
 import { notifyUsers, sendPush } from './push.js';
 import { assertTimeLeft } from './screen-time.js';
 import { assertNotSpamming } from './antispam.js';
@@ -42,10 +42,14 @@ export interface SendInput {
   clientId?: string;
 }
 
-/** Enforces quiet hours and the daily limit for kids. */
-export async function assertKidCanUse(db: DB, user: UserRow) {
+/**
+ * Enforces quiet hours and the daily limit for kids. `family`: chats and calls with their own adults are always
+ * allowed (like SOS), so it only returns the settings.
+ */
+export async function assertKidCanUse(db: DB, user: UserRow, opts: { family?: boolean } = {}) {
   if (user.role !== 'child') return;
   const s = await getSettings(db, user.id);
+  if (opts.family) return s;
   if (s.quietHoursEnabled && inQuietHours(s.quietStart, s.quietEnd)) {
     throw new ApiError(423, 'quiet_hours', `Es hora de descansar 🌙. Pandi vuelve a las ${s.quietEnd}.`);
   }
@@ -59,7 +63,8 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   if (!room) throw notFound('Sala');
   const memberIds = await roomMemberIds(db, roomId);
   if (!memberIds.includes(user.id)) throw notFound('Sala');
-  const settings = await assertKidCanUse(db, user);
+  const family = await isFamilyRoom(db, room);
+  const settings = await assertKidCanUse(db, user, { family });
   await assertNotSpamming(db, user, room, input.kind, (input.body ?? '').trim()); // chat extras: antispam (429 slow_down)
 
   const meta: MessageMeta = {};
@@ -153,6 +158,11 @@ export async function createModerationAlerts(
   terms: string[],
   originalText: string,
 ) {
+  // family chat: the adult is already reading it, so only the kid's own messages raise alerts (for all their adults)
+  if (sender.role !== 'child') {
+    const [room] = await db.select().from(rooms).where(eq(rooms.id, msg.roomId)).limit(1);
+    if (room && (await isFamilyRoom(db, room))) return;
+  }
   const kids = await usersMap(db, memberIds);
   const childIds = [...kids.values()].filter((u) => u.role === 'child').map((u) => u.id);
   if (!childIds.length) return;

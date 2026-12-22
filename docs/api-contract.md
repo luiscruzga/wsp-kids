@@ -37,11 +37,13 @@ interface ProfileChange { id: string; childId: string; child?: User; field: 'dis
 interface Presence { userId: string; online: boolean /* request autenticado hace < 150 s */; lastSeenAt: string | null;
   activity: { kind: 'call' | 'playing' | 'learning'; label: string | null /* 'Gato', 'Roblox: Adopt Me!'; en 'call' el juego en curso si hay */;
     callKind?: 'voice' | 'video'; since: string } | null; }
-interface Friend { friendshipId: string; user: User; since: string; }
+interface Friend { friendshipId: string /* `family:<adultId>` en familia */; user: User; since: string;
+  family?: true /* uno de los adultos del niño (solo en la vista del propio niño, primero en la lista) */; }
 interface FriendRequest { id: string; status: 'pending' | 'approved' | 'rejected'; requester: User /* niño que pide */;
   target: User /* niño destino */; requestedByParent: User; createdAt: string; direction: 'incoming' | 'outgoing'; }
 type Wallpaper = { kind: 'preset' | 'animated' | 'photo'; value: string /* preset/animated: id ^[a-z0-9-]{1,40}$ definido por la app; photo: URL https permitida */ };
-interface Room { id: string; kind: 'direct' | 'group'; name: string; emoji: string; color: string;
+interface Room { id: string; kind: 'direct' | 'group'; family: boolean /* chat familiar: directo niño ↔ adulto suyo, o el grupo familiar */;
+  familyGroup: boolean /* el grupo de toda la familia (miembros los maneja el servidor) */; name: string; emoji: string; color: string;
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
   createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
@@ -151,9 +153,14 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 - `GET /v1/sync` → `{ unreadNotifications, unreadMessages, unreadAlerts /* padres: alertas 'new' */, rooms: { id, updatedAt, unreadCount }[], incomingCalls: (Call & { roomName })[], limits: { minutesToday, limitMinutes, quietNow, quietStart, quietEnd, bonusMinutes, remainingSeconds: number | null, pendingRequest: boolean } | null /* solo niños; cada llamada es un "tick" de uso (ver Tiempo de pantalla) */, serverTime }` (poll ligero cada 4-15 s)
 
 ### Niños: amigos, salas, mensajes
-- `GET /v1/friends` → `{ items: Friend[] }` (amigos aprobados del niño; para parent: `?childId=`)
+- `GET /v1/friends` → `{ items: Friend[] }` (amigos aprobados del niño; para parent: `?childId=`). En la vista del niño, sus adultos vinculados aparecen primero con `family: true` (no en la vista de los padres).
+- **Chat familiar**: sala `direct` entre un niño y uno de sus adultos (`Room.family: true`). La abre cualquiera de los dos con `POST /v1/rooms { memberIds: [id] }`. Mensajes, encuestas, zumbidos y llamadas ahí **no** se bloquean por horario de descanso, límite diario ni `canVoice`/`canVideo` (como el SOS); `canImages` y `canBuzz` sí aplican. La moderación enmascara igual, pero solo los mensajes del niño crean `Alert`. Si el adulto deja de acompañar al niño, sale de la sala y deja de ser familiar. Los niños ven la presencia de sus adultos. En `Summary.byFriend` solo cuentan otros niños.
+- **Grupo familiar** (`Room.familyGroup: true`, `kind: 'group'`, `family: true`): una sala por familia. Familia = todos los niños que comparten al menos un adulto (también a través de hermanos) y todos los adultos de esos niños (componente conexa de `parent_children`); nunca entran niños de otras familias. Mismas reglas que el chat familiar (siempre disponible, llamadas grupales). Los chats de a dos siguen aparte.
+  - `GET /v1/family` → `{ members: User[] /* mi familia, sin mí; adultos primero */, canCreateGroup: boolean /* ≥ 3 integrantes y ≤ 30 */, group: Room | null }`.
+  - `POST /v1/family/group` → `Room`: abre o crea el grupo y deja sus miembros iguales a la familia actual. < 3 integrantes ⇒ 400; > 30 ⇒ 409. Cualquier integrante (niño o adulto) puede llamarlo.
+  - Los miembros se recalculan al crear un hijo, aceptar un código de co-tutor y dejar de acompañar (al dividirse una familia, el grupo queda con la parte que tiene más miembros; al unirse dos familias con grupo, queda el más reciente y el otro se cierra). Agregar miembros o salir del grupo ⇒ 400. Cada cambio deja un mensaje de sistema.
 - `GET /v1/rooms` → `{ items: Room[] }` ordenadas por `updatedAt desc`.
-- `POST /v1/rooms { name?, emoji?, color?, iconUrl?: string | null, memberIds: string[] }` → `Room` (1 miembro ⇒ `direct`, reutiliza si existe). Solo amigos aprobados; respeta `canCreateRooms`.
+- `POST /v1/rooms { name?, emoji?, color?, iconUrl?: string | null, memberIds: string[] }` → `Room` (1 miembro ⇒ `direct`, reutiliza si existe). Niños: solo amigos aprobados o, de a dos, uno de sus adultos (adulto + otros ⇒ 403); respeta `canCreateRooms` en grupos. Adultos: solo `memberIds: [hijo propio]` (hijo ajeno ⇒ 404; grupos ⇒ 403).
 - `GET /v1/rooms/:id` → `Room`; `PATCH /v1/rooms/:id { name?, emoji?, color?, iconUrl?: string | null }` (cualquier miembro; cambiar/quitar el ícono deja un mensaje de sistema); `POST /v1/rooms/:id/members { userIds }`; `POST /v1/rooms/:id/leave`
 - `PUT /v1/rooms/:id/wallpaper { scope: 'room' | 'me', wallpaper: Wallpaper | null }` → `Room`. Solo miembros (si no, 404).
   - `scope: 'room'` cambia el fondo de todos y agrega un mensaje de sistema ("Sofía cambió el fondo de la sala 🎨" / "quitó el fondo de la sala"); `scope: 'me'` solo cambia `myWallpaper` del que llama.

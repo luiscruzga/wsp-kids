@@ -63,6 +63,7 @@ export function navFor(role: Role | undefined): NavItem[] {
 function familyNav(): NavItem[] {
   return [
     { href: '/app/parent', label: 'Panel', icon: LayoutDashboard, primary: true, match: /^\/app\/parent(\/child.*)?$/ },
+    { href: '/app/chats', label: 'Chats', icon: MessageCircleHeart, primary: true, match: /^\/app\/chats/ },
     { href: '/app/parent/alerts', label: 'Alertas', icon: ShieldAlert, primary: true },
     { href: '/app/parent/activity', label: 'Actividad', icon: ScrollText },
     { href: '/app/parent/friends', label: 'Amistades', icon: UsersRound, primary: true },

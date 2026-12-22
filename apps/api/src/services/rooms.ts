@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
 import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
-import { gamesMap, usersMap } from './access.js';
+import { familyRoomIds, gamesMap, usersMap } from './access.js';
 import { loadPolls } from './chat-extras.js';
 import { toCall, toMessage, toUser } from './serialize.js';
 
@@ -45,6 +45,7 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
 
   const umap = await usersMap(db, [...members.map((m) => m.userId), ...lastRows.map((m) => m.senderId ?? ''), ...active.map((a) => a.startedBy ?? '')]);
   const gmap = await gamesMap(db, lastRows.map((m) => m.meta?.gameId ?? ''));
+  const family = await familyRoomIds(db, roomRows);
 
   return roomRows.map((r) => {
     const last = lastRows.find((m) => m.roomId === r.id);
@@ -52,6 +53,10 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
     return {
       id: r.id,
       kind: r.kind,
+      /** Direct chat between a kid and one of their adults. */
+      family: family.has(r.id),
+      /** The whole family's group (see services/family.ts): members are managed by the server. */
+      familyGroup: r.familyGroup,
       name: r.name,
       emoji: r.emoji,
       color: r.color,

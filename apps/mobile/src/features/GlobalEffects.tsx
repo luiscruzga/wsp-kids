@@ -39,7 +39,8 @@ function Ringer() {
   }, [pulse]);
   const ring = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
 
-  if (!call || inCall || me.data?.role !== 'child') return null;
+  // kids and adults (family chats with their kids) both get the ringing dialog
+  if (!call || inCall) return null;
   return (
     <AppModal visible onClose={() => setDismissed((d) => [...d, call.id])} variant="dialog" maxWidth={380} dismissable={false} scroll={false}>
       <View style={{ alignItems: 'center', gap: 14, paddingTop: 16 }}>

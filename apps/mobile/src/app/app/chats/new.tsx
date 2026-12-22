@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Avatar, Button, Card, EmptyState, Screen, SkeletonList, Text, TextField, useToast } from '@/components/ui';
-import { post, useFriends } from '@/hooks/queries';
+import { post, useFriends, useMe } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
-import type { Room } from '@/lib/api-types';
+import type { Friend, Room } from '@/lib/api-types';
+import { FamilyGroupCard } from '@/features/family/FamilyGroupCard';
 import { IconPicker } from '@/features/rooms/IconPicker';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -18,7 +19,14 @@ export default function NewRoom() {
   const { theme } = useTheme();
   const c = theme.colors;
   const toast = useToast();
-  const friends = useFriends();
+  const me = useMe();
+  const isKid = me.data?.role === 'child';
+  const kidFriends = useFriends();
+  // adults: one-on-one chats with each of their kids (GET /v1/friends needs childId for them)
+  const friends = isKid
+    ? kidFriends
+    : { isLoading: me.isLoading, data: (me.data?.children ?? []).map((k): Friend => ({ friendshipId: k.id, user: k, since: k.createdAt, family: true })) };
+  const canGroup = isKid && me.data?.settings?.canCreateRooms !== false;
   const [selected, setSelected] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🦄');
@@ -27,7 +35,10 @@ export default function NewRoom() {
   const [color, setColor] = useState<string>(candy[1]);
   const [saving, setSaving] = useState(false);
 
-  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const familyIds = new Set(friends.data?.filter((f) => f.family).map((f) => f.user.id));
+  // family chats are one-on-one: picking a family member (or not being able to make groups) replaces the selection
+  const toggle = (id: string) =>
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : !canGroup || familyIds.has(id) || s.some((x) => familyIds.has(x)) ? [id] : [...s, id]));
   const group = selected.length > 1;
 
   const create = async () => {
@@ -44,12 +55,22 @@ export default function NewRoom() {
   };
 
   return (
-    <Screen title="Nueva sala" subtitle="Solo aparecen amigos aprobados por tus papás" back maxWidth={720}>
+    <Screen
+      title={isKid ? 'Nueva sala' : 'Nuevo chat'}
+      subtitle={isKid ? 'Tu familia y tus amigos aprobados por tus papás' : 'Elige a uno de tus peques para escribirle o llamarlo'}
+      back
+      maxWidth={720}
+    >
+      <FamilyGroupCard />
       <Text variant="h3">¿Con quién?</Text>
       {friends.isLoading ? (
         <SkeletonList count={4} />
       ) : !friends.data?.length ? (
-        <EmptyState emoji="🤝" title="Aún no tienes amigos aprobados" message="Comparte tu código de amistad con tus amigos para que sus papás y los tuyos los conecten." action={<Button label="Ver mi código" onPress={() => router.replace('/app/friends')} />} />
+        isKid ? (
+          <EmptyState emoji="🤝" title="Aún no tienes amigos aprobados" message="Comparte tu código de amistad con tus amigos para que sus papás y los tuyos los conecten." action={<Button label="Ver mi código" onPress={() => router.replace('/app/friends')} />} />
+        ) : (
+          <EmptyState emoji="👧🧒" title="Aún no tienes peques" message="Agrega a tu peque desde el panel para poder escribirle." action={<Button label="Ir al panel" onPress={() => router.replace('/app/parent')} />} />
+        )
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
           {friends.data.map((f) => {
@@ -85,6 +106,11 @@ export default function NewRoom() {
                 <Text variant="small" numberOfLines={1}>
                   {f.user.displayName}
                 </Text>
+                {isKid && f.family && (
+                  <Text variant="tiny" muted>
+                    🏠 Familia
+                  </Text>
+                )}
               </Pressable>
             );
           })}
@@ -141,7 +167,7 @@ export default function NewRoom() {
         </Card>
       )}
 
-      <Button label={group ? 'Crear sala' : selected.length ? 'Abrir chat' : 'Elige al menos un amigo'} icon={Sparkles} size="lg" onPress={create} loading={saving} disabled={!selected.length} />
+      <Button label={group ? 'Crear sala' : selected.length ? 'Abrir chat' : isKid ? 'Elige al menos un amigo' : 'Elige a un peque'} icon={Sparkles} size="lg" onPress={create} loading={saving} disabled={!selected.length} />
     </Screen>
   );
 }

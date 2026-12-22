@@ -220,7 +220,10 @@ export interface PresenceDTO {
 
 /** Ids whose presence `viewer` may see: kids → approved friends (+ self); parents → own children; admin → none by default. */
 export async function visiblePresenceIds(db: DB, viewer: UserRow): Promise<{ ids: string[]; asParent: Set<string> }> {
-  if (viewer.role === 'child') return { ids: [viewer.id, ...(await approvedFriendIds(db, viewer.id))], asParent: new Set([viewer.id]) };
+  if (viewer.role === 'child') {
+    const adults = (await parentIdsOf(db, [viewer.id])).get(viewer.id) ?? []; // family: their own adults
+    return { ids: [viewer.id, ...adults, ...(await approvedFriendIds(db, viewer.id))], asParent: new Set([viewer.id]) };
+  }
   const kids = await childIdsOf(db, viewer.id);
   return { ids: kids, asParent: new Set(kids) };
 }

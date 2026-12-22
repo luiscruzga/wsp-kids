@@ -11,6 +11,7 @@ import type {
   AuthConfig,
   ChildSettings,
   ChildWithSettings,
+  FamilyInfo,
   Friend,
   FriendRequest,
   Game,
@@ -36,6 +37,7 @@ export const qk = {
   me: ['me'] as const,
   config: ['config'] as const,
   rooms: ['rooms'] as const,
+  family: ['family'] as const,
   room: (id: string) => ['room', id] as const,
   messages: (id: string, parent = false) => ['messages', id, parent] as const,
   friends: (childId?: string) => ['friends', childId ?? 'me'] as const,
@@ -130,6 +132,10 @@ export function useRooms() {
 
 export function useRoom(id: string | undefined) {
   return useQuery({ queryKey: qk.room(id ?? ''), queryFn: () => get<Room>(`/v1/rooms/${id}`), enabled: !!id });
+}
+
+export function useFamily(enabled = true) {
+  return useQuery({ queryKey: qk.family, queryFn: () => get<FamilyInfo>('/v1/family'), enabled, staleTime: 30_000 });
 }
 
 export function useFriends(childId?: string) {

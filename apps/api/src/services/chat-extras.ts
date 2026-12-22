@@ -4,7 +4,7 @@ import { messages, pollVotes, polls, rooms, type ChildSettingsRow, type MessageE
 import { ApiError, badRequest, conflict, disabled, forbidden, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { analyze, kidWarning, severityRank, type Category, type Severity } from '../moderation/index.js';
-import { roomMemberIds, usersMap } from './access.js';
+import { isFamilyRoom, roomMemberIds, usersMap } from './access.js';
 import { assertNotSpamming } from './antispam.js';
 import { assertKidCanUse, createModerationAlerts, refreshTerms } from './messages.js';
 import { sendPush } from './push.js';
@@ -77,7 +77,7 @@ export async function editMessage(db: DB, user: UserRow, roomId: string, message
   if (m.kind !== 'text') throw badRequest('Solo se pueden editar mensajes de texto');
   if (Date.now() - m.createdAt.getTime() > EDIT_WINDOW_MS) throw conflict('Ya pasaron 15 minutos: este mensaje no se puede editar ✏️');
   if ((m.edits?.length ?? 0) >= MAX_EDITS) throw conflict('Ya editaste este mensaje muchas veces');
-  const settings = await assertKidCanUse(db, user);
+  const settings = await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
   const text = newBody.trim();
   if (!text) throw badRequest('El mensaje está vacío');
   if (text === (m.bodyOriginal ?? m.body)) {
@@ -146,7 +146,7 @@ export interface PollInput {
 
 export async function createPoll(db: DB, user: UserRow, roomId: string, input: PollInput, { origin }: Ctx) {
   const { room, memberIds } = await memberRoom(db, roomId, user.id);
-  const settings = await assertKidCanUse(db, user);
+  const settings = await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
   const question = input.question.trim();
   const options = input.options.map((o) => o.trim()).filter(Boolean);
   if (!question) throw badRequest('Escribe la pregunta');
@@ -216,10 +216,10 @@ async function pollInRoom(db: DB, roomId: string, messageId: string) {
 }
 
 export async function votePoll(db: DB, user: UserRow, roomId: string, messageId: string, optionIds: string[], { origin }: Ctx) {
-  await memberRoom(db, roomId, user.id);
+  const { room } = await memberRoom(db, roomId, user.id);
   const { m, p } = await pollInRoom(db, roomId, messageId);
   if (m.deletedAt || pollClosed(p)) throw conflict('La encuesta está cerrada 🔒');
-  await assertKidCanUse(db, user);
+  await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
   const ids = [...new Set(optionIds)];
   const valid = new Set(p.options.map((o) => o.id));
   if (ids.some((id) => !valid.has(id))) throw badRequest('Opción inválida');
@@ -244,7 +244,7 @@ export async function closePoll(db: DB, user: UserRow, roomId: string, messageId
 
 export async function sendBuzz(db: DB, user: UserRow, roomId: string, clientId: string | undefined, { origin }: Ctx) {
   const { room, memberIds } = await memberRoom(db, roomId, user.id);
-  const settings = await assertKidCanUse(db, user);
+  const settings = await assertKidCanUse(db, user, { family: await isFamilyRoom(db, room) });
   if (settings && !settings.canBuzz) throw disabled('Tus papás desactivaron los zumbidos 📳');
   const now = Date.now();
   const recent = await db

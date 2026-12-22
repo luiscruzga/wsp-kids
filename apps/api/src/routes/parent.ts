@@ -19,6 +19,7 @@ import {
   type UserRow,
 } from '../db/schema.js';
 import { env } from '../env.js';
+import { syncFamilyGroups } from '../services/family.js';
 import { audit } from '../lib/audit.js';
 import { hashPassword } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
@@ -209,6 +210,7 @@ parentRoutes.post('/children', rateLimit('children-create', 10, 60_000), async (
     })
     .returning();
   await db.insert(parentChildren).values({ parentId: user.id, childId: child!.id });
+  await syncFamilyGroups(db, [user.id]); // the new kid joins the family group, if there is one
   const settings = await getSettings(db, child!.id);
   await audit(db, user.id, 'child.create', { type: 'user', id: child!.id }, undefined, c.get('ip'));
   return c.json({ ...toUser(child!, true), settings: toSettings(settings), unreadAlerts: 0, guardianCount: 1, rut: childRut(child!), lastLocation: null }, 201);
@@ -316,6 +318,7 @@ parentRoutes.post('/coparent/accept', rateLimit('coparent-accept', 10, 60_000), 
   if (await isParentOf(db, user.id, inv.childId)) throw conflict(`Ya acompañas a ${child.displayName}`);
   const others = (await parentIdsOf(db, [inv.childId])).get(inv.childId) ?? [];
   await db.insert(parentChildren).values({ parentId: user.id, childId: inv.childId }).onConflictDoNothing();
+  await syncFamilyGroups(db, [user.id, inv.childId]);
   await db.update(coparentInvites).set({ usedAt: new Date(), usedBy: user.id }).where(eq(coparentInvites.code, inv.code));
   await notifyUsers(db, others, { type: 'coparent', title: '👨‍👩‍👧 Nuevo tutor agregado', body: `${user.displayName} ahora también acompaña a ${child.displayName}.` });
   await audit(db, user.id, 'coparent.accept', { type: 'user', id: inv.childId }, undefined, c.get('ip'));
@@ -346,6 +349,10 @@ parentRoutes.delete('/children/:id/guardians/me', async (c) => {
   const others = ((await parentIdsOf(db, [childId])).get(childId) ?? []).filter((id) => id !== user.id);
   if (!others.length) throw conflict('Eres el único adulto de este peque. Si ya no usará Pandi, elimina su cuenta.');
   await db.delete(parentChildren).where(and(eq(parentChildren.parentId, user.id), eq(parentChildren.childId, childId)));
+  // they also leave the family chat with that kid (it stops being a family chat)
+  const [familyRoom] = await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.directKey, [user.id, childId].sort().join(':'))).limit(1);
+  if (familyRoom) await db.delete(roomMembers).where(eq(roomMembers.roomId, familyRoom.id));
+  await syncFamilyGroups(db, [user.id, childId]); // and from the family group if they no longer belong to that family
   const [child] = await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, childId)).limit(1);
   await notifyUsers(db, others, { type: 'coparent', title: '👨‍👩‍👧 Cambio de tutores', body: `${user.displayName} dejó de acompañar a ${child?.displayName ?? 'tu peque'}.` });
   await audit(db, user.id, 'coparent.leave', { type: 'user', id: childId }, undefined, c.get('ip'));

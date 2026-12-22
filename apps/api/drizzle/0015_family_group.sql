@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "family_group" boolean DEFAULT false NOT NULL;

@@ -98,6 +98,33 @@ export async function approvedFriendIds(db: DB, childId: string): Promise<string
   return rows.map((f) => (f.childA === childId ? f.childB : f.childA));
 }
 
+type FamilyRoomInput = { id: string; kind: string; directKey: string | null; familyGroup?: boolean };
+
+/**
+ * Family chats: direct rooms between a kid and one of their adults (`parent_children`; a link that no longer exists
+ * stops counting) and family groups (members kept in sync by services/family.ts).
+ */
+export async function familyRoomIds(db: DB, roomRows: FamilyRoomInput[]): Promise<Set<string>> {
+  const out = new Set<string>(roomRows.filter((r) => r.familyGroup).map((r) => r.id));
+  const direct = roomRows.filter((r) => r.kind === 'direct' && r.directKey?.includes(':'));
+  if (!direct.length) return out;
+  const ids = [...new Set(direct.flatMap((r) => r.directKey!.split(':')))];
+  const links = await db
+    .select({ p: parentChildren.parentId, c: parentChildren.childId })
+    .from(parentChildren)
+    .where(and(inArray(parentChildren.parentId, ids), inArray(parentChildren.childId, ids)));
+  const pairs = new Set(links.map((l) => `${l.p}:${l.c}`));
+  for (const r of direct) {
+    const [a, b] = r.directKey!.split(':');
+    if (pairs.has(`${a}:${b}`) || pairs.has(`${b}:${a}`)) out.add(r.id);
+  }
+  return out;
+}
+
+export async function isFamilyRoom(db: DB, room: FamilyRoomInput) {
+  return (await familyRoomIds(db, [room])).has(room.id);
+}
+
 export async function usersMap(db: DB, ids: Iterable<string>) {
   const list = [...new Set([...ids].filter(Boolean))];
   const map = new Map<string, UserRow>();

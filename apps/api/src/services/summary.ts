@@ -98,7 +98,7 @@ export async function buildSummary(db: DB, child: UserRow, from: Date, to: Date)
 
   const umap = await usersMap(db, [...byFriendMap.keys(), ...offenders.keys()]);
   const byFriend = [...byFriendMap.entries()]
-    .filter(([id]) => umap.has(id))
+    .filter(([id]) => umap.get(id)?.role === 'child') // friends only: family chats with adults don't count
     .map(([id, v]) => ({ user: toUser(umap.get(id)!), ...v }))
     .sort((a, b) => b.messages - a.messages);
   const offendersOut = [...offenders.entries()]

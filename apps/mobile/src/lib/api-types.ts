@@ -124,9 +124,19 @@ export interface Me extends User {
 }
 
 export interface Friend {
+  /** `family:<adultId>` for family entries. */
   friendshipId: string;
   user: User;
   since: string;
+  /** One of the kid's own adults (kid's own view only, listed first). */
+  family?: true;
+}
+
+/** GET /v1/family: everyone linked to me through parent ↔ child (never other families). */
+export interface FamilyInfo {
+  members: User[];
+  canCreateGroup: boolean;
+  group: Room | null;
 }
 
 export interface FriendRequest {
@@ -317,6 +327,10 @@ export interface CallToken {
 export interface Room {
   id: string;
   kind: 'direct' | 'group';
+  /** Direct chat between a kid and one of their adults: always allowed (quiet hours, time limit, call settings). */
+  family: boolean;
+  /** The whole family's group: every kid who shares an adult plus all their adults (members managed by the server). */
+  familyGroup: boolean;
   name: string;
   emoji: string;
   color: string;

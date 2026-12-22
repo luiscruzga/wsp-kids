@@ -1,13 +1,14 @@
 import { Hono } from 'hono';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { friendships, media, messages, roomMembers, rooms, type Wallpaper } from '../db/schema.js';
+import { friendships, media, messages, parentChildren, roomMembers, rooms, users, type Wallpaper } from '../db/schema.js';
 import { badRequest, disabled, forbidden, notFound } from '../lib/errors.js';
 import { body, param, query, zId } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { assertAllowedImageUrl, ownMediaIdFromUrl } from '../lib/image-url.js';
 import { rateLimit } from '../lib/rate-limit.js';
-import { approvedFriendIds, getSettings, isParentOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { approvedFriendIds, getSettings, isParentOf, parentIdsOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { ensureFamilyGroup, familyGroupOf, familyMembers } from '../services/family.js';
 import { sendMessage } from '../services/messages.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toUser } from '../services/serialize.js';
@@ -47,7 +48,37 @@ roomRoutes.get('/friends', async (c) => {
     })
     .filter(Boolean)
     .sort((a, b) => a!.user.displayName.localeCompare(b!.user.displayName));
-  return c.json({ items });
+  if (user.role !== 'child') return c.json({ items });
+  // the kid's own adults appear first, "como un amigo más" (chat and calls with them are always allowed)
+  const family = await db
+    .select({ user: users, since: parentChildren.createdAt })
+    .from(parentChildren)
+    .innerJoin(users, eq(users.id, parentChildren.parentId))
+    .where(and(eq(parentChildren.childId, childId), eq(users.status, 'active')));
+  const familyItems = family
+    .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName))
+    .map((f) => ({ friendshipId: `family:${f.user.id}`, user: toUser(f.user), since: f.since.toISOString(), family: true as const }));
+  return c.json({ items: [...familyItems, ...items] });
+});
+
+/** The caller's family (everyone linked through parent ↔ child, never other families) and its group, if any. */
+roomRoutes.get('/family', async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const { members, tooBig } = await familyMembers(db, user);
+  const group = await familyGroupOf(db, user.id);
+  return c.json({
+    members: members.map((u) => toUser(u)),
+    canCreateGroup: members.length >= 2 && !tooBig,
+    group: group ? (await buildRooms(db, [group], user.id, c.get('origin')))[0] : null,
+  });
+});
+
+roomRoutes.post('/family/group', rateLimit('family-group', 20, 60_000), async (c) => {
+  const db = c.get('db');
+  const user = c.get('user');
+  const room = await ensureFamilyGroup(db, user);
+  return c.json((await buildRooms(db, [room], user.id, c.get('origin')))[0]);
 });
 
 roomRoutes.get('/rooms', async (c) => {
@@ -67,14 +98,28 @@ roomRoutes.get('/rooms', async (c) => {
 roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
   const db = c.get('db');
   const user = c.get('user');
-  if (user.role !== 'child') throw forbidden('Solo los niños pueden crear salas');
   const input = await body(c, z.object({ name: z.string().trim().min(1).max(40).optional(), emoji: zEmoji.optional(), color: zColor.optional(), iconUrl: zIconUrl.optional(), memberIds: z.array(zId).min(1).max(30) }));
-  const iconUrl = input.iconUrl ? assertAllowedImageUrl(input.iconUrl, c.get('origin'), 'del ícono') : null;
-  const settings = await getSettings(db, user.id);
-  const friends = new Set(await approvedFriendIds(db, user.id));
   const memberIds = [...new Set(input.memberIds.filter((id) => id !== user.id))];
   if (!memberIds.length) throw badRequest('Elige al menos un amigo');
-  if (memberIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+
+  // family chats: a kid with one of their adults, always one-on-one
+  let family = false;
+  if (user.role !== 'child') {
+    // adults only open the family chat with one of their own kids (someone else's kid → 404)
+    if (memberIds.length !== 1 || input.name) throw forbidden('Solo puedes abrir un chat directo con tu peque');
+    if (!(await isParentOf(db, user.id, memberIds[0]!))) throw notFound('Niño/a');
+    family = true;
+  } else {
+    const parents = new Set((await parentIdsOf(db, [user.id])).get(user.id) ?? []);
+    if (memberIds.some((id) => parents.has(id))) {
+      if (memberIds.length !== 1 || input.name) throw forbidden('Con tu familia se chatea de a dos 🏠');
+      family = true;
+    } else {
+      const friends = new Set(await approvedFriendIds(db, user.id));
+      if (memberIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+    }
+  }
+  const iconUrl = input.iconUrl ? assertAllowedImageUrl(input.iconUrl, c.get('origin'), 'del ícono') : null;
 
   if (memberIds.length === 1 && !input.name) {
     const other = memberIds[0]!;
@@ -88,7 +133,7 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
     const umap = await usersMap(db, [other]);
     const [room] = await db
       .insert(rooms)
-      .values({ id: newId(), kind: 'direct', name: umap.get(other)?.displayName ?? 'Chat', emoji: input.emoji ?? '💬', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, iconUrl, createdBy: user.id, directKey: key })
+      .values({ id: newId(), kind: 'direct', name: family ? 'Familia' : (umap.get(other)?.displayName ?? 'Chat'), emoji: input.emoji ?? (family ? '🏠' : '💬'), color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, iconUrl, createdBy: user.id, directKey: key })
       .returning();
     await db.insert(roomMembers).values([
       { roomId: room!.id, userId: user.id, role: 'owner' },
@@ -97,7 +142,7 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
     return c.json((await buildRooms(db, [room!], user.id, c.get('origin')))[0], 201);
   }
 
-  if (!settings.canCreateRooms) throw disabled('Tus papás desactivaron la creación de salas');
+  if (!(await getSettings(db, user.id)).canCreateRooms) throw disabled('Tus papás desactivaron la creación de salas');
   const [room] = await db
     .insert(rooms)
     .values({ id: newId(), kind: 'group', name: input.name ?? 'Nueva sala', emoji: input.emoji ?? '🎮', color: input.color ?? COLORS[Math.floor(Math.random() * COLORS.length)]!, iconUrl, createdBy: user.id })
@@ -139,6 +184,7 @@ roomRoutes.post('/rooms/:id/members', async (c) => {
   const user = c.get('user');
   const room = await requireRoomMember(db, param(c, 'id'), user.id);
   if (room.kind === 'direct') throw badRequest('Crea una sala grupal para invitar a más amigos');
+  if (room.familyGroup) throw badRequest('En el grupo familiar están todos los de tu familia, y nadie más 🏠');
   const input = await body(c, z.object({ userIds: z.array(zId).min(1).max(30) }));
   const friends = new Set(await approvedFriendIds(db, user.id));
   if (input.userIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
@@ -157,6 +203,7 @@ roomRoutes.post('/rooms/:id/leave', async (c) => {
   const db = c.get('db');
   const user = c.get('user');
   const room = await requireRoomMember(db, param(c, 'id'), user.id);
+  if (room.familyGroup) throw badRequest('El grupo familiar no se puede dejar: es de toda la familia 🏠');
   await db.delete(roomMembers).where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, user.id)));
   if (room.kind === 'group') await db.insert(messages).values({ id: newId(), roomId: room.id, kind: 'system', body: `${user.displayName} salió de la sala` });
   return c.json({ ok: true });

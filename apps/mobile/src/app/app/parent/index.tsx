@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { Bell, ChevronRight, HandCoins, KeyRound, MapPin, ShieldAlert, UserPlus, UsersRound } from 'lucide-react-native';
+import { Bell, ChevronRight, HandCoins, KeyRound, MapPin, MessageCircle, Phone, ShieldAlert, UserPlus, UsersRound, Video } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, View } from 'react-native';
+import { Linking, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { StatTile } from '@/components/charts';
 import { AppModal, Avatar, Badge, Button, Card, EmptyState, Screen, SectionTitle, SkeletonCard, Text, TextField, useToast } from '@/components/ui';
+import { FamilyGroupCard } from '@/features/family/FamilyGroupCard';
+import { useFamilyChat } from '@/features/family/useFamilyChat';
 import { ChildForm } from '@/features/parent/ChildForm';
 import { post, useAlerts, useChildren, useFriendRequests, useMe, usePurchaseRequests } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
@@ -35,6 +37,7 @@ export default function ParentHome() {
   const [coparent, setCoparent] = useState(false);
   const [code, setCode] = useState('');
   const [pushOff, setPushOff] = useState(false);
+  const familyChat = useFamilyChat();
 
   useEffect(() => {
     notificationPermission().then((p) => setPushOff(p !== 'granted'));
@@ -96,9 +99,15 @@ export default function ParentHome() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
           {children.data.map((ch, i) => (
             <Animated.View key={ch.id} entering={FadeInDown.delay(i * 80).springify()} style={{ flexGrow: 1, flexBasis: 300 }}>
-              <Card onPress={() => router.push(`/app/parent/child/${ch.id}`)} accessibilityLabel={`Ver a ${ch.displayName}`}>
+              <Card>
                 <View style={{ gap: 12 }}>
-                  <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                  {/* only the header navigates: the action buttons below can't live inside a pressable (nested <button> on web) */}
+                  <Pressable
+                    onPress={() => router.push(`/app/parent/child/${ch.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ver a ${ch.displayName}`}
+                    style={({ pressed }) => ({ flexDirection: 'row', gap: 12, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}
+                  >
                     <Avatar uri={ch.avatarUrl} name={ch.displayName} size={60} online={!!ch.lastSeenAt && Date.now() - new Date(ch.lastSeenAt).getTime() < 5 * 60_000} />
                     <View style={{ flex: 1 }}>
                       <Text variant="h2">{ch.displayName}</Text>
@@ -107,13 +116,18 @@ export default function ParentHome() {
                       </Text>
                     </View>
                     <ChevronRight color={theme.colors.textMuted} />
-                  </View>
+                  </Pressable>
                   <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     {(ch.unreadAlerts ?? 0) > 0 ? <Badge label={`${ch.unreadAlerts} alertas`} tone="danger" /> : <Badge label="Sin alertas ✓" tone="success" />}
                     {ch.settings.quietHoursEnabled && <Badge label={`🌙 ${ch.settings.quietStart}–${ch.settings.quietEnd}`} />}
                     {!ch.settings.canVideo && <Badge label="Sin video" />}
                     {(ch.guardianCount ?? 1) > 1 && <Badge label={`👨‍👩‍👧 ${ch.guardianCount} adultos`} />}
                     <Badge label={ch.lastSeenAt ? `Activo ${formatChatStamp(ch.lastSeenAt)}` : 'Aún no entra'} tone="info" />
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    <Button label="Chatear" icon={MessageCircle} size="sm" loading={familyChat.busy === `${ch.id}:chat`} onPress={() => familyChat.chat(ch.id)} />
+                    <Button label="Llamar" icon={Phone} size="sm" variant="mint" loading={familyChat.busy === `${ch.id}:voice`} onPress={() => familyChat.call(ch.id, 'voice')} />
+                    <Button label="Video" icon={Video} size="sm" variant="secondary" loading={familyChat.busy === `${ch.id}:video`} onPress={() => familyChat.call(ch.id, 'video')} />
                   </View>
                   {ch.lastLocation && (
                     <Button
@@ -130,6 +144,8 @@ export default function ParentHome() {
           ))}
         </View>
       )}
+
+      <FamilyGroupCard />
 
       <SectionTitle title="Últimas alertas" action={<Button label="Ver todas" size="sm" variant="ghost" iconRight={ChevronRight} onPress={() => router.push('/app/parent/alerts')} />} />
       {alerts.isLoading ? (

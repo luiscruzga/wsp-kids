@@ -10,7 +10,7 @@ import { body, param } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { livekitToken } from '../lib/livekit.js';
 import { rateLimit } from '../lib/rate-limit.js';
-import { getSettings, isMember, requireParentRoomAccess, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { getSettings, isFamilyRoom, isMember, requireParentRoomAccess, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
 import { assertKidCanUse } from '../services/messages.js';
 import { sendPush } from '../services/push.js';
 import { CALL_MAX_AGE_MS } from '../services/rooms.js';
@@ -25,9 +25,9 @@ async function callDto(db: DB, call: CallRow) {
   return toCall(call, umap.get(call.startedBy ?? ''), parts.filter((p) => !p.hidden && !p.leftAt).length);
 }
 
-async function tokenFor(db: DB, user: UserRow, call: CallRow, hidden: boolean) {
+async function tokenFor(db: DB, user: UserRow, call: CallRow, hidden: boolean, family = false) {
   let canVideo = true;
-  if (user.role === 'child') canVideo = (await getSettings(db, user.id)).canVideo && call.kind === 'video';
+  if (user.role === 'child') canVideo = (family || (await getSettings(db, user.id)).canVideo) && call.kind === 'video';
   const token = await livekitToken({
     identity: hidden ? `observer-${user.id}` : user.id,
     name: user.displayName,
@@ -52,8 +52,9 @@ async function activeCall(db: DB, roomId: string) {
   return call;
 }
 
-async function kidCallChecks(db: DB, user: UserRow, kind: 'voice' | 'video') {
-  if (user.role !== 'child') return;
+/** Kids' call rules. Calls with their own adults (family chat) are always allowed, like SOS. */
+async function kidCallChecks(db: DB, user: UserRow, kind: 'voice' | 'video', family: boolean) {
+  if (user.role !== 'child' || family) return;
   await assertKidCanUse(db, user);
   const s = await getSettings(db, user.id);
   if (!s.canVoice && !s.canVideo) throw disabled('Tus papás desactivaron las llamadas');
@@ -65,7 +66,8 @@ callRoutes.post('/rooms/:id/calls', rateLimit('calls', 10, 60_000), async (c) =>
   const user = c.get('user');
   const room = await requireRoomMember(db, param(c, 'id'), user.id);
   const input = await body(c, z.object({ kind: z.enum(['voice', 'video']) }));
-  await kidCallChecks(db, user, input.kind);
+  const family = await isFamilyRoom(db, room);
+  await kidCallChecks(db, user, input.kind, family);
   let call = await activeCall(db, room.id);
   if (!call) {
     const id = newId();
@@ -88,7 +90,7 @@ callRoutes.post('/rooms/:id/calls', rateLimit('calls', 10, 60_000), async (c) =>
       priority: 'high',
     });
   }
-  return c.json(await tokenFor(db, user, call!, false));
+  return c.json(await tokenFor(db, user, call!, false, family));
 });
 
 async function loadCall(db: DB, id: string) {
@@ -103,8 +105,10 @@ callRoutes.post('/calls/:id/join', async (c) => {
   const call = await loadCall(db, param(c, 'id'));
   if (!(await isMember(db, call.roomId, user.id))) throw notFound('Llamada');
   if (call.endedAt || call.startedAt.getTime() < Date.now() - CALL_MAX_AGE_MS) throw badRequest('La llamada ya terminó');
-  await kidCallChecks(db, user, call.kind);
-  return c.json(await tokenFor(db, user, call, false));
+  const [room] = await db.select().from(rooms).where(eq(rooms.id, call.roomId)).limit(1);
+  const family = !!room && (await isFamilyRoom(db, room));
+  await kidCallChecks(db, user, call.kind, family);
+  return c.json(await tokenFor(db, user, call, false, family));
 });
 
 callRoutes.post('/calls/:id/leave', async (c) => {

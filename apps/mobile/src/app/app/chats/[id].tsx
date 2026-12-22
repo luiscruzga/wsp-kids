@@ -132,7 +132,9 @@ export default function ChatRoom() {
   const r = room.data;
   const others = r.members.filter((m) => m.id !== me.data?.id);
   const title = r.kind === 'direct' ? (others[0]?.displayName ?? r.name) : r.name;
-  const quiet = inQuietHours(settings);
+  // family chats (kid ↔ their adults) are always open: no quiet hours, calls always allowed
+  const family = r.family;
+  const quiet = !family && inQuietHours(settings);
   const onlineCount = others.filter((m) => isOnline(m, presence.get(m.id))).length;
 
   return (
@@ -165,15 +167,15 @@ export default function ChatRoom() {
             ) : (
               <Pressable onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel={`Ver perfil de ${title}`}>
                 <Text variant="small" muted numberOfLines={1}>
-                  {presenceLine(others[0], presence.get(others[0]?.id)) || statusLine(others[0]?.statusMessage) || 'Amigo aprobado ✓'}
+                  {presenceLine(others[0], presence.get(others[0]?.id)) || statusLine(others[0]?.statusMessage) || (family ? 'Familia 🏠' : 'Amigo aprobado ✓')}
                 </Text>
               </Pressable>
             )}
           </View>
           <IconButton icon={Palette} label="Fondo y personalizar" variant="ghost" onPress={() => setCustom(true)} />
           {settings?.canBuzz !== false && !quiet && <IconButton icon={Vibrate} label="Mandar un zumbido" variant="ghost" onPress={onBuzz} />}
-          {settings?.canVoice !== false && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
-          {settings?.canVideo !== false && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
+          {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" onPress={() => startCall('voice')} />}
+          {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" onPress={() => startCall('video')} />}
         </View>
         {r.activeCall && (
           <Pressable

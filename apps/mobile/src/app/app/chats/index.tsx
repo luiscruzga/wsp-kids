@@ -72,7 +72,15 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
             <Text variant="bodyBold" numberOfLines={1} style={{ flexShrink: 1 }}>
               {title}
             </Text>
-            {room.kind === 'direct' && <UserLevelBadge userId={others[0]?.id} />}
+            {room.family ? (
+              <View style={{ paddingHorizontal: 6, borderRadius: 8, backgroundColor: c.success, borderWidth: 1.5, borderColor: c.border }}>
+                <Text variant="tiny" color="#0D2B25">
+                  🏠 FAMILIA
+                </Text>
+              </View>
+            ) : (
+              room.kind === 'direct' && others[0]?.role === 'child' && <UserLevelBadge userId={others[0]?.id} />
+            )}
             <View style={{ flex: 1 }} />
             <Text variant="tiny" color={room.unreadCount ? c.primary : c.textMuted}>
               {formatChatStamp(room.lastMessage?.createdAt ?? room.updatedAt)}
@@ -120,7 +128,9 @@ export default function Chats() {
   const me = useMe();
   const rooms = useRooms();
   const [q, setQ] = useState('');
-  const canCreate = me.data?.settings?.canCreateRooms !== false;
+  const isKid = me.data?.role === 'child';
+  // kids: friends (and family, one-on-one); adults: a chat with each of their kids
+  const canCreate = !isKid || me.data?.settings?.canCreateRooms !== false || (me.data?.parents?.length ?? 0) > 0;
 
   const filtered = useMemo(() => {
     const list = rooms.data ?? [];
@@ -139,9 +149,9 @@ export default function Chats() {
             </Text>
             <Text variant="h1">Tus chats</Text>
           </View>
-          <SosButton compact />
+          {isKid && <SosButton compact />}
         </View>
-        <TextField type="search" icon={Search} placeholder="Buscar sala o amigo" value={q} onChangeText={setQ} />
+        <TextField type="search" icon={Search} placeholder={isKid ? 'Buscar sala o amigo' : 'Buscar chat'} value={q} onChangeText={setQ} />
       </View>
       {rooms.isLoading ? (
         <SkeletonList count={7} avatar={54} />
@@ -156,15 +166,15 @@ export default function Chats() {
             <EmptyState
               emoji="🫧"
               title={q ? 'Nada por aquí' : 'Aún no tienes chats'}
-              message={q ? 'Prueba con otro nombre.' : 'Crea una sala con tus amigos aprobados para empezar a hablar.'}
-              action={canCreate && !q ? <Button label="Crear sala" icon={MessageCirclePlus} onPress={() => router.push('/app/chats/new')} /> : undefined}
+              message={q ? 'Prueba con otro nombre.' : isKid ? 'Crea una sala con tus amigos aprobados o escríbele a tu familia.' : 'Escríbele o llama a tus peques. Ellos también pueden escribirte cuando quieran.'}
+              action={canCreate && !q ? <Button label={isKid ? 'Crear sala' : 'Nuevo chat'} icon={MessageCirclePlus} onPress={() => router.push('/app/chats/new')} /> : undefined}
             />
           }
         />
       )}
       {canCreate && (
         <View style={{ position: 'absolute', right: 20, bottom: 20 }}>
-          <Button label="Nueva sala" icon={MessageCirclePlus} size="lg" onPress={() => router.push('/app/chats/new')} />
+          <Button label={isKid ? 'Nueva sala' : 'Nuevo chat'} icon={MessageCirclePlus} size="lg" onPress={() => router.push('/app/chats/new')} />
         </View>
       )}
     </View>

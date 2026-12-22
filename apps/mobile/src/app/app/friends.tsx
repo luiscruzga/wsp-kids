@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { Copy, MessageCircle, Share2 } from 'lucide-react-native';
+import { Copy, MessageCircle, Phone, Share2, Video } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, Share, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -14,6 +14,8 @@ import { formatDate } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { UserLevelBadge } from '@/features/progress/UserLevelBadge';
+import { FamilyGroupCard } from '@/features/family/FamilyGroupCard';
+import { useFamilyChat } from '@/features/family/useFamilyChat';
 
 export default function Friends() {
   const { theme } = useTheme();
@@ -23,6 +25,9 @@ export default function Friends() {
   const code = me.data?.friendCode ?? '······';
   const presence = usePresenceMap();
   const [profile, setProfile] = useState<User | null>(null);
+  const familyChat = useFamilyChat();
+  const family = friends.data?.filter((f) => f.family) ?? [];
+  const pals = friends.data?.filter((f) => !f.family) ?? [];
 
   const share = async () => {
     const msg = `¡Hola! Mi código de amistad en Pandi es ${code}. Pídele a tu mamá o papá que lo agregue 💛`;
@@ -74,14 +79,47 @@ export default function Friends() {
         </View>
       </Card>
 
-      <Text variant="h2">Mis amigos ({friends.data?.length ?? 0})</Text>
+      {family.length > 0 && (
+        <>
+          <Text variant="h2">Mi familia 🏠</Text>
+          <FamilyGroupCard />
+          <View style={{ gap: 10 }}>
+            {family.map((f, i) => (
+              <Animated.View key={f.friendshipId} entering={FadeInDown.delay(i * 50)}>
+                <Card lift={3} tint={palette.mint}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <View style={{ flex: 1, minWidth: 180, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <Avatar uri={f.user.avatarUrl} name={f.user.displayName} size={52} online={isOnline(f.user, presence.get(f.user.id))} />
+                      <View style={{ flex: 1 }}>
+                        <Text variant="bodyBold" color={palette.ink} numberOfLines={1}>
+                          {f.user.displayName}
+                        </Text>
+                        <Text variant="tiny" color={palette.ink2} numberOfLines={1}>
+                          Siempre puedes hablarle, a cualquier hora 💛
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Button label="Chatear" icon={MessageCircle} size="sm" variant="secondary" loading={familyChat.busy === `${f.user.id}:chat`} onPress={() => familyChat.chat(f.user.id)} />
+                      <Button label="Llamar" icon={Phone} size="sm" variant="secondary" loading={familyChat.busy === `${f.user.id}:voice`} onPress={() => familyChat.call(f.user.id, 'voice')} />
+                      <Button label="Video" icon={Video} size="sm" loading={familyChat.busy === `${f.user.id}:video`} onPress={() => familyChat.call(f.user.id, 'video')} />
+                    </View>
+                  </View>
+                </Card>
+              </Animated.View>
+            ))}
+          </View>
+        </>
+      )}
+
+      <Text variant="h2">Mis amigos ({pals.length})</Text>
       {friends.isLoading ? (
         <SkeletonList count={4} />
-      ) : !friends.data?.length ? (
+      ) : !pals.length ? (
         <EmptyState emoji="🤝" title="Todavía no hay amigos" message="Cuando tus papás aprueben a alguien, aparecerá aquí." />
       ) : (
         <View style={{ gap: 10 }}>
-          {friends.data.map((f, i) => (
+          {pals.map((f, i) => (
             <Animated.View key={f.friendshipId} entering={FadeInDown.delay(i * 50)}>
               <Card lift={3}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

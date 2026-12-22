@@ -104,7 +104,7 @@ export default function CallScreen() {
   const overlays = useOverlays(call.room, hidden);
   const filters = useVideoFilters(video && !hidden ? localCameraTrack(call.room) : undefined);
   const settings = me.data?.settings;
-  const canVideo = settings?.canVideo !== false;
+  const canVideo = settings?.canVideo !== false || !!room.data?.family; // family calls ignore the kid's call settings
 
   const leave = async () => {
     await call.hangup();

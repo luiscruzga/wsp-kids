@@ -135,6 +135,8 @@ export const rooms = pgTable(
     color: text().notNull().default('#FF6B3D'),
     createdBy: text().references(() => users.id, { onDelete: 'set null' }),
     directKey: text(),
+    /** Family group: all the kids who share an adult (transitively) plus all their adults. Membership kept in sync by the server. */
+    familyGroup: boolean().notNull().default(false),
     iconUrl: text(),
     wallpaper: jsonb().$type<Wallpaper>(),
     createdAt: createdAt(),
