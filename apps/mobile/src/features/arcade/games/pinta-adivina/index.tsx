@@ -367,6 +367,7 @@ export const def: GameDef = {
     'Los demás gritan lo que creen que es. Cuando alguien acierta, toca ¡Adivinaron!',
     'Quien adivinó primero gana 1 punto y el que dibujó también.',
     'Cada uno dibuja dos veces. Fácil da 90 segundos por dibujo; Normal, 60.',
+    '¿Cada uno en su teléfono? En una videollamada elige ✏️ Dibuja y adivina: escriben la respuesta y gana el primero.',
   ],
   component: PintaGame,
 };

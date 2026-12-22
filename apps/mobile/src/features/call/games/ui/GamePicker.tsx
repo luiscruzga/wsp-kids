@@ -18,13 +18,15 @@ import type { StudyPackSummary, Subject } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { playableRounds, type ColeOpts } from '../logic/cole';
+import { THEMES } from '@/features/arcade/games/pinta-adivina/logic';
+import type { DibujoOpts } from '../logic/dibujo';
 import { TEAM_SIZES, type FiestaOpts } from '../logic/fiesta';
 import { planSeats, TABLETOP, TABLETOP_IDS, type MesaOpts } from '../logic/mesa';
 import { GAME_LIST } from '../registry';
 import { RT_GAMES, RT_IDS, rtLayout } from '../rt/sims';
 import type { GameId } from '../types';
 
-type Step = { k: 'list' } | { k: 'mesa'; tb: string } | { k: 'cole' } | { k: 'fiesta'; rt: string };
+type Step = { k: 'list' } | { k: 'mesa'; tb: string } | { k: 'cole' } | { k: 'fiesta'; rt: string } | { k: 'dibujo' };
 
 interface Props {
   visible: boolean;
@@ -36,16 +38,23 @@ interface Props {
   /** Kids present, the local kid first (seat order for board games). */
   seatOrder: string[];
   names: Record<string, string>;
+  /** Open straight on a game's setup (from an Arcade card in the chat). */
+  initial?: 'dibujo';
 }
 
-export function GamePicker({ visible, onClose, onPick, players, video, seatOrder, names }: Props) {
+export function GamePicker({ visible, onClose, onPick, players, video, seatOrder, names, initial }: Props) {
   const [step, setStep] = useState<Step>({ k: 'list' });
+  const [usedInitial, setUsedInitial] = useState(false);
   useEffect(() => {
+    if (visible && initial && !usedInitial) {
+      setUsedInitial(true);
+      setStep({ k: initial });
+    }
     if (!visible) setStep({ k: 'list' });
   }, [visible]);
 
-  const title = step.k === 'fiesta' ? `${RT_GAMES[step.rt].emoji} ${RT_GAMES[step.rt].title}` : step.k === 'mesa' ? `${TURN_BASED_GAMES[step.tb].def.emoji} ${TURN_BASED_GAMES[step.tb].def.title}` : step.k === 'cole' ? '🎒 Trivia del colegio' : '🎲 Juegos en la llamada';
-  const subtitle = step.k === 'fiesta' ? 'Todos a la vez, cada uno con su control' : step.k === 'mesa' ? 'Arma la mesa y ¡a jugar!' : step.k === 'cole' ? 'Elige un tema y repasen juntos' : 'Elige uno y juega con tu pandilla';
+  const title = step.k === 'fiesta' ? `${RT_GAMES[step.rt].emoji} ${RT_GAMES[step.rt].title}` : step.k === 'mesa' ? `${TURN_BASED_GAMES[step.tb].def.emoji} ${TURN_BASED_GAMES[step.tb].def.title}` : step.k === 'cole' ? '🎒 Trivia del colegio' : step.k === 'dibujo' ? '✏️ Dibuja y adivina' : '🎲 Juegos en la llamada';
+  const subtitle = step.k === 'fiesta' ? 'Todos a la vez, cada uno con su control' : step.k === 'mesa' ? 'Arma la mesa y ¡a jugar!' : step.k === 'cole' ? 'Elige un tema y repasen juntos' : step.k === 'dibujo' ? 'Uno dibuja, los demás escriben. ¡Gana el más rápido!' : 'Elige uno y juega con tu pandilla';
 
   return (
     <AppModal visible={visible} onClose={onClose} title={title} subtitle={subtitle} maxWidth={680}>
@@ -57,7 +66,8 @@ export function GamePicker({ visible, onClose, onPick, players, video, seatOrder
           </Text>
         </Pressable>
       )}
-      {step.k === 'list' && <GameList players={players} video={video} onPick={(id) => onPick(id)} onMesa={(tb) => setStep({ k: 'mesa', tb })} onCole={() => setStep({ k: 'cole' })} onFiesta={(rt) => setStep({ k: 'fiesta', rt })} />}
+      {step.k === 'list' && <GameList players={players} video={video} onPick={(id) => onPick(id)} onMesa={(tb) => setStep({ k: 'mesa', tb })} onCole={() => setStep({ k: 'cole' })} onFiesta={(rt) => setStep({ k: 'fiesta', rt })} onDibujo={() => setStep({ k: 'dibujo' })} />}
+      {step.k === 'dibujo' && <DibujoSetup players={players} onStart={(o) => onPick('dibujo', o)} />}
       {step.k === 'fiesta' && <FiestaSetup rt={step.rt} seatOrder={seatOrder} names={names} onStart={(o) => onPick('fiesta', o)} />}
       {step.k === 'mesa' && <MesaSetup tb={step.tb} seatOrder={seatOrder} names={names} onStart={(o) => onPick('mesa', o)} />}
       {step.k === 'cole' && <ColeSetup onStart={(o) => onPick('cole', o)} />}
@@ -117,7 +127,7 @@ function Icon({ emoji, color, size = 54 }: { emoji: string; color: string; size?
   );
 }
 
-function GameList({ players, video, onPick, onMesa, onCole, onFiesta }: { players: number; video: boolean; onPick: (id: GameId) => void; onMesa: (tb: string) => void; onCole: () => void; onFiesta: (rt: string) => void }) {
+function GameList({ players, video, onPick, onMesa, onCole, onFiesta, onDibujo }: { players: number; video: boolean; onPick: (id: GameId) => void; onMesa: (tb: string) => void; onCole: () => void; onFiesta: (rt: string) => void; onDibujo: () => void }) {
   const [open, setOpen] = useState<GameId | null>(null);
   return (
     <View style={{ gap: 12 }}>
@@ -130,6 +140,22 @@ function GameList({ players, video, onPick, onMesa, onCole, onFiesta }: { player
               <Text variant="h3">Trivia del colegio</Text>
               <Text variant="small" muted>
                 Matemáticas, lenguaje, inglés, historia, ciencias… o lo que te cargaron tus papás 📚
+              </Text>
+            </View>
+            <Text variant="h2">›</Text>
+          </View>
+        </StickerPress>
+      </Animated.View>
+
+      <Section emoji="✏️" title="Dibuja y adivina" hint="Uno dibuja en su teléfono y el resto escribe la respuesta. ¡Gana el primero!" />
+      <Animated.View entering={FadeInDown.delay(30).springify()}>
+        <StickerPress onPress={onDibujo} label="Dibuja y adivina">
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <Icon emoji="✏️" color={palette.sky} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="h3">Dibuja y adivina</Text>
+              <Text variant="small" muted>
+                Animales, comida, cosas… ¿quién la escribe primero? 🏆
               </Text>
             </View>
             <Text variant="h2">›</Text>
@@ -495,6 +521,31 @@ function ColeSetup({ onStart }: { onStart: (o: ColeOpts) => boolean }) {
           builtins.map((p, i) => row(p, i))
         )}
       </View>
+    </View>
+  );
+}
+
+function DibujoSetup({ players, onStart }: { players: number; onStart: (o: DibujoOpts) => void }) {
+  const [theme, setTheme] = useState('mezcla');
+  const enough = players >= 2;
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={{ gap: 6 }}>
+        <Text variant="bodyBold">Tema de las palabras</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {Object.entries(THEMES).map(([id, t]) => (
+            <Chip key={id} label={t.label} selected={theme === id} onPress={() => setTheme(id)} />
+          ))}
+        </View>
+      </View>
+      <View style={{ gap: 4 }}>
+        {['A uno le toca una palabra secreta y la dibuja', 'Los demás escriben lo que creen que es', 'El primero que acierta gana 2 puntos y quien dibujó, 1', `Cada uno dibuja ${players <= 3 ? 'dos veces' : 'una vez'}`].map((r) => (
+          <Text key={r} variant="small">
+            • {r}
+          </Text>
+        ))}
+      </View>
+      <Button label={enough ? '¡A dibujar! ✏️' : 'Falta 1 amigo 👀'} disabled={!enough} onPress={() => onStart({ theme })} />
     </View>
   );
 }

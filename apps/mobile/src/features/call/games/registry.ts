@@ -1,6 +1,7 @@
 import { noLoDigas, numero, quienSoy } from './logic/forehead';
 import { emojiGame, ppt, trivia } from './logic/quiz';
 import { cole } from './logic/cole';
+import { dibujo } from './logic/dibujo';
 import { fiesta } from './logic/fiesta';
 import { mesa } from './logic/mesa';
 import { basta, mimica, ruleta } from './logic/turns';
@@ -20,6 +21,7 @@ export const GAMES: Record<GameId, GameDef<any>> = {
   mesa,
   cole,
   fiesta,
+  dibujo,
 };
 
 /** Party games that live on the video tiles ("En la llamada"). Board games and the school trivia have their own picker sections. */

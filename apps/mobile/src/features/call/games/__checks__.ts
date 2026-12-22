@@ -3,7 +3,8 @@
  * Not imported by the app. Run: cd apps/mobile && npx tsx src/features/call/games/__checks__.ts
  */
 import { EMOJI_PUZZLES, FORBIDDEN, MIME, TRIVIA, WHO_AM_I, CHALLENGES } from './banks';
-import { applyAction, applyTick, createSession } from './registry';
+import { applyAction, applyTick, createSession, GAMES } from './registry';
+import { decodePoints, DRAW_MS, encodePoints, isNearGuess, isRightGuess, MAX_INK, type DibujoData } from './logic/dibujo';
 import { HIDDEN } from '@/features/arcade/games/cartas/deck';
 import type { OchoState } from '@/features/arcade/games/ocholocos/logic';
 import { getBuiltinPack } from '@/features/learn/content/builtin';
@@ -256,5 +257,55 @@ advance(7000);
 check('cole: next round after the reveal', cd(C).idx === 1 && cd(C).phase === 'q');
 advance(25_000);
 check('cole: timeout reveals without answers', cd(C).idx >= 1 && (cd(C).phase === 'reveal' || cd(C).idx >= 2));
+
+// Dibuja y adivina
+{
+  const D = (x: GameSession) => x.data as DibujoData;
+  check('dibujo: guess normalize (accents, article, plural)', isRightGuess('  Un PLATANO! ', 'Plátano') && isRightGuess('pingüinos', 'Pingüino') && isRightGuess('la sandia', 'Sandía') && !isRightGuess('gat', 'Gato'));
+  check('dibujo: near = one typo', isNearGuess('jirafo', 'Jirafa') && isNearGuess('elefnte', 'Elefante') && !isNearGuess('perro', 'Gato'));
+  check('dibujo: points roundtrip', decodePoints(encodePoints([{ x: 0, y: 1 }, { x: 0.5, y: 0.25 }])).every((p, i) => Math.abs(p.x - [0, 0.5][i]) < 0.001 && Math.abs(p.y - [1, 0.25][i]) < 0.001));
+  let g = createSession('dibujo', 'a', players, ctx(), { theme: 'animales' });
+  const drawer = D(g).drawer;
+  const guessers = players.filter((p) => p !== drawer);
+  const word = D(g).word;
+  check('dibujo: 3 players draw twice', D(g).turnsEach === 2 && D(g).order.length === 3);
+  const priv = GAMES.dibujo.viewFor!(g, guessers[0]);
+  check('dibujo: guessers never get the word', D(priv).word === '' && D(priv).used.length === 0 && D(GAMES.dibujo.viewFor!(g, null)).word === '' && D(GAMES.dibujo.viewFor!(g, drawer)).word === word);
+  check('dibujo: mask hides letters', D(g).mask.every((ch) => ch === '_' || ch === ' ') && D(g).mask.length === word.length);
+  g = act(g, 'stroke', drawer, { c: 1, w: 1, p: encodePoints([{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.5 }]) });
+  g = act(g, 'stroke', guessers[0], { c: 1, w: 1, p: 'AAAAAAAA' });
+  g = act(g, 'stroke', drawer, { c: 99, w: 1, p: 'AAAA' });
+  g = act(g, 'stroke', drawer, { c: 1, w: 1, p: '<script>' });
+  check('dibujo: only the drawer draws valid strokes', D(g).strokes.length === 1);
+  let big = g;
+  for (let i = 0; i < 12; i++) big = act(big, 'stroke', drawer, { c: 0, w: 0, p: 'A'.repeat(1600) });
+  check('dibujo: ink is capped', D(big).ink <= MAX_INK);
+  g = act(g, 'undo', drawer);
+  check('dibujo: undo', D(g).strokes.length === 0 && D(g).ink === 0);
+  g = act(g, 'guess', guessers[0], { text: 'zzz' });
+  g = act(g, 'guess', drawer, { text: word });
+  check('dibujo: wrong guess counted, drawer cannot guess', D(g).tries[guessers[0]] === 1 && D(g).phase === 'draw');
+  now += DRAW_MS * 0.8;
+  g = applyTick(g, ctx());
+  g = applyTick(g, ctx());
+  check('dibujo: hints appear with time', D(g).hints.length >= 1 && D(g).mask.some((ch) => ch !== '_' && ch !== ' '));
+  g = act(g, 'guess', guessers[1], { text: `una ${word.toLowerCase()}` });
+  check('dibujo: first right guess wins +2, drawer +1', D(g).phase === 'reveal' && D(g).winner === guessers[1] && g.scores[guessers[1]] === 2 && g.scores[drawer] === 1);
+  g = act(g, 'guess', guessers[0], { text: word });
+  check('dibujo: no second winner', g.scores[guessers[0]] === 0);
+  now += 5000;
+  g = applyTick(g, ctx());
+  check('dibujo: next drawer, new word', D(g).phase === 'draw' && D(g).drawer !== drawer && D(g).turn === 1 && D(g).strokes.length === 0);
+  for (let i = 0; i < 10 && !g.over; i++) {
+    now += DRAW_MS + 10;
+    g = applyTick(g, ctx());
+    now += 5000;
+    g = applyTick(g, ctx());
+  }
+  check('dibujo: ends after everyone drew twice', g.over && g.winners.includes(guessers[1]));
+  let l = createSession('dibujo', 'a', players, ctx());
+  l = applyAction(l, { type: 'sys:left', from: D(l).drawer }, ctx());
+  check('dibujo: drawer leaves → reveal', D(l).phase === 'reveal' && D(l).winner === null);
+}
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll good 🐼');

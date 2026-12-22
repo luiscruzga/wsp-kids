@@ -1,6 +1,7 @@
 /**
  * Chat card for an Arcade game (message kind 'arcade', "¡Juguemos!"): anyone in the chat opens the game right away,
  * and board games that sync over calls (Mesa) can also be played together in a video call of the same room.
+ * "Pinta y Adivina" opens the call's "Dibuja y adivina", where everyone types the answer on their own phone.
  */
 import { router } from 'expo-router';
 import { Play, Video } from 'lucide-react-native';
@@ -15,12 +16,13 @@ import { gameById } from '../registry';
 export function ArcadeCard({ message, mine, parentView }: { message: Message; mine: boolean; parentView?: boolean }) {
   const id = message.meta?.arcadeId;
   const def = gameById(id);
-  const together = !!id && TABLETOP_IDS.includes(id);
+  const drawTogether = id === 'pinta-adivina';
+  const together = !!id && (TABLETOP_IDS.includes(id) || drawTogether);
   const canPlay = !parentView;
   const color = def?.color ?? palette.sky;
 
   const play = () => router.push(def ? (`/app/arcade/${def.id}` as never) : ('/app/arcade' as never));
-  const playTogether = () => router.push({ pathname: '/app/call/[id]', params: { id: message.roomId, kind: 'video', games: '1' } });
+  const playTogether = () => router.push({ pathname: '/app/call/[id]', params: { id: message.roomId, kind: 'video', games: drawTogether ? 'dibujo' : '1' } });
 
   return (
     <View style={{ width: 240, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, overflow: 'hidden' }}>

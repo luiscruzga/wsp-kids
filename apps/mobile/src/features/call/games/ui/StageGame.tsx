@@ -9,6 +9,7 @@ import { Button, Text } from '@/components/ui';
 import { TURN_BASED_GAMES } from '@/features/arcade/turn-based';
 import { palette, radius } from '@/theme/tokens';
 import type { ColeData } from '../logic/cole';
+import type { DibujoData } from '../logic/dibujo';
 import type { FiestaData } from '../logic/fiesta';
 import type { MesaData } from '../logic/mesa';
 import { GAMES } from '../registry';
@@ -16,6 +17,7 @@ import { RT_GAMES } from '../rt/sims';
 import type { GameSession } from '../types';
 import type { CallGameApi } from '../useCallGame';
 import { ColeStage } from './ColeStage';
+import { DibujoStage } from './DibujoStage';
 import { Countdown, type PeopleMap } from './common';
 import { FiestaStage } from './FiestaStage';
 import { MesaStage } from './MesaStage';
@@ -42,6 +44,11 @@ function meta(s: GameSession): { title: string; emoji: string; color: string; su
     const where = s.over ? '¡Podio!' : d.phase === 'lobby' ? 'Armando equipos' : d.rounds > 1 ? `Ronda ${s.round} de ${d.rounds}` : 'Ronda única';
     return { title: e?.title ?? 'Fiesta en vivo', emoji: e?.emoji ?? '🎉', color: e?.color ?? palette.lime, sub: `Fiesta en vivo · ${where}${bots ? ` · ${bots} bot${bots > 1 ? 's' : ''}` : ''}`, endsAt: null };
   }
+  if (s.game === 'dibujo') {
+    const d = s.data as DibujoData;
+    const total = d.order.length * d.turnsEach;
+    return { title: 'Dibuja y adivina', emoji: '✏️', color: palette.sky, sub: s.over ? '¡Podio!' : `Dibujo ${Math.min(total, d.turn + 1)} de ${total}`, endsAt: !s.over && d.phase === 'draw' ? d.endsAt : null };
+  }
   const def = GAMES[s.game];
   return { title: def.title, emoji: def.emoji, color: def.color, sub: '', endsAt: null };
 }
@@ -66,7 +73,7 @@ export function StageGame({ api, session, people, width }: { api: CallGameApi; s
         {m.endsAt && <Countdown key={m.endsAt} endsAt={m.endsAt} hostNow={api.hostNow} />}
         {api.isHost && !session.over && <Button label="Terminar" size="sm" variant="danger" onPress={api.end} />}
       </View>
-      {session.game === 'mesa' ? <MesaStage api={api} session={session} people={people} /> : session.game === 'cole' ? <ColeStage api={api} session={session} people={people} width={width} /> : session.game === 'fiesta' ? <FiestaStage api={api} session={session} people={people} /> : null}
+      {session.game === 'mesa' ? <MesaStage api={api} session={session} people={people} /> : session.game === 'cole' ? <ColeStage api={api} session={session} people={people} width={width} /> : session.game === 'fiesta' ? <FiestaStage api={api} session={session} people={people} /> : session.game === 'dibujo' ? <DibujoStage api={api} session={session} people={people} width={width} /> : null}
     </Animated.View>
   );
 }
