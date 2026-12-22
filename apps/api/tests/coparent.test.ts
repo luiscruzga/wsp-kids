@@ -80,3 +80,15 @@ describe('sharing a child between adults', () => {
     expect((await call(`/v1/parent/children/${kidId}/guardians`, { token: b })).status).toBe(404);
   });
 });
+
+describe('child settings', () => {
+  it('accepts the whole settings object as the API returns it (childId included)', async () => {
+    const p = await newParent('ajustes@pandi.test');
+    const kid = await call('/v1/parent/children', { method: 'POST', token: p, body: { displayName: 'Horarios', username: 'horarios', password: 'clavepeque1' } });
+    const current = await call(`/v1/parent/children/${kid.body.id}/settings`, { token: p });
+    const r = await call(`/v1/parent/children/${kid.body.id}/settings`, { method: 'PUT', token: p, body: { ...current.body, quietHoursEnabled: true, quietStart: '21:30', quietEnd: '07:00' } });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ childId: kid.body.id, quietHoursEnabled: true, quietStart: '21:30', quietEnd: '07:00' });
+    expect((await call(`/v1/parent/children/${kid.body.id}/settings`, { method: 'PUT', token: p, body: { child: 'x' } })).status).toBe(400);
+  });
+});

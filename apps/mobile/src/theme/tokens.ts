@@ -158,3 +158,6 @@ export function hardShadow(theme: Theme, offset = 4) {
 
 export const breakpoints = { tablet: 768, desktop: 1100 } as const;
 export const motion = { fast: 140, base: 220, slow: 420, spring: { damping: 16, stiffness: 180, mass: 0.8 } } as const;
+
+/** Entrances of overlays (toasts, modals, dialogs): a short ease-out glide, no bounce. */
+export const overlayEnter = { duration: 240 } as const;

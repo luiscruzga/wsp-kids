@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pandi",
     "slug": "pandi",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "default",
     "icon": "./assets/brand/icon.png",
     "scheme": "pandi",

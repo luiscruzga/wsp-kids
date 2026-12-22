@@ -197,11 +197,16 @@ function ControlsTab({ child }: { child: ChildWithSettings }) {
   const set = <K extends keyof ChildSettings>(k: K, v: ChildSettings[K]) => setS((p) => ({ ...p, [k]: v }));
   const dirty = JSON.stringify(s) !== JSON.stringify(child.settings);
 
-  const save = () =>
-    update.mutate(s, {
+  const save = () => {
+    // only what changed (the settings object also carries read-only fields like childId)
+    const changed = Object.fromEntries(
+      (Object.keys(s) as (keyof ChildSettings)[]).filter((k) => k !== 'childId' && JSON.stringify(s[k]) !== JSON.stringify(child.settings[k])).map((k) => [k, s[k]]),
+    ) as Partial<ChildSettings>;
+    return update.mutate(changed, {
       onSuccess: () => toast.success('Controles guardados'),
       onError: (e) => toast.error('No se pudo guardar', errorMessage(e)),
     });
+  };
 
   return (
     <View style={{ gap: 16 }}>

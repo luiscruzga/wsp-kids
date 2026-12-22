@@ -1,11 +1,11 @@
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeOutUp, LinearTransition, SlideInUp } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, FadeOutUp, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius } from '@/theme/tokens';
+import { overlayEnter, radius } from '@/theme/tokens';
 import { Text } from './Text';
 
 type Tone = 'success' | 'error' | 'info' | 'warning';
@@ -97,7 +97,7 @@ function ToastHost() {
       {state.toasts.map((t) => {
         const { bg, Icon } = toneStyle[t.tone];
         return (
-          <Animated.View key={t.id} entering={SlideInUp.springify().damping(15)} exiting={FadeOutUp.duration(200)} layout={LinearTransition}>
+          <Animated.View key={t.id} entering={FadeInDown.duration(overlayEnter.duration).easing(Easing.out(Easing.cubic))} exiting={FadeOutUp.duration(180)} layout={LinearTransition.duration(200)}>
             <Pressable
               onPress={() => {
                 t.onPress?.();

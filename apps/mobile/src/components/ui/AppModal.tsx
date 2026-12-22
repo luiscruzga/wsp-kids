@@ -2,11 +2,11 @@ import { X } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, ZoomIn, ZoomOut } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInUp, FadeOut, FadeOutDown, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius } from '@/theme/tokens';
+import { overlayEnter, radius } from '@/theme/tokens';
 import { IconButton } from './Button';
 import { Text } from './Text';
 import { ToastLayer } from './Toast';
@@ -56,8 +56,9 @@ export function AppModal({
           </Animated.View>
           <View style={[styles.host, sheet ? { justifyContent: 'flex-end' } : { justifyContent: 'center', padding: 24 }]} pointerEvents="box-none">
             <Animated.View
-              entering={sheet ? SlideInDown.springify().damping(18).stiffness(160) : ZoomIn.springify().damping(16)}
-              exiting={sheet ? SlideOutDown.duration(180) : ZoomOut.duration(140)}
+              // soft glide in (no spring overshoot): sheets rise from the bottom, dialogs fade in a few pixels up
+              entering={sheet ? SlideInDown.duration(overlayEnter.duration + 40).easing(Easing.out(Easing.cubic)) : FadeInUp.duration(overlayEnter.duration).easing(Easing.out(Easing.cubic))}
+              exiting={sheet ? SlideOutDown.duration(180) : FadeOutDown.duration(140)}
               accessibilityViewIsModal
               style={[
                 {

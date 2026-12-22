@@ -35,6 +35,7 @@ Fuente de verdad: `apps/mobile/src/theme/tokens.ts`.
 
 ## Movimiento
 - Reanimated con springs (`motion.spring`): entradas `FadeInDown` escalonadas (40–80 ms) en listas, hover con una leve rotación o escala en web.
+- Avisos, modales y diálogos (`Toast`, `AppModal`, `useDialog`) entran con un deslizamiento corto ease-out (`overlayEnter`, ~240 ms), **sin rebote**. Los rebotes con resorte quedan para celebraciones y juegos.
 - **Cambio de tema "wow"**: en web, un círculo que se expande con la View Transitions API más confeti en canvas; en nativo, un círculo con Reanimated más confeti. Se respeta `prefers-reduced-motion`.
 - La landing (`components/landing`) usa animaciones dirigidas por scroll (parallax, sticky phone story, marquee) solo con CSS y DOM.
 

@@ -280,13 +280,16 @@ parentRoutes.put('/children/:id/settings', async (c) => {
         canChangeName: z.boolean(),
         shareActivity: z.boolean(),
         canBuzz: z.boolean(),
+        // read-only, echoed back by clients that send the whole settings object: ignored
+        childId: z.string().optional(),
       })
       .partial()
       .strict(),
   );
+  const { childId: _ignored, ...changes } = input;
   await getSettings(db, child.id);
-  const [s] = await db.update(childSettings).set({ ...input, updatedAt: new Date() }).where(eq(childSettings.childId, child.id)).returning();
-  await audit(db, user.id, 'child.settings', { type: 'user', id: child.id }, input as Record<string, unknown>, c.get('ip'));
+  const [s] = await db.update(childSettings).set({ ...changes, updatedAt: new Date() }).where(eq(childSettings.childId, child.id)).returning();
+  await audit(db, user.id, 'child.settings', { type: 'user', id: child.id }, changes as Record<string, unknown>, c.get('ip'));
   return c.json(toSettings(s!));
 });
 
