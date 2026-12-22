@@ -52,3 +52,15 @@ describe('upsertFromClerk', () => {
     expect(row?.username).toBeNull();
   });
 });
+
+describe('azpAllowed', () => {
+  it('accepts native tokens without azp and only listed web origins', async () => {
+    const { azpAllowed } = await import('../src/auth/clerk.js');
+    const allowed = ['https://pandi-web.vercel.app'];
+    expect(azpAllowed(undefined, allowed)).toBe(true);
+    expect(azpAllowed('', allowed)).toBe(true);
+    expect(azpAllowed('https://pandi-web.vercel.app', allowed)).toBe(true);
+    expect(azpAllowed('https://evil.example', allowed)).toBe(false);
+    expect(azpAllowed('https://anything.example', [])).toBe(true);
+  });
+});

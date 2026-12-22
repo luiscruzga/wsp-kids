@@ -11,14 +11,27 @@ export function clerk(): ClerkClient {
   return client;
 }
 
+/**
+ * Allowed `azp` (authorized party) of a session token. Browsers always send an Origin, so web tokens carry `azp` and
+ * must come from CLERK_AUTHORIZED_PARTIES. The Android app has no Origin and its tokens carry no `azp`: those are
+ * accepted (Clerk's own check would reject them whenever authorizedParties is set).
+ */
+export function azpAllowed(azp: unknown, allowed: string[]): boolean {
+  if (azp === undefined || azp === null || azp === '') return true;
+  return !allowed.length || (typeof azp === 'string' && allowed.includes(azp));
+}
+
 export async function verifyClerkToken(token: string): Promise<string | null> {
   try {
-    const payload = await verifyToken(token, {
-      secretKey: env.clerkSecretKey,
-      authorizedParties: env.clerkAuthorizedParties.length ? env.clerkAuthorizedParties : undefined,
-    });
+    const payload = await verifyToken(token, { secretKey: env.clerkSecretKey });
+    if (!azpAllowed(payload.azp, env.clerkAuthorizedParties)) {
+      console.warn('[clerk] token rejected: authorized party not allowed', JSON.stringify(payload.azp));
+      return null;
+    }
     return typeof payload.sub === 'string' ? payload.sub : null;
-  } catch {
+  } catch (e) {
+    // only the reason (never the token)
+    console.warn('[clerk] token rejected:', (e as { reason?: string })?.reason ?? (e as Error)?.message ?? 'unknown');
     return null;
   }
 }
