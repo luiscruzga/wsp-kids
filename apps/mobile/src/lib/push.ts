@@ -71,10 +71,17 @@ export async function unregisterPush() {
   await prefs.del('pushToken');
 }
 
-/** Deep-link from a tapped notification (data.url = "/app/..."). */
+/** Taps already handled (getLastNotificationResponseAsync returns the same one again after a remount). */
+const handledTaps = new Set<string>();
+
+/** Deep-link from a tapped notification (data.url = "/app/...", filled in by the API for every push). */
 export function listenNotificationTaps(): () => void {
   const handle = (r: Notifications.NotificationResponse | null) => {
-    const url = r?.notification.request.content.data?.url;
+    if (!r) return;
+    const id = r.notification.request.identifier;
+    if (handledTaps.has(id)) return;
+    handledTaps.add(id);
+    const url = r.notification.request.content.data?.url;
     if (typeof url === 'string' && url.startsWith('/')) router.push(url as any);
   };
   Notifications.getLastNotificationResponseAsync().then(handle);

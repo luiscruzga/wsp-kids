@@ -1,9 +1,21 @@
 import { inArray } from 'drizzle-orm';
 import * as webpush from 'web-push';
 import type { DB } from '../db/client.js';
-import { devices, notifications } from '../db/schema.js';
+import { devices, notifications, users } from '../db/schema.js';
 import { env } from '../env.js';
 import { newId } from '../lib/ids.js';
+import { notificationUrl } from './notification-url.js';
+
+type Role = 'admin' | 'parent' | 'child';
+
+async function rolesOf(db: DB, ids: string[]): Promise<Map<string, Role>> {
+  if (!ids.length) return new Map();
+  const rows = await db.select({ id: users.id, role: users.role }).from(users).where(inArray(users.id, ids));
+  return new Map(rows.map((r) => [r.id, r.role as Role]));
+}
+
+/** `data` plus the in-app path to open when tapped (see notification-url.ts). */
+const withUrl = (data: Record<string, unknown>, role: Role | undefined) => ({ ...data, url: notificationUrl(data, role ?? 'child') });
 
 export interface PushPayload {
   title: string;
@@ -33,6 +45,8 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
     const rows = await db.select().from(devices).where(inArray(devices.userId, [...new Set(userIds)]));
     if (!rows.length) return;
     const invalid: string[] = [];
+    const roles = await rolesOf(db, [...new Set(rows.map((d) => d.userId))]);
+    const dataFor = (userId: string) => withUrl(payload.data ?? {}, roles.get(userId));
 
     const expo = rows.filter((d) => d.platform === 'expo');
     for (let i = 0; i < expo.length; i += 100) {
@@ -41,7 +55,7 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
         to: d.token,
         title: payload.title,
         body: payload.body,
-        data: payload.data ?? {},
+        data: dataFor(d.userId),
         sound: 'default',
         priority: payload.priority ?? 'high',
         channelId: payload.channelId ?? 'default',
@@ -74,10 +88,10 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
 
     const web = rows.filter((d) => d.platform === 'web' && d.subscription);
     if (web.length && ensureVapid()) {
-      const body = JSON.stringify({ title: payload.title, body: payload.body, data: payload.data ?? {} });
       await Promise.allSettled(
         web.map(async (d) => {
           try {
+            const body = JSON.stringify({ title: payload.title, body: payload.body, data: dataFor(d.userId) });
             await withTimeout(webpush.sendNotification(d.subscription!, body, { TTL: 3600, urgency: payload.priority === 'high' ? 'high' : 'normal' }), 5000);
           } catch (e) {
             const status = (e as { statusCode?: number }).statusCode;
@@ -104,7 +118,8 @@ export interface NotifyInput {
 export async function notifyUsers(db: DB, userIds: string[], n: NotifyInput, push: boolean | string[] = true, channel: PushPayload['channelId'] = 'default') {
   const ids = [...new Set(userIds)];
   if (!ids.length) return;
-  await db.insert(notifications).values(ids.map((userId) => ({ id: newId(), userId, type: n.type, title: n.title, body: n.body, data: n.data ?? null })));
+  const roles = await rolesOf(db, ids);
+  await db.insert(notifications).values(ids.map((userId) => ({ id: newId(), userId, type: n.type, title: n.title, body: n.body, data: withUrl({ type: n.type, ...(n.data ?? {}) }, roles.get(userId)) })));
   const pushTo = push === true ? ids : Array.isArray(push) ? push : [];
   if (pushTo.length) await sendPush(db, pushTo, { title: n.title, body: n.body, data: { type: n.type, ...(n.data ?? {}) }, channelId: channel, priority: 'high' });
 }
