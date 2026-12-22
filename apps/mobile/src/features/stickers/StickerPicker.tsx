@@ -148,14 +148,13 @@ export function StickerPicker({ visible, onClose, onPick }: { visible: boolean; 
     if (recordMode) {
       if (!clip) return toast.error('Falta el sonido', 'Graba algo primero 🎙️');
       setSending(true);
-      try {
-        const up = await uploadStickerAudio(clip.uri, clip.durationMs);
-        sendPicked(picked, { audioMediaId: up.id, voiceEffect: effect, preview: { ...(picked.kind === 'custom' ? { imageUrl: picked.sticker.imageUrl } : {}), audioUrl: clip.uri, durationMs: clip.durationMs } });
-      } catch (e) {
+      const preview = { ...(picked.kind === 'custom' ? { imageUrl: picked.sticker.imageUrl } : {}), audioUrl: clip.uri, durationMs: clip.durationMs };
+      const up = await uploadStickerAudio(clip.uri, clip.durationMs).catch((e: unknown) => {
         toast.error('No se pudo subir el sonido', errorMessage(e));
-      } finally {
-        setSending(false);
-      }
+        return null;
+      });
+      if (up) sendPicked(picked, { audioMediaId: up.id, voiceEffect: effect, preview });
+      setSending(false);
     } else sendPicked(picked, soundId ? { soundId, voiceEffect: effect } : {});
   };
 

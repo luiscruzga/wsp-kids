@@ -56,9 +56,10 @@ export function OrderBoard({ items, seed, letters, onDone, explanation, advanceM
   const keepRight = () => {
     // keep the correct prefix, return the rest
     const keep: number[] = [];
-    for (let i = 0; i < placed.length; i++) {
-      if (shuffled.find((x) => x.id === placed[i])!.text === items[i]) keep.push(placed[i]!);
-      else break;
+    let i = 0;
+    while (i < placed.length && shuffled.find((x) => x.id === placed[i])!.text === items[i]) {
+      keep.push(placed[i]!);
+      i += 1;
     }
     setPlaced(keep);
     setStatus('playing');

@@ -166,9 +166,12 @@ function Cosmetics({ unlocked, equipped }: { unlocked: string[]; equipped: { tit
     { key: 'badge', label: 'Insignias' },
   ];
   const onPick = async (key: 'title' | 'frame' | 'badge', r: RewardDef) => {
+    const removing = equipped[key] === r.ref;
+    const body = { [key]: removing ? null : r.ref };
+    const msg = removing ? 'Listo, lo quitaste' : `¡Te pusiste ${r.name}! ${r.emoji}`;
     try {
-      await equip.mutateAsync({ [key]: equipped[key] === r.ref ? null : r.ref });
-      toast.success(equipped[key] === r.ref ? 'Listo, lo quitaste' : `¡Te pusiste ${r.name}! ${r.emoji}`);
+      await equip.mutateAsync(body);
+      toast.success(msg);
     } catch (e) {
       toast.error('No se pudo cambiar', errorMessage(e));
     }

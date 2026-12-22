@@ -122,6 +122,13 @@ export function KidTaskList({ tasks }: { tasks: ChoreTask[] }) {
   );
 }
 
+/** Uploads the optional photo; outside the component so the React Compiler can optimize it. */
+async function uploadOptional(img: PreparedImage | null): Promise<string | undefined> {
+  if (!img) return undefined;
+  const media = await uploadImage(img);
+  return media.id;
+}
+
 function TaskDoneModal({ task, onClose }: { task: ChoreTask | null; onClose: () => void }) {
   const toast = useToast();
   const me = useMe();
@@ -134,18 +141,18 @@ function TaskDoneModal({ task, onClose }: { task: ChoreTask | null; onClose: () 
   const submit = async () => {
     if (!task) return;
     setBusy(true);
+    const noteValue = note.trim() || undefined;
     try {
-      const media = img ? await uploadImage(img) : null;
-      await done.mutateAsync({ id: task.id, note: note.trim() || undefined, mediaId: media?.id });
+      const mediaId = await uploadOptional(img);
+      await done.mutateAsync({ id: task.id, note: noteValue, mediaId });
       toast.success('¡Bien! 🌟', 'Tus papás van a revisar tu tarea.');
       setNote('');
       setImg(null);
       onClose();
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

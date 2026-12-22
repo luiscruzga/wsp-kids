@@ -123,8 +123,9 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
   const reducedMotion = useReducedMotion();
   const level = useMundoLevel();
 
-  const world = useRef<World>(newWorld());
-  const history = useRef(newHistory());
+  const [init] = useState(() => ({ world: newWorld(), history: newHistory() }));
+  const world = useRef<World>(init.world);
+  const history = useRef(init.history);
   const scene = useRef<MundoScene | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
@@ -138,8 +139,8 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [ui, setUi] = useState({ count: 0, undo: false, redo: false });
   const [size, setSize] = useState<Area | null>(null);
-  /** Portal whose destination is being chosen (its base key). */
-  const [linking, setLinking] = useState<number | null>(null);
+  /** Portal whose destination is being chosen (its base key, plus what the picker shows). */
+  const [linking, setLinking] = useState<{ base: number; start: number; current: string | null } | null>(null);
   const grewAt = useRef(0);
 
   const sync = () => setUi({ count: world.current.size, undo: history.current.undo.length > 0, redo: history.current.redo.length > 0 });
@@ -179,7 +180,9 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     saveWorld(meta.id, serialize(world.current), world.current.size, thumb);
   };
   const latestSave = useRef(save);
-  latestSave.current = save;
+  useEffect(() => {
+    latestSave.current = save;
+  });
   // leaving the editor: keep the blocks (the scene may already be gone, so no new cover)
   useEffect(() => () => latestSave.current(false), []);
 
@@ -206,6 +209,8 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     scene.current?.setGhost(id && at ? stampEdits(id, at, t) : null);
   };
 
+  const openLink = (base: number) => setLinking({ base, start: world.current.start, current: world.current.portals.get(base) ?? null });
+
   const onTap = (x: number, y: number, w: number, h: number) => {
     const sc = scene.current;
     if (!sc || !loaded) return;
@@ -223,7 +228,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
       const base = hit.cell ? portalBaseKey(world.current, hit.cell.x, hit.cell.y, hit.cell.z) : null;
       if (base !== null) {
         fx.tap();
-        return setLinking(base);
+        return openLink(base);
       }
       if (!hit.place) return fx.bump();
       if (livePortals(world.current).length >= MAX_PORTALS)
@@ -235,7 +240,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
       if (commit(portalEdits(hit.place), 'rise')) {
         fx.haptic('medium');
         fx.play('whoosh');
-        setLinking(cellOfKey(hit.place));
+        openLink(cellOfKey(hit.place));
       }
     } else if (tool === 'quitar') {
       const base = hit.cell ? portalBaseKey(world.current, hit.cell.x, hit.cell.y, hit.cell.z) : null;
@@ -357,7 +362,9 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     toast.success('¡Tu mundo creció! 🌱', `Ahora mide ${a.x1 - a.x0} × ${a.z1 - a.z0} bloques.`);
   };
   const latestArea = useRef(onArea);
-  latestArea.current = onArea;
+  useEffect(() => {
+    latestArea.current = onArea;
+  });
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/app/mundo' as Href));
 
@@ -503,13 +510,13 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
       <PortalPicker
         visible={linking !== null}
         meta={meta}
-        start={world.current.start}
-        current={linking !== null ? (world.current.portals.get(linking) ?? null) : null}
+        start={linking?.start ?? init.world.start}
+        current={linking?.current ?? null}
         onClose={() => setLinking(null)}
         onPick={(target) => {
           if (linking === null) return;
-          if (target) world.current.portals.set(linking, target);
-          else world.current.portals.delete(linking);
+          if (target) world.current.portals.set(linking.base, target);
+          else world.current.portals.delete(linking.base);
           setLinking(null);
           scene.current?.refresh();
           touch();

@@ -25,12 +25,16 @@ export default function ParentTrades() {
         : { title: 'No aprobar', message: 'Cada mascota se queda con su dueño. Les avisaremos a los peques con un mensaje amable.', confirmLabel: 'No aprobar', tone: 'danger' },
     );
     if (!ok) return;
-    try {
-      const r = await decide.mutateAsync({ id: t.id, action });
-      toast.success(action === 'reject' ? 'Intercambio no aprobado' : r.status === 'done' ? 'Listo: las mascotas cambiaron de casa' : r.status === 'cancelled' ? 'Una mascota ya no estaba disponible' : 'Aprobado. Falta la otra familia');
-    } catch (e) {
-      toast.error('No se pudo', errorMessage(e));
+    const res = await decide.mutateAsync({ id: t.id, action }).then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (!res.ok) {
+      toast.error('No se pudo', errorMessage(res.e));
+      return;
     }
+    const r = res.v;
+    toast.success(action === 'reject' ? 'Intercambio no aprobado' : r.status === 'done' ? 'Listo: las mascotas cambiaron de casa' : r.status === 'cancelled' ? 'Una mascota ya no estaba disponible' : 'Aprobado. Falta la otra familia');
   };
 
   const data = list.data;

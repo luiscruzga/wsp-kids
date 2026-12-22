@@ -178,22 +178,28 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const stage = useStage();
   const scale = worldScale(stage.width, stage.height, W, H);
   const px = (u: number) => u * scale;
-  const sim = useRef(initSled(setup.seed, setup.difficulty));
+  const [init] = useState(() => {
+    const s = initSled(setup.seed, setup.difficulty);
+    return {
+      sim: s,
+      stores: {
+        hud: createStore<HudData>({ score: 0, meters: 0, storm: Math.floor(stormGap(s) / 10), flag: Math.ceil((nextFlagX(s) - s.x) / 10) }),
+        rider: createStore<RiderData>({ mood: 'happy', speedy: false }),
+        chunk: createStore(Math.floor((s.x - PANDI_SX) / CH)),
+        phase: createStore(0),
+      },
+      cam: { x: s.x - PANDI_SX, y: groundY(s.terrain, s.x + 30) - H * 0.62 },
+      snow: makeSnow(),
+    };
+  });
+  const stores = init.stores;
+  const sim = useRef(init.sim);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion });
-  const [stores] = useState(() => {
-    const s = sim.current;
-    return {
-      hud: createStore<HudData>({ score: 0, meters: 0, storm: Math.floor(stormGap(s) / 10), flag: Math.ceil((nextFlagX(s) - s.x) / 10) }),
-      rider: createStore<RiderData>({ mood: 'happy', speedy: false }),
-      chunk: createStore(Math.floor((s.x - PANDI_SX) / CH)),
-      phase: createStore(0),
-    };
-  });
-  const cam = useRef({ x: sim.current.x - PANDI_SX, y: groundY(sim.current.terrain, sim.current.x + 30) - H * 0.62 });
-  const snow = useRef(makeSnow());
+  const cam = useRef(init.cam);
+  const snow = useRef(init.snow);
   const hold = useRef(false);
   const latch = useRef(false);
   const ticks = useRef(0);
@@ -250,14 +256,20 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
         if (sx < -14 || sx > W + 14 || used[o.kind] >= PER_OBS || s.gone.includes(o.id)) continue;
         const box = OBS_BOX[o.kind];
         const wob = o.kind === 1 && !reducedMotion ? Math.sin(s.t * 3 + o.x) * 0.05 : 0;
-        writeSprite(buf, SLOT_OBS + o.kind * PER_OBS + used[o.kind]++, sx, o.y - box / 2 + 0.8 - c.y, 1, wob);
+        writeSprite(buf, SLOT_OBS + o.kind * PER_OBS + used[o.kind], sx, o.y - box / 2 + 0.8 - c.y, 1, wob);
+        used[o.kind] += 1;
       }
       for (const p of ch.picks) {
         const sx = p.x - c.x;
         if (sx < -6 || sx > W + 6 || s.gone.includes(p.id)) continue;
         const tw = reducedMotion ? 0 : Math.sin(s.t * 4 + p.x * 0.3);
-        if (p.gold && gold < GOLDS) writeSprite(buf, SLOT_GOLD + gold++, sx, p.y - c.y, 1 + tw * 0.08, tw * 0.15);
-        else if (!p.gold && flake < FLAKES) writeSprite(buf, SLOT_FLAKE + flake++, sx, p.y - c.y + tw * 0.6, 1, s.t * 1.2 + p.x);
+        if (p.gold && gold < GOLDS) {
+          writeSprite(buf, SLOT_GOLD + gold, sx, p.y - c.y, 1 + tw * 0.08, tw * 0.15);
+          gold += 1;
+        } else if (!p.gold && flake < FLAKES) {
+          writeSprite(buf, SLOT_FLAKE + flake, sx, p.y - c.y + tw * 0.6, 1, s.t * 1.2 + p.x);
+          flake += 1;
+        }
       }
     }
     for (let k = 0; k < 3; k++) for (let j = used[k]; j < PER_OBS; j++) hideSprite(buf, SLOT_OBS + k * PER_OBS + j);
@@ -316,7 +328,7 @@ function TrineoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   useFixedLoop(started && !paused && !over, (dt) => {
     const s = sim.current;
-    ticks.current++;
+    ticks.current += 1;
     if (s.over) {
       // the storm rolls over Pandi, who spins away in the snow
       s.stormX += stormSpeed(s) * 1.6 * dt;

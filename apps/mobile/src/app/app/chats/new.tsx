@@ -44,14 +44,14 @@ export default function NewRoom() {
   const create = async () => {
     if (!selected.length) return;
     setSaving(true);
+    const body = { memberIds: selected, name: group ? name.trim() || 'La pandilla' : undefined, emoji, color, ...(group && iconUrl ? { iconUrl } : {}) };
     try {
-      const room = await post<Room>('/v1/rooms', { memberIds: selected, name: group ? name.trim() || 'La pandilla' : undefined, emoji, color, ...(group && iconUrl ? { iconUrl } : {}) });
+      const room = await post<Room>('/v1/rooms', body);
       router.replace(`/app/chats/${room.id}`);
     } catch (e) {
       toast.error('No se pudo crear', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   return (

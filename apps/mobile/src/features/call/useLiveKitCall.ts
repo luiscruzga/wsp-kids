@@ -26,12 +26,24 @@ export const SCREEN_SHARE_SUPPORTED =
 
 export type ScreenShareResult = 'started' | 'stopped' | 'cancelled' | 'unsupported' | 'error';
 
+function screenShareFailure(e: unknown): ScreenShareResult {
+  const name = (e as { name?: string })?.name;
+  const msg = String((e as { message?: string })?.message ?? '').toLowerCase();
+  // Android throws a generic Error when the kid dismisses the system "start recording" dialog
+  if (name === 'NotAllowedError' || name === 'AbortError' || /denied|cancel|permission/.test(msg)) return 'cancelled';
+  if (name === 'NotSupportedError' || name === 'TypeError') return 'unsupported';
+  return 'error';
+}
+
 /** Thin hook over livekit-client's Room shared by Android (react-native-webrtc globals) and web. */
 export function useLiveKitCall(opts: { url?: string; token?: string; video: boolean; hidden: boolean }) {
+  const { url, token, video, hidden } = opts;
   const roomRef = useRef<Room | null>(null);
+  /** The same room as `roomRef`, as state so render can read it (the compiler doesn't allow reading refs while rendering). */
+  const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
   const audioEls = useRef<HTMLMediaElement[]>([]);
   const [, bump] = useState(0);
-  const [state, setState] = useState<CallState>({ status: 'idle', participants: [], speaking: new Set(), micOn: !opts.hidden, camOn: opts.video && !opts.hidden, screenOn: false, error: null });
+  const [state, setState] = useState<CallState>({ status: 'idle', participants: [], speaking: new Set(), micOn: !hidden, camOn: video && !hidden, screenOn: false, error: null });
 
   const refresh = useCallback(() => {
     const room = roomRef.current;
@@ -39,18 +51,19 @@ export function useLiveKitCall(opts: { url?: string; token?: string; video: bool
     const list: Participant[] = [room.localParticipant, ...Array.from(room.remoteParticipants.values())];
     setState((s) => ({
       ...s,
-      participants: opts.hidden ? list.filter((p) => p !== room.localParticipant) : list,
+      participants: hidden ? list.filter((p) => p !== room.localParticipant) : list,
       // the browser's own "Stop sharing" button unpublishes the track: keep the UI in sync
-      screenOn: !opts.hidden && room.localParticipant.isScreenShareEnabled,
+      screenOn: !hidden && room.localParticipant.isScreenShareEnabled,
     }));
     bump((n) => n + 1);
-  }, [opts.hidden]);
+  }, [hidden, bump]);
 
   useEffect(() => {
-    if (!opts.url || !opts.token) return;
+    if (!url || !token) return;
     setupLiveKit();
     const room = new Room({ adaptiveStream: true, dynacast: true });
     roomRef.current = room;
+    setCurrentRoom(room);
     let cancelled = false;
 
     room
@@ -82,15 +95,16 @@ export function useLiveKitCall(opts: { url?: string; token?: string; video: bool
       try {
         setState((s) => ({ ...s, status: 'connecting' }));
         await startAudio();
-        await room.connect(opts.url!, opts.token!);
+        await room.connect(url, token);
         if (cancelled) return;
-        if (!opts.hidden) {
+        if (!hidden) {
           await room.localParticipant.setMicrophoneEnabled(true);
-          if (opts.video) await room.localParticipant.setCameraEnabled(true);
+          if (video) await room.localParticipant.setCameraEnabled(true);
         }
         refresh();
       } catch (e) {
-        setState((s) => ({ ...s, status: 'error', error: (e as Error).message }));
+        const message = (e as Error).message;
+        setState((s) => ({ ...s, status: 'error', error: message }));
       }
     })();
 
@@ -101,56 +115,53 @@ export function useLiveKitCall(opts: { url?: string; token?: string; video: bool
       audioEls.current = [];
       stopAudio();
       roomRef.current = null;
+      setCurrentRoom(null);
     };
-  }, [opts.url, opts.token, opts.video, opts.hidden, refresh]);
+  }, [url, token, video, hidden, refresh]);
 
   const toggleMic = useCallback(async () => {
     const room = roomRef.current;
-    if (!room || opts.hidden) return;
+    if (!room || hidden) return;
     const next = !room.localParticipant.isMicrophoneEnabled;
     await room.localParticipant.setMicrophoneEnabled(next);
     setState((s) => ({ ...s, micOn: next }));
-  }, [opts.hidden]);
+  }, [hidden]);
 
   const toggleCam = useCallback(async () => {
     const room = roomRef.current;
-    if (!room || opts.hidden) return;
+    if (!room || hidden) return;
     const next = !room.localParticipant.isCameraEnabled;
     await room.localParticipant.setCameraEnabled(next);
     setState((s) => ({ ...s, camOn: next }));
     refresh();
-  }, [opts.hidden, refresh]);
+  }, [hidden, refresh]);
 
   const toggleScreen = useCallback(async (): Promise<ScreenShareResult> => {
     const room = roomRef.current;
-    if (!room || opts.hidden) return 'error';
+    if (!room || hidden) return 'error';
     const next = !room.localParticipant.isScreenShareEnabled;
     if (next && !SCREEN_SHARE_SUPPORTED) return 'unsupported';
-    try {
-      await room.localParticipant.setScreenShareEnabled(
+    const failed = await room.localParticipant
+      .setScreenShareEnabled(
         next,
         { audio: true, contentHint: 'motion', resolution: ScreenSharePresets.h1080fps30.resolution, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'include' },
         { screenShareEncoding: ScreenSharePresets.h720fps30.encoding },
+      )
+      .then(
+        () => null,
+        (e: unknown) => ({ e }),
       );
-      refresh();
-      return next ? 'started' : 'stopped';
-    } catch (e) {
-      refresh();
-      const name = (e as { name?: string })?.name;
-      const msg = String((e as { message?: string })?.message ?? '').toLowerCase();
-      // Android throws a generic Error when the kid dismisses the system "start recording" dialog
-      if (name === 'NotAllowedError' || name === 'AbortError' || /denied|cancel|permission/.test(msg)) return 'cancelled';
-      if (name === 'NotSupportedError' || name === 'TypeError') return 'unsupported';
-      return 'error';
-    }
-  }, [opts.hidden, refresh]);
+    refresh();
+    if (failed) return screenShareFailure(failed.e);
+    return next ? 'started' : 'stopped';
+  }, [hidden, refresh]);
 
   const hangup = useCallback(async () => {
     await roomRef.current?.disconnect();
     setState((s) => ({ ...s, status: 'ended' }));
   }, []);
 
-  return { ...state, room: roomRef.current, toggleMic, toggleCam, toggleScreen, hangup };
+  return { ...state, room: currentRoom, toggleMic, toggleCam, toggleScreen, hangup };
 }
 
 export function screenPublication(p: Participant) {

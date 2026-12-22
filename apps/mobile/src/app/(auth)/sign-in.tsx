@@ -8,9 +8,19 @@ import { CodeStep } from '@/components/layout/CodeStep';
 import { Avatar, Button, Text, TextField, useToast } from '@/components/ui';
 import { errorMessage } from '@/lib/api';
 import type { User } from '@/lib/api-types';
-import { useAuthApi } from '@/lib/auth';
+import { type AuthApi, useAuthApi } from '@/lib/auth';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
+
+/** Fuera del componente para que el React Compiler no se salte la pantalla (`?.` dentro de un try). */
+async function quickSignIn(auth: AuthApi, identifier: string): Promise<{ ok: true } | { ok: false; error: unknown }> {
+  try {
+    await auth.quickSignIn?.(identifier);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
 
 export default function SignIn() {
   const auth = useAuthApi();
@@ -39,9 +49,8 @@ export default function SignIn() {
       else router.replace('/app');
     } catch (e) {
       setError(errorMessage(e));
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   if (step === 'code') {
@@ -115,12 +124,9 @@ export default function SignIn() {
               <Pressable
                 key={u.id}
                 onPress={async () => {
-                  try {
-                    await auth.quickSignIn?.(u.email ?? u.username ?? '');
-                    router.replace('/app');
-                  } catch (e) {
-                    toast.error('No se pudo entrar', errorMessage(e));
-                  }
+                  const r = await quickSignIn(auth, u.email ?? u.username ?? '');
+                  if (r.ok) router.replace('/app');
+                  else toast.error('No se pudo entrar', errorMessage(r.error));
                 }}
                 style={({ pressed }) => ({
                   alignItems: 'center',

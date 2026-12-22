@@ -15,9 +15,14 @@ import { K } from './logic';
 
 const INK = palette.ink;
 let nextId = 1;
+function newSvgId() {
+  const id = `cf${nextId}`;
+  nextId += 1;
+  return id;
+}
 /** Unique gradient ids per SVG instance (web shares one DOM id space). */
 function useSvgId() {
-  const [id] = useState(() => `cf${nextId++}`);
+  const [id] = useState(newSvgId);
   return id;
 }
 

@@ -2,7 +2,7 @@
  * Topos traviesos: whack the Topitos, grab the golden ones and never touch Pinchito.
  * Solo or 2-player split screen (the top board faces the other kid on phones).
  */
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Pressable, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
@@ -26,23 +26,44 @@ interface HoleView {
   gen: number;
 }
 const viewOf = (b: ToposBoard): HoleView[] => b.holes.map((h) => ({ kind: h.kind, phase: h.phase, gen: h.gen }));
-const keyOf = (v: HoleView[]) => v.map((h) => `${h.kind}${h.phase[0]}${h.gen}`).join('|');
+
+/**
+ * Next views for every board, reusing the previous objects (and arrays) for holes that didn't change so
+ * the memoized `Hole`s and `BoardView`s skip re-rendering. Returns null when nothing changed.
+ */
+function nextViews(prev: HoleView[][], boards: ToposBoard[]): HoleView[][] | null {
+  let changed = false;
+  const out = boards.map((b, bi) => {
+    const pb = prev[bi] ?? [];
+    let boardChanged = false;
+    const arr = b.holes.map((h, i) => {
+      const p = pb[i];
+      if (p && p.kind === h.kind && p.phase === h.phase && p.gen === h.gen) return p;
+      boardChanged = true;
+      return { kind: h.kind, phase: h.phase, gen: h.gen };
+    });
+    if (!boardChanged) return pb;
+    changed = true;
+    return arr;
+  });
+  return changed ? out : null;
+}
 
 /* ───────────── one hole ───────────── */
 
-function Hole({ view, size, onWhack, reducedMotion, disabled }: { view: HoleView; size: number; onWhack: (e: GestureResponderEvent) => void; reducedMotion: boolean; disabled: boolean }) {
+const Hole = memo(function Hole({ index, view, size, onWhack, reducedMotion, disabled }: { index: number; view: HoleView; size: number; onWhack: (i: number, e: GestureResponderEvent) => void; reducedMotion: boolean; disabled: boolean }) {
   const rise = useSharedValue(0);
   const j = useJuicy({ reducedMotion });
   const stars = useSharedValue(0);
   const up = view.phase === 'up' || view.phase === 'bonked';
 
   useEffect(() => {
-    rise.value = reducedMotion ? withTiming(up ? 1 : 0, { duration: 90 }) : up ? withSpring(1, { damping: 15, stiffness: 320, mass: 0.7 }) : withTiming(0, { duration: 160 });
+    rise.set(reducedMotion ? withTiming(up ? 1 : 0, { duration: 90 }) : up ? withSpring(1, { damping: 15, stiffness: 320, mass: 0.7 }) : withTiming(0, { duration: 160 }));
     if (view.phase === 'up') j.stretch(0.25);
     if (view.phase === 'bonked') {
       j.squash(0.4);
-      stars.value = 0;
-      stars.value = withTiming(1, { duration: 550 });
+      stars.set(0);
+      stars.set(withTiming(1, { duration: 550 }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.phase, view.gen, reducedMotion]);
@@ -54,7 +75,7 @@ function Hole({ view, size, onWhack, reducedMotion, disabled }: { view: HoleView
   const holeW = size * 0.86;
   return (
     <Pressable
-      onPressIn={onWhack}
+      onPressIn={(e) => onWhack(index, e)}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={up ? (view.kind === PINCHITO ? 'Pinchito, ¡no lo toques!' : view.kind === ORO ? 'Topito dorado' : 'Topito') : 'Hoyo vacío'}
@@ -79,13 +100,34 @@ function Hole({ view, size, onWhack, reducedMotion, disabled }: { view: HoleView
       </Animated.View>
     </Pressable>
   );
-}
+});
 
 /* ───────────── a 3×3 board ───────────── */
 
-function BoardView({ views, size, onWhack, player, score, reducedMotion, disabled, flipped }: { views: HoleView[]; size: number; onWhack: (i: number, e: GestureResponderEvent) => void; player?: PlayerProfile; score?: number; reducedMotion: boolean; disabled: boolean; flipped?: boolean }) {
+const BoardView = memo(function BoardView({
+  bi,
+  views,
+  size,
+  onWhack,
+  player,
+  score,
+  reducedMotion,
+  disabled,
+  flipped,
+}: {
+  bi: number;
+  views: HoleView[];
+  size: number;
+  onWhack: (bi: number, i: number, e: GestureResponderEvent) => void;
+  player?: PlayerProfile;
+  score?: number;
+  reducedMotion: boolean;
+  disabled: boolean;
+  flipped?: boolean;
+}) {
   const { theme } = useTheme();
   const cell = Math.floor((size - 20) / 3);
+  const whackHole = (i: number, e: GestureResponderEvent) => onWhack(bi, i, e);
   return (
     <View style={{ alignItems: 'center', gap: 6, transform: [{ rotate: flipped ? '180deg' : '0deg' }] }}>
       {player && (
@@ -110,12 +152,12 @@ function BoardView({ views, size, onWhack, player, score, reducedMotion, disable
         }}
       >
         {views.map((v, i) => (
-          <Hole key={i} view={v} size={cell} reducedMotion={reducedMotion} disabled={disabled} onWhack={(e) => onWhack(i, e)} />
+          <Hole key={i} index={i} view={v} size={cell} reducedMotion={reducedMotion} disabled={disabled} onWhack={whackHole} />
         ))}
       </View>
     </View>
   );
-}
+});
 
 /* ───────────── game ───────────── */
 
@@ -127,10 +169,14 @@ function ToposGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       ? setup.players.slice(0, 2)
       : [setup.players[0], { name: 'Pandi Bot', emoji: '🤖', color: palette.sky, cpu: true }]
     : setup.players.slice(0, 1);
-  const boards = useRef(players.map(() => initBoard(setup.seed, setup.difficulty)));
-  const [views, setViews] = useState(() => boards.current.map(viewOf));
-  const keys = useRef(views.map(keyOf));
-  const [hud, setHud] = useState({ time: ROUND, scores: players.map(() => 0) });
+  const [init] = useState(() => {
+    const bs = players.map(() => initBoard(setup.seed, setup.difficulty));
+    return { boards: bs, views: bs.map(viewOf) };
+  });
+  const boards = useRef(init.boards);
+  const [views, setViews] = useState(init.views);
+  const viewsRef = useRef(init.views);
+  const [hud, setHud] = useState(() => ({ time: ROUND, scores: init.boards.map(() => 0) }));
   const hudKey = useRef('');
   const [started, setStarted] = useState(false);
   const [over, setOver] = useState(false);
@@ -176,10 +222,9 @@ function ToposGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   };
 
   const sync = () => {
-    const next = boards.current.map(viewOf);
-    const nk = next.map(keyOf);
-    if (nk.some((k, i) => k !== keys.current[i])) {
-      keys.current = nk;
+    const next = nextViews(viewsRef.current, boards.current);
+    if (next) {
+      viewsRef.current = next;
       setViews(next);
     }
     const t = Math.ceil(boards.current[0].time);
@@ -263,13 +308,14 @@ function ToposGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
             {(multi && portrait ? [1, 0] : players.map((_, i) => i)).map((bi) => (
               <BoardView
                 key={bi}
+                bi={bi}
                 views={views[bi]}
                 size={boardSize}
                 reducedMotion={reducedMotion}
                 disabled={!started || paused || over || !!players[bi].cpu}
-                onWhack={(i, e) => onWhack(bi, i, e)}
+                onWhack={onWhack}
                 player={multi ? players[bi] : undefined}
-                score={hud.scores[bi]}
+                score={multi ? hud.scores[bi] : undefined}
                 flipped={multi && portrait && bi === 1 && !players[1].cpu}
               />
             ))}

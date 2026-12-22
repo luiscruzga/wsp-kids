@@ -56,15 +56,15 @@ export default function ShareLink() {
   const send = async () => {
     if (!url || !target || !preview.data) return;
     setSending(true);
+    const body = { kind: 'link', url, body: caption.trim() || undefined, clientId: `sl-${Date.now()}` };
     try {
-      await post(`/v1/rooms/${target}/messages`, { kind: 'link', url, body: caption.trim() || undefined, clientId: `sl-${Date.now()}` });
+      await post(`/v1/rooms/${target}/messages`, body);
       toast.success('¡Enviado! 🎬');
       router.replace(`/app/chats/${target}`);
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   const fake: Message | null = preview.data

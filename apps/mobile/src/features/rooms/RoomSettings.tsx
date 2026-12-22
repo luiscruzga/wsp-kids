@@ -21,6 +21,15 @@ import { LockTag } from '@/features/progress/ui';
 type Scope = 'me' | 'room';
 type Section = 'fondo' | 'sala';
 
+/** Pick a photo and upload it; null if the kid cancels. Outside the component so the React Compiler can optimize it. */
+async function pickAndUpload(onStart: () => void): Promise<string | null> {
+  const img = await pickImage();
+  if (!img) return null;
+  onStart();
+  const media = await uploadPublicImage(img);
+  return media.url;
+}
+
 function Swatch({ wallpaper, label, selected, onPress, animated, lockLevel }: { wallpaper: Wallpaper; label: string; selected: boolean; onPress: () => void; animated?: boolean; lockLevel?: number | null }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -83,37 +92,34 @@ export function RoomSettings({ room, visible, onClose }: { room: Room; visible: 
 
   const apply = async (wallpaper: Wallpaper | null) => {
     setBusy(true);
+    const done = wallpaper ? (scope === 'room' ? '¡Fondo nuevo para todos! 🎨' : '¡Fondo nuevo! Solo tú lo ves 🎨') : 'Fondo quitado';
     try {
       const updated = await put<Room>(`/v1/rooms/${room.id}/wallpaper`, { scope, wallpaper });
       qc.setQueryData(['room', room.id], updated);
       qc.invalidateQueries({ queryKey: ['rooms'] });
       qc.invalidateQueries({ queryKey: ['room', room.id] });
-      toast.success(wallpaper ? (scope === 'room' ? '¡Fondo nuevo para todos! 🎨' : '¡Fondo nuevo! Solo tú lo ves 🎨') : 'Fondo quitado');
+      toast.success(done);
     } catch (e) {
       toast.error('No se pudo cambiar el fondo', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const uploadPhoto = async () => {
     try {
-      const img = await pickImage();
-      if (!img) return;
-      setBusy(true);
-      const media = await uploadPublicImage(img);
-      await apply({ kind: 'photo', value: media.url });
+      const url = await pickAndUpload(() => setBusy(true));
+      if (url) await apply({ kind: 'photo', value: url });
     } catch (e) {
       toast.error('No se pudo subir', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const saveRoom = async () => {
     setBusy(true);
+    const body = { name: name.trim() || room.name, emoji: icon.emoji, color, iconUrl: icon.iconUrl };
     try {
-      const updated = await patch<Room>(`/v1/rooms/${room.id}`, { name: name.trim() || room.name, emoji: icon.emoji, color, iconUrl: icon.iconUrl });
+      const updated = await patch<Room>(`/v1/rooms/${room.id}`, body);
       qc.setQueryData(['room', room.id], updated);
       qc.invalidateQueries({ queryKey: ['rooms'] });
       qc.invalidateQueries({ queryKey: ['room', room.id] });
@@ -121,9 +127,8 @@ export function RoomSettings({ room, visible, onClose }: { room: Room; visible: 
       onClose();
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

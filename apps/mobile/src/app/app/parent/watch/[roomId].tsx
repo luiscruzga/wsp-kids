@@ -58,8 +58,9 @@ export default function WatchRoom() {
 
   const sendNotice = async () => {
     setSending(true);
+    const body = { preset, text: preset === 'custom' ? text.trim() : undefined };
     try {
-      await post(`/v1/parent/rooms/${roomId}/notice`, { preset, text: preset === 'custom' ? text.trim() : undefined });
+      await post(`/v1/parent/rooms/${roomId}/notice`, body);
       toast.success('Aviso enviado a la sala 📣');
       setNotice(false);
       setText('');
@@ -67,9 +68,8 @@ export default function WatchRoom() {
       qc.invalidateQueries({ queryKey: ['parent'] });
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   const r = room.data;

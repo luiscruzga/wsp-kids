@@ -31,6 +31,15 @@ export const ANIMATED = ['1f602', '1f923', '1f60e', '1f973', '1f929', '1f60d', '
 
 type Tab = 'emoji' | 'animated' | 'games' | 'gifs' | 'photo';
 
+/** Pick a photo and upload it; null if the kid cancels. Outside the component so the React Compiler can optimize it. */
+async function pickAndUpload(onStart: () => void): Promise<string | null> {
+  const img = await pickImage();
+  if (!img) return null;
+  onStart();
+  const media = await uploadPublicImage(img);
+  return media.url;
+}
+
 function Cell({ selected, onPress, children, label }: { selected?: boolean; onPress: () => void; children: React.ReactNode; label: string }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -170,16 +179,12 @@ export function IconPicker({ visible, onClose, value, onChange }: { visible: boo
             loading={uploading}
             onPress={async () => {
               try {
-                const img = await pickImage();
-                if (!img) return;
-                setUploading(true);
-                const media = await uploadPublicImage(img);
-                choose({ emoji: '🖼️', iconUrl: media.url });
+                const url = await pickAndUpload(() => setUploading(true));
+                if (url) choose({ emoji: '🖼️', iconUrl: url });
               } catch (e) {
                 toast.error('No se pudo subir', errorMessage(e));
-              } finally {
-                setUploading(false);
               }
+              setUploading(false);
             }}
           />
         </View>

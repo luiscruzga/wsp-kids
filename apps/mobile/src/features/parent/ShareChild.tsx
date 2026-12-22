@@ -27,9 +27,8 @@ export function ShareCode({ childId, childName }: { childId: string; childName: 
       setInvite(await post<Invite>(`/v1/parent/children/${childId}/coparent-invite`));
     } catch (e) {
       toast.error('No se pudo generar', errorMessage(e));
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   if (!invite) return <Button label="Generar código para otro adulto" icon={KeyRound} variant="secondary" onPress={generate} loading={loading} />;

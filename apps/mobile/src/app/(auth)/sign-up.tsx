@@ -37,9 +37,8 @@ export default function SignUp() {
       setStep('code');
     } catch (err) {
       setErrors({ general: errorMessage(err) });
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   if (step === 'code') {

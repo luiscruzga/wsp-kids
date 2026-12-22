@@ -48,9 +48,8 @@ export function CodeStep({
     } catch (e) {
       setError(errorMessage(e));
       setCode('');
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   return (

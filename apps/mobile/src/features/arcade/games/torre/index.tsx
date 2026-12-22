@@ -13,7 +13,7 @@ import type { GameDef, GameProps } from '../../types';
 import { fmt, HudRow, PlayerScores, StatPill, TurnBanner, useStage } from '../../ui/kit';
 import { StartOverlay, starsFor, UP_KEYS, useWebKeys, worldScale } from '../atrapa/ui';
 import { ThumbBob, useFieldOrigin } from '../char-common';
-import { BH, drop, floors, initTower, stepTower, topOf, towerRanking, TW, type Block } from './logic';
+import { BH, drop, floors, initTower, stepTower, topOf, towerRanking, TW, type Block, type TowerState } from './logic';
 
 const VH = 130;
 const GROUND = 12;
@@ -51,7 +51,7 @@ function BlockView({ b, k, scale, land }: { b: Block; k: number; scale: number; 
   );
 }
 
-function FallingPiece({ x, w, k, color, scale, dir, onDone }: { x: number; w: number; k: number; color: number; scale: number; dir: number; onDone: () => void }) {
+function FallingPiece({ id, x, w, k, color, scale, dir, onDone }: Piece & { scale: number; onDone: (id: number) => void }) {
   const t = useSharedValue(0);
   const done = useRef(onDone);
   useEffect(() => {
@@ -59,9 +59,9 @@ function FallingPiece({ x, w, k, color, scale, dir, onDone }: { x: number; w: nu
   });
   useEffect(() => {
     t.set(withTiming(1, { duration: 900, easing: Easing.in(Easing.quad) }));
-    const h = setTimeout(() => done.current(), 950);
+    const h = setTimeout(() => done.current(id), 950);
     return () => clearTimeout(h);
-  }, [t]);
+  }, [t, id]);
   const style = useAnimatedStyle(() => ({ opacity: 1 - t.value * 0.6, transform: [{ translateX: dir * t.value * 18 * scale }, { translateY: t.value * 90 * scale }, { rotate: `${dir * t.value * 120}deg` }] }));
   return (
     <Animated.View
@@ -80,41 +80,111 @@ interface Piece {
   dir: number;
 }
 
+/** What the screen shows of a tower. `blocks` is a copy (the sim pushes into its own array), its items are shared and never mutated. */
+interface TowerView {
+  blocks: Block[];
+  out: boolean;
+  score: number;
+  combo: number;
+}
+/** Small snapshot published to React after every drop; the sliding position lives in a shared value. */
+interface TorreView {
+  current: number;
+  over: boolean;
+  mw: number;
+  towers: TowerView[];
+  /** `${player}-${floor}` of the block that just landed (gets the squash). */
+  landed: string;
+}
+
+function snapshot(s: TowerState, landed: string): TorreView {
+  return {
+    current: s.current,
+    over: s.over,
+    mw: s.mw,
+    towers: s.towers.map((t) => ({ blocks: t.blocks.slice(), out: t.out, score: t.score, combo: t.combo })),
+    landed,
+  };
+}
+
+const camFor = (k: number) => Math.max(0, (k + 3) * BH - (VH - GROUND) * 0.6);
+
+/** Sun fixed in the sky (does not follow the camera). */
+function Sun({ scale }: { scale: number }) {
+  return <View style={{ position: 'absolute', left: 70 * scale, top: 10 * scale, width: 16 * scale, height: 16 * scale, borderRadius: 8 * scale, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink }} />;
+}
+
+/** Clouds and ground: static scenery inside the camera layer. */
+function Scenery({ scale }: { scale: number }) {
+  return (
+    <>
+      {/* clouds high up give a sense of height */}
+      {[1, 2, 3, 4].map((i) => (
+        <View key={i} style={{ position: 'absolute', left: ((i * 37) % 80) * scale, top: (VH - 60 - i * 70) * scale, width: 22 * scale, height: 8 * scale, borderRadius: 4 * scale, backgroundColor: palette.cream, borderWidth: 2, borderColor: palette.ink, opacity: 0.9 }} />
+      ))}
+      <View style={{ position: 'absolute', left: -4, right: -4, top: (VH - GROUND) * scale, height: (GROUND + 200) * scale, backgroundColor: palette.lime, borderTopWidth: 2, borderColor: palette.ink }} />
+    </>
+  );
+}
+
+function TowerBlocks({ blocks, owner, landed, scale, reducedMotion }: { blocks: Block[]; owner: number; landed: string; scale: number; reducedMotion: boolean }) {
+  return (
+    <>
+      {blocks.map((b, k) => (
+        <BlockView key={`${owner}-${k}`} b={b} k={k} scale={scale} land={!reducedMotion && landed === `${owner}-${k}`} />
+      ))}
+    </>
+  );
+}
+
+function RiderCritter({ size, color, mood, style }: { size: number; color: string; mood: Mood; style: ReturnType<typeof useJuicy>['style'] }) {
+  return (
+    <Animated.View style={style}>
+      <Critter size={size} look={{ body: 'round', color, ears: 'cat', pattern: 'belly', accent: palette.cream }} mood={mood} shadow={false} />
+    </Animated.View>
+  );
+}
+
 function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const { theme } = useTheme();
   const stage = useStage();
   const players = setup.players;
   const turnos = players.length > 1;
-  const sim = useRef(initTower(players.length, setup.seed, setup.difficulty));
+  const [init] = useState(() => initTower(players.length, setup.seed, setup.difficulty));
+  const sim = useRef(init);
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
   const rider = useJuicy({ idle: 'breathe', reducedMotion });
-  const mx = useSharedValue(sim.current.mx);
+  const mx = useSharedValue(init.mx);
   const cam = useSharedValue(0);
   const pieceId = useRef(0);
   const landed = useRef('');
+  const finish = useRef(onFinish);
+  const [view, setView] = useState<TorreView>(() => snapshot(init, ''));
   const [started, setStarted] = useState(false);
-  const [version, setVersion] = useState(0);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const [mood, setMood] = useState<Mood>('happy');
   const [ending, setEnding] = useState(false);
 
-  const s = sim.current;
-  const tower = s.towers[s.current];
-  const top = floors(tower);
+  useEffect(() => {
+    finish.current = onFinish;
+  });
+
+  const tower = view.towers[view.current];
+  const top = tower.blocks.length - 1;
   const scale = worldScale(stage.width - 8, stage.height - 8, TW, VH);
   const px = (u: number) => u * scale;
 
-  const camFor = (k: number) => Math.max(0, (k + 3) * BH - (VH - GROUND) * 0.6);
+  const camTarget = camFor(top);
   useEffect(() => {
-    cam.set(reducedMotion ? camFor(top) : withSpring(camFor(top), { damping: 16, stiffness: 120 }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [top, s.current, version]);
+    cam.set(reducedMotion ? camTarget : withSpring(camTarget, { damping: 16, stiffness: 120 }));
+  }, [camTarget, view, reducedMotion, cam]);
 
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateY: cam.value * scale }] }));
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: mx.value * scale }] }));
 
-  useFixedLoop(started && !paused && !s.over, (dt) => {
+  useFixedLoop(started && !paused && !view.over, (dt) => {
+    const s = sim.current;
     stepTower(s, dt);
     mx.set(s.mx);
   });
@@ -122,12 +192,18 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   /** Popups start under the block that just landed and barely rise: the row where the next block slides stays clear. */
   const below = (x: number, y: number) => field.toLayer(x, y + px(BH * 2) + 24);
 
-  const handle = () => {
+  const addPiece = (p: Omit<Piece, 'id'>) => {
+    pieceId.current += 1;
+    const id = pieceId.current;
+    setPieces((ps) => [...ps.slice(-4), { id, ...p }]);
+  };
+
+  const handle = (s: TowerState) => {
     for (const e of s.events) {
       const k = e.floor;
       if (e.type === 'perfect' || e.type === 'trim') landed.current = `${e.player}-${k}`;
       const ex = px(e.x);
-      const ey = px(floorTop(k) + BH / 2) + cam.value * scale;
+      const ey = px(floorTop(k) + BH / 2) + cam.get() * scale;
       switch (e.type) {
         case 'perfect': {
           const t = s.towers[e.player];
@@ -149,16 +225,16 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
           break;
         }
         case 'trim': {
+          const tb = topOf(s.towers[e.player]);
           fx.play('drop');
           fx.play('bump', { volume: 0.6 });
           rider.wobble();
           juice.shake(3);
           juice.comboReset();
-          emitter.burst(ex, ey, { count: 8, colors: [COLORS[topOf(s.towers[e.player]).color % COLORS.length], palette.cream], speed: px(50), gravity: px(160), size: px(2) });
-          const id = ++pieceId.current;
-          setPieces((ps) => [...ps.slice(-4), { id, x: e.x, w: e.w, k, color: topOf(s.towers[e.player]).color, dir: e.x > topOf(s.towers[e.player]).x ? 1 : -1 }]);
+          emitter.burst(ex, ey, { count: 8, colors: [COLORS[tb.color % COLORS.length], palette.cream], speed: px(50), gravity: px(160), size: px(2) });
+          addPiece({ x: e.x, w: e.w, k, color: tb.color, dir: e.x > tb.x ? 1 : -1 });
           setMood('wow');
-          const p = below(px(topOf(s.towers[e.player]).x), ey);
+          const p = below(px(tb.x), ey);
           juice.popup('+10', p.x, p.y, { color: palette.cream, rise: LOW_RISE });
           break;
         }
@@ -168,8 +244,7 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
           juice.shake(9);
           juice.flash(palette.danger, 0.2);
           rider.hit(1);
-          const id = ++pieceId.current;
-          setPieces((ps) => [...ps.slice(-4), { id, x: e.x, w: e.w, k, color: 0, dir: e.x > TW / 2 ? 1 : -1 }]);
+          addPiece({ x: e.x, w: e.w, k, color: 0, dir: e.x > TW / 2 ? 1 : -1 });
           emitter.smoke(ex, ey);
           setMood('dizzy');
           break;
@@ -198,36 +273,39 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       fx.play('go');
       return;
     }
+    const s = sim.current;
     if (paused || s.over || ending) return;
     drop(s);
     mx.set(s.mx);
-    handle();
-    setVersion((v) => v + 1);
+    handle(s);
+    setView(snapshot(s, landed.current));
   };
+
+  const removePiece = (id: number) => setPieces((ps) => ps.filter((x) => x.id !== id));
 
   useEffect(() => {
     if (mood === 'happy' || mood === 'dizzy') return;
     const t = setTimeout(() => setMood('happy'), 700);
     return () => clearTimeout(t);
-  }, [mood, version]);
+  }, [mood, view]);
 
   useEffect(() => {
     if (!ending) return;
     const t = setTimeout(() => {
+      const s = sim.current;
       if (!turnos) {
         const tw = s.towers[0];
         const f = floors(tw);
-        onFinish({ score: tw.score, won: f > 0, stars: starsFor(f, 8, 18, 30), summary: `¡Tu torre llegó a ${f} ${f === 1 ? 'piso' : 'pisos'}! Mejor racha perfecta: x${tw.bestCombo}` });
+        finish.current({ score: tw.score, won: f > 0, stars: starsFor(f, 8, 18, 30), summary: `¡Tu torre llegó a ${f} ${f === 1 ? 'piso' : 'pisos'}! Mejor racha perfecta: x${tw.bestCombo}` });
       } else {
         const ranking = towerRanking(s);
         const w = ranking[0];
         const tie = ranking.length > 1 && floors(s.towers[ranking[1]]) === floors(s.towers[w]) && s.towers[ranking[1]].score === s.towers[w].score;
-        onFinish({ ranking, draw: tie, won: true, summary: tie ? '¡Empate de torres!' : `${players[w].emoji} ${players[w].name} construyó ${floors(s.towers[w])} pisos` });
+        finish.current({ ranking, draw: tie, won: true, summary: tie ? '¡Empate de torres!' : `${players[w].emoji} ${players[w].name} construyó ${floors(s.towers[w])} pisos` });
       }
     }, 1400);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ending]);
+  }, [ending, turnos, players]);
 
   useWebKeys((code) => {
     if (code === 'Space' || code === 'Enter' || UP_KEYS.includes(code)) {
@@ -237,16 +315,17 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     return false;
   });
 
-  const player = players[s.current];
-  const topBlock = topOf(tower);
-  const riderCritter = <Critter size={px(16)} look={{ body: 'round', color: player?.color ?? palette.tangerine, ears: 'cat', pattern: 'belly', accent: palette.cream }} mood={mood} shadow={false} />;
+  const player = players[view.current];
+  const topBlock = tower.blocks[top];
+  const riderColor = player?.color ?? palette.tangerine;
+  const scores = view.towers.map((t) => (t.out ? `${t.blocks.length - 1} 🏁` : t.blocks.length - 1));
 
   return (
     <View style={{ flex: 1, gap: 8, paddingVertical: 8 }}>
       {turnos ? (
         <>
-          <PlayerScores players={players} scores={s.towers.map((t) => (t.out ? `${floors(t)} 🏁` : floors(t)))} current={s.over ? undefined : s.current} />
-          {!s.over && <TurnBanner player={player} text={`Turno de ${player.name} · ¡toca para soltar!`} />}
+          <PlayerScores players={players} scores={scores} current={view.over ? undefined : view.current} />
+          {!view.over && <TurnBanner player={player} text={`Turno de ${player.name} · ¡toca para soltar!`} />}
         </>
       ) : (
         <HudRow>
@@ -261,30 +340,24 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
             <Pressable onPressIn={doDrop} accessibilityRole="button" accessibilityLabel="Toca para soltar el bloque">
               <View style={{ width: px(TW) + 4, height: px(VH) + 4, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sky, overflow: 'hidden', boxShadow: `4px 4px 0px ${theme.colors.shadow}` }}>
                 {/* sky decoration */}
-                <View style={{ position: 'absolute', left: px(70), top: px(10), width: px(16), height: px(16), borderRadius: px(8), backgroundColor: palette.sunshine, borderWidth: 2, borderColor: palette.ink }} />
+                <Sun scale={scale} />
                 <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: px(TW), height: px(VH) }, camStyle]}>
-                  {/* clouds high up give a sense of height */}
-                  {[1, 2, 3, 4].map((i) => (
-                    <View key={i} style={{ position: 'absolute', left: px((i * 37) % 80), top: px(VH - 60 - i * 70), width: px(22), height: px(8), borderRadius: px(4), backgroundColor: palette.cream, borderWidth: 2, borderColor: palette.ink, opacity: 0.9 }} />
-                  ))}
-                  <View style={{ position: 'absolute', left: -4, right: -4, top: px(VH - GROUND), height: px(GROUND + 200), backgroundColor: palette.lime, borderTopWidth: 2, borderColor: palette.ink }} />
-                  {tower.blocks.map((b, k) => (
-                    <BlockView key={`${s.current}-${k}`} b={b} k={k} scale={scale} land={!reducedMotion && landed.current === `${s.current}-${k}`} />
-                  ))}
+                  <Scenery scale={scale} />
+                  <TowerBlocks blocks={tower.blocks} owner={view.current} landed={view.landed} scale={scale} reducedMotion={reducedMotion} />
                   {pieces.map((p) => (
-                    <FallingPiece key={p.id} {...p} scale={scale} onDone={() => setPieces((ps) => ps.filter((x) => x.id !== p.id))} />
+                    <FallingPiece key={p.id} {...p} scale={scale} onDone={removePiece} />
                   ))}
-                  {!s.over && !tower.out && started && (
-                    <Animated.View style={[{ position: 'absolute', left: -px(s.mw / 2), top: px(floorTop(top + 1)), width: px(s.mw), height: px(BH), borderRadius: radius.sm * 0.6, borderWidth: 2, borderColor: palette.ink, backgroundColor: COLORS[(top + 1) % COLORS.length] }, moving]}>
+                  {!view.over && !tower.out && started && (
+                    <Animated.View style={[{ position: 'absolute', left: -px(view.mw / 2), top: px(floorTop(top + 1)), width: px(view.mw), height: px(BH), borderRadius: radius.sm * 0.6, borderWidth: 2, borderColor: palette.ink, backgroundColor: COLORS[(top + 1) % COLORS.length] }, moving]}>
                       {/* the rider travels on the sliding block, so the landing spot is always in view */}
-                      <View pointerEvents="none" style={{ position: 'absolute', left: px(s.mw / 2 - 8) - 2, top: -px(15) - 2 }}>
-                        <Animated.View style={rider.style}>{riderCritter}</Animated.View>
+                      <View pointerEvents="none" style={{ position: 'absolute', left: px(view.mw / 2 - 8) - 2, top: -px(15) - 2 }}>
+                        <RiderCritter size={px(16)} color={riderColor} mood={mood} style={rider.style} />
                       </View>
                     </Animated.View>
                   )}
-                  {(s.over || tower.out || !started) && (
+                  {(view.over || tower.out || !started) && (
                     <View pointerEvents="none" style={{ position: 'absolute', left: px(topBlock.x - 8), top: px(floorTop(top) - 15) }}>
-                      <Animated.View style={rider.style}>{riderCritter}</Animated.View>
+                      <RiderCritter size={px(16)} color={riderColor} mood={mood} style={rider.style} />
                     </View>
                   )}
                 </Animated.View>

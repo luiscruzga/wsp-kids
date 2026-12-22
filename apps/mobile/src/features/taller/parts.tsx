@@ -97,17 +97,17 @@ export function IdeaModal({ visible, onClose, base, onResult }: { visible: boole
     }
     setBusy(true);
     setError(null);
-    try {
-      const r = await generateFromIdea(gen.mutateAsync, text, base);
+    const r = await generateFromIdea(gen.mutateAsync, text, base).catch((e: unknown) => {
+      setError(errorMessage(e));
+      return null;
+    });
+    if (r) {
       if (r.source === 'local' && r.reason) toast.show({ title: base ? '¡Listo, lo cambié!' : '¡Listo, tu juego!', message: LOCAL_REASON_TEXT[r.reason] });
       else toast.success(base ? '¡Listo, lo cambié! ✨' : '¡Tu juego está listo! ✨');
       onResult(r);
       onClose();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

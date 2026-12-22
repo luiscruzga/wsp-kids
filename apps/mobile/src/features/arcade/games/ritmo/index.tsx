@@ -2,7 +2,7 @@
  * Ritmo Pandi: tap the lanes when the notes reach the line. Original synthesized songs,
  * Pandi dances to the beat. Notes are Sprites fed from a shared buffer (no per-frame renders).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
 
@@ -48,18 +48,19 @@ interface DancerApi {
   miss(): void;
 }
 
-function Dancer({ api, size, reducedMotion }: { api: { current: DancerApi | null }; size: number; reducedMotion: boolean }) {
+function Dancer({ ref, size, reducedMotion }: { ref: Ref<DancerApi>; size: number; reducedMotion: boolean }) {
   const j = useJuicy({ reducedMotion });
   const [mood, setMood] = useState<Mood>('happy');
   const moodTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const side = useRef(1);
-  useEffect(() => {
+  useEffect(() => () => clearTimeout(moodTimer.current), []);
+  useImperativeHandle(ref, () => {
     const setFor = (m: Mood, ms: number) => {
       setMood(m);
       clearTimeout(moodTimer.current);
       moodTimer.current = setTimeout(() => setMood('happy'), ms);
     };
-    api.current = {
+    return {
       beat: () => {
         side.current = -side.current;
         j.squash(0.1);
@@ -73,7 +74,6 @@ function Dancer({ api, size, reducedMotion }: { api: { current: DancerApi | null
         setFor('sad', 650);
       },
     };
-    return () => clearTimeout(moodTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
@@ -115,8 +115,7 @@ function LanePad({ lane, lanes, scale, flash, onTap }: { lane: number; lanes: nu
 
 function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const stage = useStage();
-  const songRef = useRef(makeSong(setup.variant ?? 'bambu', setup.difficulty));
-  const song = songRef.current;
+  const [song] = useState(() => makeSong(setup.variant ?? 'bambu', setup.difficulty));
   const lanes = song.lanes;
   const score = useRef(newScore());
   const songT = useRef(0);
@@ -156,7 +155,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       const y = HIT_Y - (dtn / song.travel) * (HIT_Y - TOP);
       const s = n.judged === 3 ? 0.75 : 0.85 + 0.25 * (1 - Math.max(0, dtn) / song.travel);
       writeSprite(buf, slot, (n.lane + 0.5) * laneW, y, s, n.judged === 3 ? 0.6 : 0, n.judged === 3 ? TINT.ink : LANE_TINT[n.lane]);
-      slot++;
+      slot += 1;
     }
     while (slot < NOTE_SLOTS) { hideSprite(buf, slot); slot += 1; }
     push();
@@ -224,7 +223,8 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       last = t;
       const st = songT.current;
       while (beatIdx.current < song.beats.length && song.beats[beatIdx.current].t <= st) {
-        const b = song.beats[beatIdx.current++];
+        const b = song.beats[beatIdx.current];
+        beatIdx.current += 1;
         fx.play(b.kind, { volume: b.kind === 'hat' ? 0.5 : 0.8 });
         if (b.kind === 'kick') dancer.current?.beat();
       }
@@ -274,6 +274,13 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
 
+  const start = () => {
+    measure();
+    setStarted(true);
+    fx.play('go');
+    juice.banner(song.info.name, { emoji: song.info.emoji });
+  };
+
   useWebKeys((code) => {
     const lane = keymap.findIndex((ks) => ks.includes(code));
     if (lane < 0) return false;
@@ -284,13 +291,6 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
     tap(lane);
     return true;
   });
-
-  const start = () => {
-    measure();
-    setStarted(true);
-    fx.play('go');
-    juice.banner(song.info.name, { emoji: song.info.emoji });
-  };
 
   const px = (u: number) => u * scale;
   const mult = multiplier(hud.combo);
@@ -307,7 +307,7 @@ function RitmoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
           <>
             <View style={{ height: dancerH, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 12 }}>
               <Text style={{ fontSize: dancerH * 0.3 }}>{song.info.emoji}</Text>
-              <Dancer api={dancer} size={dancerH} reducedMotion={reducedMotion} />
+              <Dancer ref={dancer} size={dancerH} reducedMotion={reducedMotion} />
               <View style={{ width: 90, gap: 4, paddingBottom: 10 }}>
                 <Text variant="tiny" numberOfLines={1}>
                   {song.info.name}

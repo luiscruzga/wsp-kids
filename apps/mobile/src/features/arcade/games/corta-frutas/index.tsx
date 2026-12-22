@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, Platform, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { Platform, View, type ViewStyle } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, ZoomIn, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 
@@ -121,12 +122,12 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   const stage = useStage();
   const scale = worldScale(stage.width, stage.height, W, H);
   const px = (u: number) => u * scale;
-  const sim = useRef(initCut(setup.seed, setup.difficulty, mode));
+  const [init] = useState(() => initCut(setup.seed, setup.difficulty, mode));
+  const sim = useRef(init);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
   const body = useJuicy({ reducedMotion, idle: 'breathe' });
-  const origin = useRef({ x: 0, y: 0 });
   const stroke = useRef({ on: false, x: 0, y: 0, len: 0, whoosh: 0 });
   const points = useRef<{ x: number; y: number; t: number }[]>([]);
   const trailDraw = useRef<((t: TrailDraw) => void) | null>(null);
@@ -144,7 +145,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   const [say, setSay] = useState<string | null>(null);
   const [frozen, setFrozen] = useState(false);
   const [frenzy, setFrenzy] = useState(false);
-  const [hud, setHud] = useState({ score: 0, lives: sim.current.lives, level: 1, time: Math.ceil(timeLeft(sim.current)), best: 0 });
+  const [hud, setHud] = useState({ score: 0, lives: init.lives, level: 1, time: Math.ceil(timeLeft(init)), best: 0 });
 
   useEffect(() => {
     shown.current = kinds;
@@ -247,7 +248,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
       for (const e of s.events) {
         switch (e.type) {
           case 'slice': {
-            slices++;
+            slices += 1;
             const look = LOOK[e.kind ?? 0];
             fx.play('splash', { pitch: 0.85 + ((e.kind ?? 0) % 4) * 0.12, volume: 0.8 });
             const a = e.angle ?? 0;
@@ -385,26 +386,21 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
   }, [over]);
 
   /* ───────── swipe input ───────── */
-  const measure = () => {
-    field.measure();
-    fieldRef.current?.measureInWindow((x: number, y: number) => {
-      origin.current = { x, y };
-    });
-  };
-  const toWorld = (e: GestureResponderEvent) => ({
-    x: (e.nativeEvent.pageX - origin.current.x - 2) / (scale || 1),
-    y: (e.nativeEvent.pageY - origin.current.y - 2) / (scale || 1),
+  // gesture coords are relative to the field view; the play field has a 2 px border
+  const toWorld = (e: { x: number; y: number }) => ({
+    x: (e.x - 2) / (scale || 1),
+    y: (e.y - 2) / (scale || 1),
   });
   const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const playing = started && !paused && !ending && !over;
-  const down = (e: GestureResponderEvent) => {
-    measure();
+  const down = (e: { x: number; y: number }) => {
+    field.measure();
     if (!playing) return;
     const p = toWorld(e);
     stroke.current = { on: true, x: p.x, y: p.y, len: 0, whoosh: 0 };
     points.current = [{ x: p.x, y: p.y, t: nowMs() }];
   };
-  const move = (e: GestureResponderEvent) => {
+  const move = (e: { x: number; y: number }) => {
     const st = stroke.current;
     if (!st.on || !playing) return;
     const p = toWorld(e);
@@ -425,23 +421,14 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
     stroke.current.on = false;
     endSwipe(sim.current);
   };
-  const live = useRef({ playing, down, move, up });
-  useEffect(() => {
-    live.current = { playing, down, move, up };
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    enabled: playing,
+    onBegin: (e) => down(e),
+    onUpdate: (e) => move(e),
+    onFinalize: () => up(),
   });
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => live.current.playing,
-        onMoveShouldSetPanResponder: () => live.current.playing,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (e) => live.current.down(e),
-        onPanResponderMove: (e) => live.current.move(e),
-        onPanResponderRelease: () => live.current.up(),
-        onPanResponderTerminate: () => live.current.up(),
-      }),
-    [],
-  );
   // a pause in the middle of a swipe ends it
   useEffect(() => {
     if (paused) up();
@@ -473,45 +460,49 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
       </HudRow>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }} onLayout={stage.onLayout}>
         {scale > 0 && (
-          <View ref={fieldRef} collapsable={false} onLayout={measure} style={webStyle} {...pan.panHandlers} accessibilityLabel="Tabla de picar: desliza el dedo para cortar las frutas">
-            <PlayField W={W} H={H} scale={scale} frame={frame} bg="#D9A066">
-              <Board w={px(W)} h={px(H)} />
-              {Array.from({ length: MAX_STAINS }, (_, i) => (
-                <StainSlot key={`st${i}`} frame={frame} slot={SLOT_STAIN + i} scale={scale} kind={kinds.st[i]} />
-              ))}
-              <View pointerEvents="none" style={{ position: 'absolute', left: px(3), bottom: px(1), alignItems: 'flex-start' }}>
-                {say && (
-                  <Animated.View entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12)} exiting={FadeOut.duration(150)} style={{ marginLeft: px(10), marginBottom: 2 }}>
-                    <Bubble>
-                      <Text variant="tiny" color={palette.ink}>
-                        {say}
-                      </Text>
-                    </Bubble>
-                  </Animated.View>
-                )}
-                <Animated.View style={body.style}>
-                  <ChefPandi size={px(24)} mood={mood} />
-                </Animated.View>
+          <View>
+            <GestureDetector gesture={pan}>
+              <View ref={fieldRef} collapsable={false} onLayout={field.onLayout} style={webStyle} accessibilityLabel="Tabla de picar: desliza el dedo para cortar las frutas">
+                <PlayField W={W} H={H} scale={scale} frame={frame} bg="#D9A066">
+                  <Board w={px(W)} h={px(H)} />
+                  {Array.from({ length: MAX_STAINS }, (_, i) => (
+                    <StainSlot key={`st${i}`} frame={frame} slot={SLOT_STAIN + i} scale={scale} kind={kinds.st[i]} />
+                  ))}
+                  <View pointerEvents="none" style={{ position: 'absolute', left: px(3), bottom: px(1), alignItems: 'flex-start' }}>
+                    {say && (
+                      <Animated.View entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12)} exiting={FadeOut.duration(150)} style={{ marginLeft: px(10), marginBottom: 2 }}>
+                        <Bubble>
+                          <Text variant="tiny" color={palette.ink}>
+                            {say}
+                          </Text>
+                        </Bubble>
+                      </Animated.View>
+                    )}
+                    <Animated.View style={body.style}>
+                      <ChefPandi size={px(24)} mood={mood} />
+                    </Animated.View>
+                  </View>
+                  {Array.from({ length: MAX_HALVES }, (_, i) => (
+                    <HalfSlot key={`h${i}`} frame={frame} slot={SLOT_HALF + i} scale={scale} kind={kinds.h[i]} />
+                  ))}
+                  {Array.from({ length: MAX_FRUITS }, (_, i) => (
+                    <FruitSlot key={`f${i}`} frame={frame} slot={SLOT_FRUIT + i} scale={scale} kind={kinds.f[i]} />
+                  ))}
+                  <Trail w={px(W)} h={px(H)} onReady={onTrailReady} />
+                  <ParticleLayer emitter={emitter} />
+                  {frozen && (
+                    <Animated.View entering={FadeIn.duration(250)} exiting={FadeOut.duration(400)} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(77,168,255,0.2)', borderWidth: px(1.6), borderColor: 'rgba(255,255,255,0.7)' }}>
+                      <Text style={{ position: 'absolute', left: px(3), top: px(2), fontSize: px(7) }}>❄️</Text>
+                      <Text style={{ position: 'absolute', right: px(3), top: px(2), fontSize: px(6) }}>❄️</Text>
+                      <Text style={{ position: 'absolute', right: px(4), bottom: px(3), fontSize: px(7) }}>❄️</Text>
+                    </Animated.View>
+                  )}
+                  {frenzy && (
+                    <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(400)} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderWidth: px(1.4), borderColor: palette.bubblegum, borderStyle: 'dashed' }} />
+                  )}
+                </PlayField>
               </View>
-              {Array.from({ length: MAX_HALVES }, (_, i) => (
-                <HalfSlot key={`h${i}`} frame={frame} slot={SLOT_HALF + i} scale={scale} kind={kinds.h[i]} />
-              ))}
-              {Array.from({ length: MAX_FRUITS }, (_, i) => (
-                <FruitSlot key={`f${i}`} frame={frame} slot={SLOT_FRUIT + i} scale={scale} kind={kinds.f[i]} />
-              ))}
-              <Trail w={px(W)} h={px(H)} onReady={onTrailReady} />
-              <ParticleLayer emitter={emitter} />
-              {frozen && (
-                <Animated.View entering={FadeIn.duration(250)} exiting={FadeOut.duration(400)} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(77,168,255,0.2)', borderWidth: px(1.6), borderColor: 'rgba(255,255,255,0.7)' }}>
-                  <Text style={{ position: 'absolute', left: px(3), top: px(2), fontSize: px(7) }}>❄️</Text>
-                  <Text style={{ position: 'absolute', right: px(3), top: px(2), fontSize: px(6) }}>❄️</Text>
-                  <Text style={{ position: 'absolute', right: px(4), bottom: px(3), fontSize: px(7) }}>❄️</Text>
-                </Animated.View>
-              )}
-              {frenzy && (
-                <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(400)} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderWidth: px(1.4), borderColor: palette.bubblegum, borderStyle: 'dashed' }} />
-              )}
-            </PlayField>
+            </GestureDetector>
             {!started && (
               <StartOverlay
                 emoji="🍉"

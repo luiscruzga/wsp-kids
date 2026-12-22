@@ -49,9 +49,8 @@ function GameForm({ game, visible, onClose }: { game: Game | null; visible: bool
       onClose();
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   return (

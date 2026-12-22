@@ -3,7 +3,8 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Brush, Camera, Check, ImagePlus, Maximize, RotateCcw, Save, Wand2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, useWindowDimensions, View } from 'react-native';
+import { Platform, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Svg, { Polygon, Rect as SvgRect } from 'react-native-svg';
 
 import { Button, Card, Chip, EmptyState, PandiLoader, Screen, Segmented, SectionTitle, Switch, Text, useToast } from '@/components/ui';
@@ -48,18 +49,19 @@ export default function SkinFromImage() {
     const u = await pickImageUri({ camera });
     if (!u) return;
     setLoading(true);
-    try {
-      const img = await loadImageRGBA(u);
-      setUri(u);
-      setSrc(img);
-      setQuad(guessQuad(img));
-      setStep('crop');
-    } catch (e) {
+    const img = await loadImageRGBA(u).catch((e: unknown) => {
       console.warn('[skin-from-image] load failed', e);
+      return null;
+    });
+    setLoading(false);
+    if (!img) {
       toast.error('No pudimos abrir esa imagen', 'Prueba con otra foto 🙂');
-    } finally {
-      setLoading(false);
+      return;
     }
+    setUri(u);
+    setSrc(img);
+    setQuad(guessQuad(img));
+    setStep('crop');
   };
 
   const goAdjust = () => {
@@ -248,8 +250,6 @@ function CornerCropper({ uri, img, quad, onChange, maxWidth }: { uri: string; im
   const w = maxWidth;
   const h = (w * img.h) / img.w;
   const k = w / img.w;
-  const latest = useRef(quad);
-  latest.current = quad;
   return (
     <View style={{ alignSelf: 'center', width: w, height: h }}>
       <Image source={{ uri }} style={{ width: w, height: h, borderRadius: radius.sm }} contentFit="fill" />
@@ -265,7 +265,7 @@ function CornerCropper({ uri, img, quad, onChange, maxWidth }: { uri: string; im
           y={p[1] * k}
           color={theme.colors.border}
           onMove={(x, y) => {
-            const q = [...latest.current] as [Pt, Pt, Pt, Pt];
+            const q = [...quad] as [Pt, Pt, Pt, Pt];
             q[i] = [Math.max(0, Math.min(img.w, x / k)), Math.max(0, Math.min(img.h, y / k))];
             onChange(q);
           }}
@@ -276,40 +276,34 @@ function CornerCropper({ uri, img, quad, onChange, maxWidth }: { uri: string; im
 }
 
 function Corner({ x, y, onMove, color }: { x: number; y: number; onMove: (x: number, y: number) => void; color: string }) {
-  const start = useRef<[number, number]>([x, y]);
-  const pos = useRef<[number, number]>([x, y]);
-  pos.current = [x, y];
-  const cb = useRef(onMove);
-  cb.current = onMove;
-  const [responder] = useState(() =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        start.current = pos.current;
-      },
-      onPanResponderMove: (_e, g) => cb.current(start.current[0] + g.dx, start.current[1] + g.dy),
-    }),
-  );
+  const start = useRef<[number, number]>([0, 0]);
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: () => {
+      start.current = [x, y];
+    },
+    onUpdate: (e) => onMove(start.current[0] + e.translationX, start.current[1] + e.translationY),
+  });
   return (
-    <View
-      {...responder.panHandlers}
-      accessibilityRole="adjustable"
-      accessibilityLabel="Esquina del recorte"
-      style={{
-        position: 'absolute',
-        left: x - HANDLE / 2,
-        top: y - HANDLE / 2,
-        width: HANDLE,
-        height: HANDLE,
-        borderRadius: HANDLE / 2,
-        backgroundColor: palette.sunshine,
-        borderWidth: 3,
-        borderColor: color,
-        boxShadow: `2px 2px 0px ${color}`,
-        cursor: 'grab',
-      } as object}
-    />
+    <GestureDetector gesture={pan}>
+      <View
+        accessibilityRole="adjustable"
+        accessibilityLabel="Esquina del recorte"
+        style={{
+          position: 'absolute',
+          left: x - HANDLE / 2,
+          top: y - HANDLE / 2,
+          width: HANDLE,
+          height: HANDLE,
+          borderRadius: HANDLE / 2,
+          backgroundColor: palette.sunshine,
+          borderWidth: 3,
+          borderColor: color,
+          boxShadow: `2px 2px 0px ${color}`,
+          cursor: 'grab',
+        } as object}
+      />
+    </GestureDetector>
   );
 }

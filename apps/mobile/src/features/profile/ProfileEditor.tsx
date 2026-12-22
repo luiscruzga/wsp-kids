@@ -57,22 +57,28 @@ export function ProfileEditor({ me }: { me: Me }) {
 
   const save = async () => {
     setError(null);
-    try {
-      const res = await update.mutateAsync({
-        ...(trimmed !== me.displayName ? { displayName: trimmed } : {}),
-        ...(statusChanged ? { status: emoji || text.trim() ? { emoji, text: text.trim(), expiresIn: expiry === 'never' ? null : expiry } : null } : {}),
-        ...(bio.trim() !== (me.bio ?? '') ? { bio: bio.trim() || null } : {}),
-      });
+    const body = {
+      ...(trimmed !== me.displayName ? { displayName: trimmed } : {}),
+      ...(statusChanged ? { status: emoji || text.trim() ? { emoji, text: text.trim(), expiresIn: expiry === 'never' ? null : expiry } : null } : {}),
+      ...(bio.trim() !== (me.bio ?? '') ? { bio: bio.trim() || null } : {}),
+    };
+    const r = await update.mutateAsync(body).then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (r.ok) {
+      const res = r.v;
       setExpiry('never');
       if (res.nameRequest) toast.show({ title: 'Les preguntamos a tus papás ✉️', message: `Cuando aprueben, te llamarás "${res.nameRequest.newValue}".`, tone: 'info', duration: 5000 });
       else toast.success('¡Perfil actualizado! ✨');
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'inappropriate') {
-        const field = (e.details as { field?: string } | undefined)?.field;
-        setError({ field, message: e.message });
-        toast.show({ title: 'Ups… 🙊', message: e.message, tone: 'warning', duration: 5000 });
-      } else toast.error('No se pudo guardar', errorMessage(e));
+      return;
     }
+    const e = r.e;
+    if (e instanceof ApiError && e.code === 'inappropriate') {
+      const field = (e.details as { field?: string } | undefined)?.field;
+      setError({ field, message: e.message });
+      toast.show({ title: 'Ups… 🙊', message: e.message, tone: 'warning', duration: 5000 });
+    } else toast.error('No se pudo guardar', errorMessage(e));
   };
 
   const pending = me.pendingNameChange;

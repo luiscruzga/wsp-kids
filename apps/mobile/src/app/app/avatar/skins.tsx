@@ -121,18 +121,18 @@ function BuiltinModal({ skin, onClose }: { skin: BuiltinSkin | null; onClose: ()
   const img = builtinSkinImg(skin.id);
   const use = async () => {
     setBusy(true);
+    const base = normalizeConfig(mine.data?.config);
     try {
       const media = await uploadPng(img);
       const created = await m.create.mutateAsync({ name: skin.name, mediaId: media.id, source: 'template', shared: false });
-      await saveAvatar.mutateAsync({ config: { ...normalizeConfig(mine.data?.config), skinId: created.id } });
+      await saveAvatar.mutateAsync({ config: { ...base, skinId: created.id } });
       toast.success(`¡Ahora eres ${skin.name}! ${skin.emoji}`);
       onClose();
       router.push('/app/avatar');
     } catch (e) {
       toast.error('No se pudo usar', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   return (
     <AppModal visible={!!skin} onClose={onClose} title={`${skin.emoji} ${skin.name}`} subtitle="Skin de la galería Pandi" maxWidth={560}>

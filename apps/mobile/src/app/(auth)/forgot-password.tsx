@@ -28,9 +28,8 @@ export default function ForgotPassword() {
       setStep('code');
     } catch (e) {
       setError(errorMessage(e));
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   if (step === 'code') {

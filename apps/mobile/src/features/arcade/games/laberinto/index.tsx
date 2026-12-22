@@ -34,31 +34,50 @@ const Walls = memo(function Walls({ maze, scale }: { maze: number; scale: number
   return <>{cells}</>;
 });
 
-const Items = memo(function Items({ items, scale }: { items: number[]; version: number; scale: number }) {
-  return (
-    <>
-      {items.map((v, k) => {
-        if (!v) return null;
-        const x = k % COLS;
-        const y = Math.floor(k / COLS);
-        return v === 1 ? (
-          <Text key={k} style={{ position: 'absolute', left: x * scale, top: y * scale, width: scale, textAlign: 'center', fontSize: scale * 0.42, lineHeight: scale, color: palette.sunshine }}>
-            ★
-          </Text>
-        ) : (
-          <View key={k} style={{ position: 'absolute', left: x * scale + scale * 0.12, top: y * scale + scale * 0.12, width: scale * 0.76, height: scale * 0.76, borderRadius: scale * 0.38, backgroundColor: palette.cream, borderWidth: 2, borderColor: palette.ink, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: scale * 0.45, lineHeight: scale * 0.6 }}>🌈</Text>
-          </View>
-        );
-      })}
-    </>
+/** One star or rainbow; memoized so eating one item doesn't redraw the rest. */
+const Item = memo(function Item({ v, k, scale }: { v: number; k: number; scale: number }) {
+  const x = k % COLS;
+  const y = Math.floor(k / COLS);
+  return v === 1 ? (
+    <Text style={{ position: 'absolute', left: x * scale, top: y * scale, width: scale, textAlign: 'center', fontSize: scale * 0.42, lineHeight: scale, color: palette.sunshine }}>★</Text>
+  ) : (
+    <View style={{ position: 'absolute', left: x * scale + scale * 0.12, top: y * scale + scale * 0.12, width: scale * 0.76, height: scale * 0.76, borderRadius: scale * 0.38, backgroundColor: palette.cream, borderWidth: 2, borderColor: palette.ink, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontSize: scale * 0.45, lineHeight: scale * 0.6 }}>🌈</Text>
+    </View>
   );
 });
+
+/** Items come from an immutable snapshot (published only when one is eaten or the level changes). */
+const Items = memo(function Items({ items, scale }: { items: readonly number[]; scale: number }) {
+  return <>{items.map((v, k) => (v ? <Item key={k} v={v} k={k} scale={scale} /> : null))}</>;
+});
+
+function packMaze(s: ReturnType<typeof initMaze>, buf: number[]) {
+  const p = posOf(s.pandi);
+  const tilt = s.pandi.dir === 1 ? 0.12 : s.pandi.dir === 3 ? -0.12 : 0;
+  writeSprite(buf, SLOT_PANDI, p.x + 0.5, p.y + 0.5, 1, tilt);
+  for (let i = 0; i < 4; i++) {
+    const n = s.nubis[i];
+    if (!n) {
+      hideSprite(buf, slotNubi(i, false));
+      hideSprite(buf, slotNubi(i, true));
+      continue;
+    }
+    const np = posOf(n);
+    const bob = Math.sin(s.t * 5 + i) * 0.06;
+    const flicker = n.state === 'sleepy' && s.sleepy < 2 && Math.floor(s.t * 8) % 2 === 0;
+    const sleepy = n.state === 'sleepy' && !flicker;
+    const homeScale = n.state === 'home' ? 0.8 : 1;
+    writeSprite(buf, slotNubi(i, sleepy), np.x + 0.5, np.y + 0.5 + bob, homeScale, bob);
+    hideSprite(buf, slotNubi(i, !sleepy));
+  }
+}
 
 function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const stage = useStage();
   const { width: winW } = useWindowDimensions();
-  const sim = useRef(initMaze(setup.seed, setup.difficulty));
+  const [init] = useState(() => initMaze(setup.seed, setup.difficulty));
+  const sim = useRef(init);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
@@ -69,41 +88,24 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
   const [ending, setEnding] = useState(false);
   const [over, setOver] = useState(false);
   const [mood, setMood] = useState<Mood>('happy');
-  const [maze, setMaze] = useState(sim.current.maze);
-  const [itemsVersion, setItemsVersion] = useState(0);
-  const [hud, setHud] = useState({ score: 0, lives: 3, level: 1, stars: sim.current.starsLeft });
+  const [maze, setMaze] = useState(init.maze);
+  const [items, setItems] = useState<readonly number[]>(() => init.items.slice());
+  const [hud, setHud] = useState({ score: 0, lives: 3, level: 1, stars: init.starsLeft });
 
   const side = winW >= 820;
   const pad = side ? 0 : 160;
   const scale = worldScale(stage.width - 8 - (side ? 190 : 0), stage.height - pad - 8, COLS, ROWS);
 
   const pack = () => {
-    const s = sim.current;
-    const p = posOf(s.pandi);
-    const tilt = s.pandi.dir === 1 ? 0.12 : s.pandi.dir === 3 ? -0.12 : 0;
-    writeSprite(buf, SLOT_PANDI, p.x + 0.5, p.y + 0.5, 1, tilt);
-    for (let i = 0; i < 4; i++) {
-      const n = s.nubis[i];
-      if (!n) {
-        hideSprite(buf, slotNubi(i, false));
-        hideSprite(buf, slotNubi(i, true));
-        continue;
-      }
-      const np = posOf(n);
-      const bob = Math.sin(s.t * 5 + i) * 0.06;
-      const flicker = n.state === 'sleepy' && s.sleepy < 2 && Math.floor(s.t * 8) % 2 === 0;
-      const sleepy = n.state === 'sleepy' && !flicker;
-      const homeScale = n.state === 'home' ? 0.8 : 1;
-      writeSprite(buf, slotNubi(i, sleepy), np.x + 0.5, np.y + 0.5 + bob, homeScale, bob);
-      hideSprite(buf, slotNubi(i, !sleepy));
-    }
+    packMaze(sim.current, buf);
     push();
   };
 
   useEffect(() => {
-    pack();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    packMaze(sim.current, buf);
+    push();
+  }, [buf, push]);
+
 
   const want = (d: Dir) => {
     if (!started) {
@@ -116,7 +118,7 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
 
   useFixedLoop(started && !paused && !over, (dt) => {
     const s = sim.current;
-    ticks.current++;
+    ticks.current += 1;
     if (s.over) {
       pack();
       return;
@@ -186,7 +188,7 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
         }
       }
       s.events.length = 0;
-      if (itemsChanged) setItemsVersion((v) => v + 1);
+      if (itemsChanged) setItems(s.items.slice());
     }
     pack();
     const key = `${s.score}|${s.lives}|${s.level}|${s.starsLeft}`;
@@ -236,7 +238,6 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
     },
   });
 
-  const s = sim.current;
   return (
     <View style={{ flex: 1, gap: 8, paddingVertical: 8 }}>
       <HudRow>
@@ -252,7 +253,7 @@ function LaberintoGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps
               <View accessible accessibilityLabel="Laberinto: desliza el dedo o usa las flechas para mover a Pandi">
                 <PlayField W={COLS} H={ROWS} scale={scale} frame={frame} bg={palette.night3}>
                   <Walls maze={maze} scale={scale} />
-                  <Items items={s.items} version={itemsVersion} scale={scale} />
+                  <Items items={items} scale={scale} />
                   {[0, 1, 2, 3].map((i) => (
                     <Sprite key={`n${i}`} frame={frame} slot={slotNubi(i, false)} size={1.1} scale={scale}>
                       <Critter size={scale * 1.25} look={{ ...LOOKS.nubi, color: NUBI_COLORS[i], accent: palette.cream }} mood="silly" shadow={false} />

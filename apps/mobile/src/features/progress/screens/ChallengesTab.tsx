@@ -93,13 +93,13 @@ function ChallengeCard({ c, index, canReroll, onChest }: { c: Challenge; index: 
   const tint = c.claimed ? theme.colors.surfaceAlt : c.completed ? palette.mint : theme.colors.surface;
 
   const onClaim = async () => {
-    try {
-      const r = await claim.mutateAsync(c.id);
-      toast.success(`¡+${r.xp.gained} XP! ⚡`, r.sweep ? '¡Completaste todos los desafíos de hoy! Ganaste un cofre 🎁' : r.chestId ? '¡Y un cofre sorpresa! 🎁' : undefined);
-      if (r.chestId) onChest(r.chestId);
-    } catch (e) {
+    const r = await claim.mutateAsync(c.id).catch((e: unknown) => {
       toast.error('No se pudo reclamar', errorMessage(e));
-    }
+      return null;
+    });
+    if (!r) return;
+    toast.success(`¡+${r.xp.gained} XP! ⚡`, r.sweep ? '¡Completaste todos los desafíos de hoy! Ganaste un cofre 🎁' : r.chestId ? '¡Y un cofre sorpresa! 🎁' : undefined);
+    if (r.chestId) onChest(r.chestId);
   };
   const onReroll = async () => {
     const ok = await dialog.confirm({ title: '¿Cambiar este desafío?', message: 'Solo puedes cambiar uno al día. Te daremos otro distinto 🔄', confirmLabel: 'Cambiar', cancelLabel: 'Mejor no' });

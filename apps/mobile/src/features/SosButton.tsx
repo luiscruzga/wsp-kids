@@ -7,6 +7,12 @@ import { errorMessage, post } from '@/lib/api';
 import { getCurrentLocation } from '@/lib/location';
 import { useTheme } from '@/theme/ThemeProvider';
 
+/** Fuera del componente: el React Compiler no admite `?.` dentro de un try. */
+async function sendSos(note: string | undefined) {
+  const loc = await getCurrentLocation(true);
+  await post('/v1/sos', { lat: loc?.lat, lng: loc?.lng, note });
+}
+
 const REASONS = ['Alguien me molesta', 'Me dijeron algo feo', 'Un desconocido me escribió', 'Me siento triste', 'Otra cosa'];
 
 /** Kid "I need help" button: alerts all their parents (high priority push) with location. */
@@ -20,18 +26,17 @@ export function SosButton({ compact }: { compact?: boolean }) {
 
   const send = async () => {
     setSending(true);
+    const text = [reason, note.trim()].filter(Boolean).join(' — ') || undefined;
     try {
-      const loc = await getCurrentLocation(true);
-      await post('/v1/sos', { lat: loc?.lat, lng: loc?.lng, note: [reason, note.trim()].filter(Boolean).join(' — ') || undefined });
+      await sendSos(text);
       setOpen(false);
       setReason(null);
       setNote('');
       toast.success('¡Listo! Avisamos a tus papás 💛', 'Ya saben que necesitas ayuda.');
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   return (

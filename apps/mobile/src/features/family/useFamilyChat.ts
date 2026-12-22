@@ -27,9 +27,8 @@ export function useFamilyChat() {
       else router.push(`/app/chats/${room.id}`);
     } catch (e) {
       toast.error('No se pudo abrir el chat', errorMessage(e));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
 
   /** The whole family's group (created on first use; the server keeps its members in sync). */
@@ -43,9 +42,8 @@ export function useFamilyChat() {
       router.push(`/app/chats/${room.id}`);
     } catch (e) {
       toast.error('No se pudo abrir el grupo familiar', errorMessage(e));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
 
   return {

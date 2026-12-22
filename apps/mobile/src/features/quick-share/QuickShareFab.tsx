@@ -22,6 +22,16 @@ import { useQuickShare } from './QuickShareProvider';
 
 const SIZE = 60;
 const MARGIN = 12;
+
+/** Saved position, or null if it's missing or broken (outside the component so the compiler can optimize it). */
+function parsePos(v: string): { side: 'l' | 'r'; ry: number } | null {
+  try {
+    const p = JSON.parse(v) as { side: 'l' | 'r'; ry: number } | null;
+    return p && typeof p === 'object' ? p : null;
+  } catch {
+    return null;
+  }
+}
 const HIDDEN_ON = [/^\/app\/call\//, /^\/app\/quick-share/, /^\/app\/arcade\/.+/, /^\/app\/mundo\/.+/, /^\/app\/taller\/.+/, /^\/app\/learn\/play\//];
 
 export function QuickShareFab() {
@@ -46,13 +56,10 @@ export function QuickShareFab() {
   useEffect(() => {
     prefs.get('fabPos').then((v) => {
       if (!v) return;
-      try {
-        const p = JSON.parse(v) as { side: 'l' | 'r'; ry: number };
-        x.set(p.side === 'l' ? MARGIN : width - SIZE - MARGIN);
-        y.set(Math.min(maxY, Math.max(minY, p.ry * height)));
-      } catch {
-        /* ignore */
-      }
+      const p = parsePos(v);
+      if (!p) return;
+      x.set(p.side === 'l' ? MARGIN : width - SIZE - MARGIN);
+      y.set(Math.min(maxY, Math.max(minY, p.ry * height)));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

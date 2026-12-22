@@ -45,8 +45,12 @@ export default function SkinEditor() {
   const existing = useSkin(params.skinId);
   const existingImg = useSkinImg(existing.data?.textureUrl);
 
-  const atlas = useRef<Img>(createImg(ATLAS_W, ATLAS_H));
-  const [version, setVersion] = useState(0);
+  const [initAtlas] = useState<Img>(() => createImg(ATLAS_W, ATLAS_H));
+  const atlas = useRef<Img>(initAtlas);
+  // shallow snapshot of the atlas used for rendering; refreshed after each edit
+  const [skinImg, setSkinImg] = useState<Img>(() => ({ ...initAtlas }));
+  const refresh = () => setSkinImg({ ...atlas.current });
+  const [saveImg, setSaveImg] = useState<Img | null>(null);
   const [source, setSource] = useState<Skin['source']>('paint');
   const [initialName, setInitialName] = useState<string | undefined>();
   const [ready, setReady] = useState(false);
@@ -58,7 +62,6 @@ export default function SkinEditor() {
   const [color, setColor] = useState('#FF6B3D');
   const [mirror, setMirror] = useState(true);
   const [templates, setTemplates] = useState(false);
-  const [saving, setSaving] = useState(false);
   const last = useRef<[number, number] | null>(null);
   const raf = useRef<number | null>(null);
 
@@ -80,14 +83,14 @@ export default function SkinEditor() {
       setSource('template');
     }
     setReady(true);
-    setVersion((v) => v + 1);
+    setSkinImg({ ...atlas.current });
   }, [ready, params.draft, params.skinId, params.template, existingImg.data, existing.data]);
 
   const bump = () => {
     if (raf.current != null) return;
     raf.current = requestAnimationFrame(() => {
       raf.current = null;
-      setVersion((v) => v + 1);
+      refresh();
     });
   };
   const pushUndo = () => {
@@ -98,12 +101,10 @@ export default function SkinEditor() {
     const prev = undoStack.current.pop();
     if (!prev) return;
     atlas.current.data.set(prev);
-    setVersion((v) => v + 1);
+    refresh();
   };
 
-  // derived images (re-computed on each version)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const skinImg = useMemo<Img>(() => ({ ...atlas.current }), [version]);
+  // derived images (re-computed on each refresh)
   const texture = useAvatarTexture(cfg, skinImg);
   const rect = faceRect(part, face);
   const faceImg = useMemo(() => cropImg(texture, rect.x, rect.y, rect.w, rect.h), [texture, rect.x, rect.y, rect.w, rect.h]);
@@ -129,7 +130,7 @@ export default function SkinEditor() {
     pushUndo();
     if (tool === 'fill') {
       floodFill(atlas.current, part, face, p[0], p[1], colorRgba(), mirror);
-      setVersion((v) => v + 1);
+      refresh();
       return;
     }
     strokeLine(atlas.current, part, face, p, p, size, tool === 'eraser' ? null : colorRgba(), mirror);
@@ -145,7 +146,7 @@ export default function SkinEditor() {
   };
   const onUp = () => {
     last.current = null;
-    setVersion((v) => v + 1);
+    refresh();
   };
 
   const applyTemplate = (img: Img, src: Skin['source']) => {
@@ -153,7 +154,7 @@ export default function SkinEditor() {
     atlas.current.data.set(img.data);
     setSource(src);
     setTemplates(false);
-    setVersion((v) => v + 1);
+    refresh();
   };
 
   const gridStep = size * scale;
@@ -235,8 +236,8 @@ export default function SkinEditor() {
         </View>
         <ColorRow colors={PALETTE} value={color} onChange={(col) => { setColor(col); if (tool === 'eraser' || tool === 'picker') setTool('pencil'); }} size={30} />
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          <Button label="Pintar toda la parte" size="sm" variant="secondary" onPress={() => { pushUndo(); fillPart(atlas.current, part, hexToRgba(color), FACE_IDS); if (mirror && part !== 'head' && part !== 'torso') fillPart(atlas.current, (part.endsWith('L') ? part.replace('L', 'R') : part.replace('R', 'L')) as PartId, hexToRgba(color), FACE_IDS); setVersion((v) => v + 1); }} />
-          <Button label="Borrar esta cara" size="sm" variant="ghost" onPress={() => { pushUndo(); fillPart(atlas.current, part, null, [face]); setVersion((v) => v + 1); }} />
+          <Button label="Pintar toda la parte" size="sm" variant="secondary" onPress={() => { pushUndo(); fillPart(atlas.current, part, hexToRgba(color), FACE_IDS); if (mirror && part !== 'head' && part !== 'torso') fillPart(atlas.current, (part.endsWith('L') ? part.replace('L', 'R') : part.replace('R', 'L')) as PartId, hexToRgba(color), FACE_IDS); refresh(); }} />
+          <Button label="Borrar esta cara" size="sm" variant="ghost" onPress={() => { pushUndo(); fillPart(atlas.current, part, null, [face]); refresh(); }} />
         </View>
       </View>
     </Card>
@@ -252,7 +253,7 @@ export default function SkinEditor() {
         <>
           <Button icon={Undo2} label="Deshacer" size="sm" variant="secondary" onPress={undo} />
           <Button icon={LayoutTemplate} label="Plantillas" size="sm" variant="sunshine" onPress={() => setTemplates(true)} />
-          <Button icon={Save} label="Guardar" size="sm" onPress={() => setSaving(true)} disabled={!ready} />
+          <Button icon={Save} label="Guardar" size="sm" onPress={() => setSaveImg(cloneImg(atlas.current))} disabled={!ready} />
         </>
       }
     >
@@ -293,9 +294,9 @@ export default function SkinEditor() {
         </View>
       </AppModal>
       <SaveSkinModal
-        visible={saving}
-        onClose={() => setSaving(false)}
-        img={saving ? cloneImg(atlas.current) : null}
+        visible={saveImg != null}
+        onClose={() => setSaveImg(null)}
+        img={saveImg}
         source={source}
         initialName={initialName}
         editing={existing.data?.mine ? existing.data : null}

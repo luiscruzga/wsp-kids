@@ -91,9 +91,8 @@ function InviteFriends({ club, visible, onClose, max }: { club: ClubDetail; visi
       toast.success(`¡Invitación enviada a ${name}! 💌`);
     } catch (e) {
       toast.error('No se pudo invitar', errorMessage(e));
-    } finally {
-      setSending(null);
     }
+    setSending(null);
   };
   return (
     <AppModal visible={visible} onClose={onClose} title="Invitar amigos" subtitle={full ? 'Tu club ya está completo' : `Quedan ${max - club.memberCount} cupos`} maxWidth={460}>

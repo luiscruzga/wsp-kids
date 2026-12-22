@@ -52,6 +52,66 @@ const pathOf = (pts: number[]) => (pts.length < 2 ? '' : `M${pts[0]} ${pts[1]}` 
 const shapePath = (crop: Crop, lasso: number[]) =>
   crop === 'circle' ? 'M256 26 A230 230 0 1 1 255.9 26 Z' : crop === 'square' ? 'M70 26 H442 Q486 26 486 70 V442 Q486 486 442 486 H70 Q26 486 26 442 V70 Q26 26 70 26 Z' : crop === 'free' && lasso.length > 6 ? pathOf(lasso) + ' Z' : `M0 0 H${N} V${N} H0 Z`;
 
+/** Asks for permission (camera), opens the picker and downsizes the photo. `'denied'` without camera permission, null if cancelled. */
+async function loadPhoto(camera: boolean, onPreparing: () => void): Promise<Photo | 'denied' | null> {
+  if (camera) {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return 'denied';
+  }
+  const launch = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  const res = await launch({ mediaTypes: ['images'], quality: 1 });
+  const asset = res.canceled ? undefined : res.assets?.[0];
+  if (!asset) return null;
+  onPreparing();
+  const img = await prepareImage(asset.uri, 900, 0.88);
+  return { href: img.dataUrl, w: img.width, h: img.height };
+}
+
+async function cutBackground(href: string, mode: 'paper' | 'person', border: boolean): Promise<Photo> {
+  const cut = mode === 'person' ? await removePersonBackground(href) : await removePaperBackground(href);
+  const out = border ? await addDieCutOutline(cut.dataUrl) : cut;
+  return { href: out.dataUrl, w: out.width, h: out.height };
+}
+
+async function rasterize(hostId: string, getSvg: () => unknown) {
+  // let the selection outline disappear before rasterizing
+  await new Promise((r) => setTimeout(r, 60));
+  return exportSvgElement(hostId, getSvg() as never);
+}
+
+/** checkerboard = transparent */
+function Checkerboard({ size, color }: { size: number; color: string }) {
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', inset: 0, flexDirection: 'row', flexWrap: 'wrap', opacity: 0.5 }}>
+      {Array.from({ length: 64 }, (_, i) => (
+        <View key={i} style={{ width: size / 8, height: size / 8, backgroundColor: (Math.floor(i / 8) + i) % 2 ? color : 'transparent' }} />
+      ))}
+    </View>
+  );
+}
+
+/** One pen / eraser stroke: finished strokes keep their identity, so only the one being drawn re-renders. */
+function StrokePath({ stroke, color }: { stroke: Stroke; color: string }) {
+  return <Path d={pathOf(stroke.pts)} stroke={color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />;
+}
+
+function ItemArt({ it, selected, fontFamily }: { it: TextItem; selected: boolean; fontFamily: string }) {
+  const boxW = it.kind === 'emoji' ? it.size : Math.max(it.size, [...it.text].length * it.size * 0.58);
+  return (
+    <G>
+      {it.outline && (
+        <SvgText x={it.x} y={it.y} fontSize={it.size} fontFamily={fontFamily} fontWeight="800" textAnchor="middle" alignmentBaseline="middle" fill={it.outline} stroke={it.outline} strokeWidth={it.size / 5} strokeLinejoin="round">
+          {it.text}
+        </SvgText>
+      )}
+      <SvgText x={it.x} y={it.y} fontSize={it.size} fontFamily={it.kind === 'emoji' ? undefined : fontFamily} fontWeight="800" textAnchor="middle" alignmentBaseline="middle" fill={it.fill}>
+        {it.text}
+      </SvgText>
+      {selected && <Rect x={it.x - boxW / 2 - 10} y={it.y - it.size * 0.6 - 8} width={boxW + 20} height={it.size * 1.2 + 16} rx={14} stroke={palette.tangerine} strokeWidth={4} strokeDasharray="12 8" fill="none" />}
+    </G>
+  );
+}
+
 export function StickerCreator({ visible, onClose, onCreated }: { visible: boolean; onClose: () => void; onCreated: (s: CustomSticker, send: boolean) => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -60,7 +120,7 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
   const { width } = useWindowDimensions();
   const size = Math.min(width - 48, 360);
   const k = N / size;
-  const hostId = useRef(`sticker-canvas-${uid()}`).current;
+  const [hostId] = useState(() => `sticker-canvas-${uid()}`);
   const svgRef = useRef<Svg>(null);
 
   const [step, setStep] = useState<'source' | 'edit'>('source');
@@ -114,27 +174,21 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
   };
 
   const pick = async (camera: boolean) => {
-    try {
-      if (camera) {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) return toast.error('Sin permiso', 'Necesitamos la cámara para sacar la foto');
-      }
-      const launch = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-      const res = await launch({ mediaTypes: ['images'], quality: 1 });
-      if (res.canceled || !res.assets?.[0]) return;
-      setBusy('Preparando foto…');
-      const img = await prepareImage(res.assets[0].uri, 900, 0.88);
-      const p = { href: img.dataUrl, w: img.width, h: img.height };
-      setPhoto(p);
-      setOriginal(p);
-      fit(p);
-      setPaper(false);
-      setStep('edit');
-    } catch (e) {
+    const p = await loadPhoto(camera, () => setBusy('Preparando foto…')).catch((e: unknown) => {
       toast.error('No se pudo abrir la foto', errorMessage(e));
-    } finally {
-      setBusy(null);
+      return null;
+    });
+    setBusy(null);
+    if (p === 'denied') {
+      toast.error('Sin permiso', 'Necesitamos la cámara para sacar la foto');
+      return;
     }
+    if (!p) return;
+    setPhoto(p);
+    setOriginal(p);
+    fit(p);
+    setPaper(false);
+    setStep('edit');
   };
 
   const blank = () => {
@@ -147,21 +201,18 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
   const removeBg = async (mode: 'paper' | 'person') => {
     if (!original) return;
     setBusy(mode === 'person' ? 'Buscando a la persona… 🪄' : 'Quitando el fondo… 🪄');
-    try {
-      const cut = mode === 'person' ? await removePersonBackground(original.href) : await removePaperBackground(original.href);
-      const out = border ? await addDieCutOutline(cut.dataUrl) : cut;
-      const p = { href: out.dataUrl, w: out.width, h: out.height };
-      setPhoto(p);
-      fit(p);
-      setCutout(true);
-      setCrop('none');
-      setTool('move');
-      toast.success('¡Listo! ✨', 'Si quedó algo, usa la goma.');
-    } catch (e) {
+    const p = await cutBackground(original.href, mode, border).catch((e: unknown) => {
       toast.error('No pudimos quitar el fondo', errorMessage(e));
-    } finally {
-      setBusy(null);
-    }
+      return null;
+    });
+    setBusy(null);
+    if (!p) return;
+    setPhoto(p);
+    fit(p);
+    setCutout(true);
+    setCrop('none');
+    setTool('move');
+    toast.success('¡Listo! ✨', 'Si quedó algo, usa la goma.');
   };
 
   const toggleBorder = async () => {
@@ -271,23 +322,23 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
   const save = async (send: boolean) => {
     setSelected(null);
     setBusy('Creando tu sticker… ✂️');
-    try {
-      // let the selection outline disappear before rasterizing
-      await new Promise((r) => setTimeout(r, 60));
-      const out = await exportSvgElement(hostId, svgRef.current as never);
-      const text = items
-        .filter((i) => i.kind === 'text')
-        .map((i) => i.text)
-        .join(' ');
-      const s = await create.mutateAsync({ base64: out.base64, mime: out.mime, text: text || undefined, emoji: items.find((i) => i.kind === 'emoji')?.text });
+    const text = items
+      .filter((i) => i.kind === 'text')
+      .map((i) => i.text)
+      .join(' ');
+    const emoji = items.find((i) => i.kind === 'emoji')?.text;
+    const created = await rasterize(hostId, () => svgRef.current)
+      .then((out) => create.mutateAsync({ base64: out.base64, mime: out.mime, text: text || undefined, emoji }))
+      .catch((e: unknown) => {
+        toast.error('No se pudo crear', errorMessage(e));
+        return null;
+      });
+    if (created) {
       toast.success('¡Sticker creado! 🎉', 'Lo guardamos en "Mis stickers".');
-      onCreated(s, send);
+      onCreated(created, send);
       reset();
-    } catch (e) {
-      toast.error('No se pudo crear', errorMessage(e));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
 
   // ---------- render ----------
@@ -307,12 +358,7 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
       onResponderRelease={onRelease}
       onResponderTerminationRequest={() => false}
     >
-      {/* checkerboard = transparent */}
-      <View pointerEvents="none" style={{ position: 'absolute', inset: 0, flexDirection: 'row', flexWrap: 'wrap', opacity: 0.5 }}>
-        {Array.from({ length: 64 }, (_, i) => (
-          <View key={i} style={{ width: size / 8, height: size / 8, backgroundColor: (Math.floor(i / 8) + i) % 2 ? c.borderSoft : 'transparent' }} />
-        ))}
-      </View>
+      <Checkerboard size={size} color={c.borderSoft} />
       <View pointerEvents="none" style={{ width: size, height: size }}>
         <Svg ref={svgRef} width={size} height={size} viewBox={`0 0 ${N} ${N}`}>
           <Defs>
@@ -322,7 +368,7 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
             <Mask id={`${hostId}-erase`} maskUnits="userSpaceOnUse" x={0} y={0} width={N} height={N}>
               <Rect x={0} y={0} width={N} height={N} fill="#fff" />
               {erase.map((s, i) => (
-                <Path key={i} d={pathOf(s.pts)} stroke="#000" strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                <StrokePath key={i} stroke={s} color="#000" />
               ))}
             </Mask>
           </Defs>
@@ -337,34 +383,12 @@ export function StickerCreator({ visible, onClose, onCreated }: { visible: boole
               {paper && <Path d={clipped ? clipD : `M0 0 H${N} V${N} H0 Z`} fill={palette.paper} />}
               {photo && <SvgImage href={photo.href} x={tf.x} y={tf.y} width={photo.w * tf.s} height={photo.h * tf.s} preserveAspectRatio="none" />}
               {strokes.map((s, i) => (
-                <Path key={i} d={pathOf(s.pts)} stroke={s.color} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                <StrokePath key={i} stroke={s} color={s.color} />
               ))}
             </G>
           </G>
           {items.map((it) => (
-            <G key={it.id}>
-              {it.outline && (
-                <SvgText x={it.x} y={it.y} fontSize={it.size} fontFamily={fontFamily} fontWeight="800" textAnchor="middle" alignmentBaseline="middle" fill={it.outline} stroke={it.outline} strokeWidth={it.size / 5} strokeLinejoin="round">
-                  {it.text}
-                </SvgText>
-              )}
-              <SvgText x={it.x} y={it.y} fontSize={it.size} fontFamily={it.kind === 'emoji' ? undefined : fontFamily} fontWeight="800" textAnchor="middle" alignmentBaseline="middle" fill={it.fill}>
-                {it.text}
-              </SvgText>
-              {selected === it.id && (
-                <Rect
-                  x={it.x - (it.kind === 'emoji' ? it.size : Math.max(it.size, [...it.text].length * it.size * 0.58)) / 2 - 10}
-                  y={it.y - it.size * 0.6 - 8}
-                  width={(it.kind === 'emoji' ? it.size : Math.max(it.size, [...it.text].length * it.size * 0.58)) + 20}
-                  height={it.size * 1.2 + 16}
-                  rx={14}
-                  stroke={palette.tangerine}
-                  strokeWidth={4}
-                  strokeDasharray="12 8"
-                  fill="none"
-                />
-              )}
-            </G>
+            <ItemArt key={it.id} it={it} selected={selected === it.id} fontFamily={fontFamily} />
           ))}
           {showLassoDraft && <Path d={pathOf(lasso)} stroke={palette.tangerine} strokeWidth={5} strokeDasharray="14 10" fill="none" />}
           {tool === 'crop' && crop === 'free' && lasso.length === 0 && <Circle cx={N / 2} cy={N / 2} r={2} fill="none" />}

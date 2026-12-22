@@ -2,7 +2,7 @@ import { ClerkProvider, useAuth, useUser } from '@clerk/expo';
 import { useSignIn, useSignUp } from '@clerk/expo/legacy';
 import { tokenCache } from '@clerk/expo/token-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api, configureApi } from '../api';
 import { env } from '../env';
@@ -21,7 +21,10 @@ function Bridge({ children }: { children: ReactNode }) {
   const secondFactor = useRef<SecondFactor>('email_code');
   const [, force] = useState(0);
   const getTokenRef = useRef(getToken);
-  getTokenRef.current = getToken;
+  // latest getToken for the api client (written in an effect: refs can't be written while rendering)
+  useLayoutEffect(() => {
+    getTokenRef.current = getToken;
+  });
 
   useEffect(() => {
     configureApi({
@@ -152,7 +155,7 @@ function Bridge({ children }: { children: ReactNode }) {
         await queryClient.invalidateQueries({ queryKey: ['me'] });
       },
     };
-  }, [isLoaded, isSignedIn, getToken, signOut, signInHook, signUpHook, user, queryClient]);
+  }, [isLoaded, isSignedIn, getToken, signOut, signInHook, signUpHook, user, queryClient, force]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

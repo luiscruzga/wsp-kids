@@ -30,8 +30,11 @@ function AssignProfiles({ profiles, linkId, kids, allKids, onDone }: { profiles:
     Object.fromEntries(pending.filter((p) => p.suggestedChildId && kids.some((k) => k.childId === p.suggestedChildId)).map((p) => [p.id, p.suggestedChildId!])),
   );
   const save = async () => {
-    try {
+    const assignAll = async () => {
       for (const [profileId, childId] of Object.entries(map)) if (childId) await assign.mutateAsync({ childId, linkId, betelProfileId: profileId });
+    };
+    try {
+      await assignAll();
       toast.success('¡Listo! Ya vemos sus pruebas y tareas');
       onDone();
     } catch (e) {

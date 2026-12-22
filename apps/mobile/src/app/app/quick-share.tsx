@@ -61,16 +61,16 @@ export default function QuickShare() {
   const send = async () => {
     if (!img || !target) return;
     setSending(true);
+    const body = caption.trim() || undefined;
     try {
       const media = await uploadImage(img, target);
-      await post(`/v1/rooms/${target}/messages`, { kind: 'image', mediaId: media.id, body: caption.trim() || undefined, clientId: `qs-${Date.now()}` });
+      await post(`/v1/rooms/${target}/messages`, { kind: 'image', mediaId: media.id, body, clientId: `qs-${Date.now()}` });
       toast.success('¡Enviado!');
       router.replace(`/app/chats/${target}`);
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSending(false);
     }
+    setSending(false);
   };
 
   if (me.data?.role !== 'child') return <EmptyState emoji="📸" title="Solo para peques" />;

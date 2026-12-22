@@ -63,7 +63,6 @@ export function DesfileScreen() {
       void today.refetch();
       void entries.refetch();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
 
   // winner bonus + confetti the first time the podium of a day is seen
@@ -85,7 +84,6 @@ export function DesfileScreen() {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.yesterday?.day, data?.xp]);
 
   const present = async () => {
@@ -104,13 +102,13 @@ export function DesfileScreen() {
   };
 
   const onVote = async (entry: ParadeEntry, stars: number) => {
-    try {
-      const r = await vote.mutateAsync({ id: entry.id, stars });
-      emitXp(r.xp);
-      if (r.xp && data) toast.success(`¡Votaste a ${data.rewards.votesNeeded} amigos! +${r.xp.gained} XP`);
-    } catch (e) {
+    const r = await vote.mutateAsync({ id: entry.id, stars }).catch((e: unknown) => {
       toast.error('No se pudo votar', errorMessage(e));
-    }
+      return null;
+    });
+    if (!r) return;
+    emitXp(r.xp);
+    if (r.xp && data) toast.success(`¡Votaste a ${data.rewards.votesNeeded} amigos! +${r.xp.gained} XP`);
   };
 
   if (me.data && !isKid) {

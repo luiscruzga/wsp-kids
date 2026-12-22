@@ -70,22 +70,25 @@ export default function NewStudyPack() {
   };
   const add = async (fn: () => Promise<LocalPage[]>) => {
     setAdding(true);
-    try {
-      const list = (await fn()).filter((p) => {
-        if (base64Bytes(p.base64) > MAX_BYTES) {
-          toast.error('Archivo muy grande', `${p.name} pesa más de 4 MB.`);
-          return false;
-        }
-        return true;
-      });
-      if (!list.length) return;
-      setPages((cur) => [...cur, ...list].slice(0, MAX_PAGES));
-      startUpload(list);
-    } catch (e) {
-      toast.error('No pudimos abrir las fotos', errorMessage(e));
-    } finally {
-      setAdding(false);
+    const r = await fn().then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    setAdding(false);
+    if (!r.ok) {
+      toast.error('No pudimos abrir las fotos', errorMessage(r.e));
+      return;
     }
+    const list = r.v.filter((p) => {
+      if (base64Bytes(p.base64) > MAX_BYTES) {
+        toast.error('Archivo muy grande', `${p.name} pesa más de 4 MB.`);
+        return false;
+      }
+      return true;
+    });
+    if (!list.length) return;
+    setPages((cur) => [...cur, ...list].slice(0, MAX_PAGES));
+    startUpload(list);
   };
   const remaining = MAX_PAGES - pages.length;
   const move = (i: number, d: -1 | 1) =>
@@ -111,17 +114,18 @@ export default function NewStudyPack() {
   const create = async () => {
     if (!kind || !subject) return;
     setCreating(true);
+    const body = {
+      title: finalTitle.slice(0, 120),
+      subject,
+      grade: grade || undefined,
+      kind,
+      childIds: selected,
+      mediaIds: mode === 'photos' ? ready.map((p) => p.mediaId!) : [],
+      text: mode === 'text' ? text.trim().slice(0, MAX_TEXT) : undefined,
+      focus: focus.trim() ? focus.trim().slice(0, 300) : undefined,
+    };
     try {
-      const pack = await createPack({
-        title: finalTitle.slice(0, 120),
-        subject,
-        grade: grade || undefined,
-        kind,
-        childIds: selected,
-        mediaIds: mode === 'photos' ? ready.map((p) => p.mediaId!) : [],
-        text: mode === 'text' ? text.trim().slice(0, MAX_TEXT) : undefined,
-        focus: focus.trim() ? focus.trim().slice(0, 300) : undefined,
-      });
+      const pack = await createPack(body);
       toast.success('¡Manos a la obra! ✨', 'Estamos creando los juegos.');
       router.replace({ pathname: '/app/parent/learn/[id]', params: { id: pack.id } });
     } catch (e) {

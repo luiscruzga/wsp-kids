@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { ApiError, del, get, patch, post, put, type Query } from '@/lib/api';
@@ -77,7 +77,10 @@ export function useMe() {
 /** Runs `fn` every `ms` while the app is in the foreground. */
 export function useForegroundInterval(fn: () => void, ms: number, enabled = true) {
   const saved = useRef(fn);
-  saved.current = fn;
+  // keep the latest callback without restarting the timer (in an effect: refs can't be written while rendering)
+  useLayoutEffect(() => {
+    saved.current = fn;
+  });
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -147,6 +150,17 @@ export function useFriends(childId?: string) {
   });
 }
 
+/** Newer messages (or the latest page if the room had none); null on a transient error. */
+async function fetchNewer(base: string, after: string | undefined, changedSince: string | null): Promise<MessagesPage | null> {
+  try {
+    // empty room: fetch the latest page so the first messages show up live too
+    if (after) return await get<MessagesPage>(base, { after, limit: 100, changedSince: changedSince ?? undefined });
+    return await get<MessagesPage>(base, { limit: 40 });
+  } catch {
+    return null;
+  }
+}
+
 function mergeMessages(prev: Message[], incoming: Message[]): Message[] {
   const byId = new Map<string, Message>();
   for (const m of prev) byId.set(m.clientId && m.pending ? `c:${m.clientId}` : m.id, m);
@@ -181,52 +195,42 @@ export function useMessages(roomId: string, opts: { parent?: boolean } = {}) {
     staleTime: Infinity,
   });
 
-  const poll = useCallback(async () => {
+  const poll = async () => {
     const current = qc.getQueryData<Message[]>(key) ?? [];
     const lastReal = [...current].reverse().find((m) => !m.pending);
-    try {
-      // empty room: fetch the latest page so the first messages show up live too
-      const res = lastReal
-        ? await get<MessagesPage>(base, { after: lastReal.createdAt, limit: 100, changedSince: since.current ?? undefined })
-        : await get<MessagesPage>(base, { limit: 40 });
-      if (res.serverTime) since.current = res.serverTime;
-      const changes = res.changes ?? [];
-      if (res.items.length || changes.length) {
-        const hidden = new Set(changes.filter((m) => m.hidden).map((m) => m.id));
-        qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], [...res.items, ...changes.filter((m) => !m.hidden)]).filter((m) => !hidden.has(m.id)));
-      }
-    } catch {
-      /* transient */
+    const res = await fetchNewer(base, lastReal?.createdAt, since.current);
+    if (!res) return; // transient
+    if (res.serverTime) since.current = res.serverTime;
+    const changes = res.changes ?? [];
+    if (res.items.length || changes.length) {
+      const hidden = new Set(changes.filter((m) => m.hidden).map((m) => m.id));
+      qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], [...res.items, ...changes.filter((m) => !m.hidden)]).filter((m) => !hidden.has(m.id)));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qc, base, roomId]);
+  };
 
   useForegroundInterval(poll, 2500, query.isSuccess);
 
-  const loadOlder = useCallback(async () => {
+  const loadOlder = async () => {
     if (!cursor.current) return false;
     const res = await get<{ items: Message[]; nextCursor: string | null }>(base, { before: cursor.current, limit: 40 });
     cursor.current = res.nextCursor;
     qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], res.items));
     return !!res.nextCursor;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qc, base]);
+  };
 
   /** Loads older pages (100 at a time) until `found` matches the loaded messages or there's nothing older (max ~1.000). */
-  const loadUntil = useCallback(
-    async (found: (all: Message[]) => boolean) => {
-      for (let i = 0; i < 10; i++) {
-        if (found(qc.getQueryData<Message[]>(key) ?? [])) return true;
-        if (!cursor.current) return false;
-        const res = await get<{ items: Message[]; nextCursor: string | null }>(base, { before: cursor.current, limit: 100 });
-        cursor.current = res.nextCursor;
-        qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], res.items));
-      }
-      return found(qc.getQueryData<Message[]>(key) ?? []);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [qc, base],
-  );
+  const loadUntil = async (found: (all: Message[]) => boolean) => {
+    let i = 0;
+    while (i < 10) {
+      if (found(qc.getQueryData<Message[]>(key) ?? [])) return true;
+      if (!cursor.current) return false;
+      const res = await get<{ items: Message[]; nextCursor: string | null }>(base, { before: cursor.current, limit: 100 });
+      cursor.current = res.nextCursor;
+      qc.setQueryData<Message[]>(key, (old) => mergeMessages(old ?? [], res.items));
+      i += 1;
+    }
+    return found(qc.getQueryData<Message[]>(key) ?? []);
+  };
 
   return { ...query, messages: query.data ?? [], loadOlder, loadUntil, hasOlder: () => !!cursor.current, poll };
 }

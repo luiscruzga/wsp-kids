@@ -38,6 +38,11 @@ const FAQ = [
   ['¿Cuánto cuesta?', 'Pandi es un proyecto familiar y gratuito. Puedes instalar la app Android o usarla desde el navegador.'],
 ];
 
+/** CSS variable for each bar; outside the component because the compiler can't lower computed `as` keys. */
+function barStyle(h: number, i: number) {
+  return { ['--h' as any]: `${h}%`, animationDelay: `${i * 60}ms` } as React.CSSProperties;
+}
+
 function useReveal() {
   useEffect(() => {
     const els = document.querySelectorAll('[data-reveal]');
@@ -255,7 +260,7 @@ export function Landing() {
           </div>
           <div className="bars">
             {[30, 55, 42, 70, 38, 88, 64, 50, 76, 45, 92, 60].map((h, i) => (
-              <div key={i} className="bar" style={{ ['--h' as any]: `${h}%`, animationDelay: `${i * 60}ms` }}>
+              <div key={i} className="bar" style={barStyle(h, i)}>
                 <span style={{ height: `${Math.round(h / 6)}%` }} />
               </div>
             ))}

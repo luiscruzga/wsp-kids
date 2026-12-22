@@ -41,7 +41,7 @@ export function LikeButton({ liked, count, onToggle, disabled, label }: { liked:
         burst.set(0);
         burst.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.quad) }));
       }
-    } else if (!reduced) s.value = withSequence(withTiming(0.8, { duration: 70 }), withSpring(1, { damping: 8, stiffness: 300 }));
+    } else if (!reduced) s.set(withSequence(withTiming(0.8, { duration: 70 }), withSpring(1, { damping: 8, stiffness: 300 })));
     onToggle(next);
   };
 

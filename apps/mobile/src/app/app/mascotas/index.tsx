@@ -191,10 +191,12 @@ function PetDetail({ pet, maxLevel, onClose, onTrade }: { pet: Pet | undefined; 
   const close = () => (setName(null), onClose());
   const save = async (body: { name?: string | null; favorite?: boolean }) => {
     if (!pet) return;
+    const renamed = body.name !== undefined;
+    const msg = body.name ? `Ahora se llama ${body.name}` : 'Volvió a su nombre original';
     try {
       await patch.mutateAsync({ id: pet.id, ...body });
-      if (body.name !== undefined) {
-        toast.success('¡Listo!', body.name ? `Ahora se llama ${body.name}` : 'Volvió a su nombre original');
+      if (renamed) {
+        toast.success('¡Listo!', msg);
         setName(null);
       }
     } catch (e) {
@@ -239,9 +241,10 @@ function Trades({ meId }: { meId: string | undefined }) {
   const act = useTradeAction();
   const run = async (t: PetTrade, action: 'accept' | 'reject' | 'cancel') => {
     if (action === 'accept' && !(await dialog.confirm({ title: '¿Aceptas el intercambio?', message: `Le das ${t.want?.name || t.want?.speciesName} y recibes ${t.offer?.name || t.offer?.speciesName}. Después lo tienen que aprobar los papás.`, confirmLabel: '¡Sí, acepto!' }))) return;
+    const msg = action === 'accept' ? '¡Aceptado! Ahora les toca a los papás' : action === 'reject' ? 'Listo, tu mascota se queda contigo' : 'Intercambio cancelado';
     try {
       await act.mutateAsync({ id: t.id, action });
-      toast.success(action === 'accept' ? '¡Aceptado! Ahora les toca a los papás' : action === 'reject' ? 'Listo, tu mascota se queda contigo' : 'Intercambio cancelado');
+      toast.success(msg);
     } catch (e) {
       toast.error('No se pudo', errorMessage(e));
     }

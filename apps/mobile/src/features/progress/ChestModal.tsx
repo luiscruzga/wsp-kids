@@ -32,17 +32,17 @@ export function ChestModal({ chestIds, visible, onClose }: { chestIds: string[];
 
   const doOpen = async () => {
     if (!current) return;
-    try {
-      shake.set(reduced ? 0 : withSequence(withTiming(-16, { duration: 60 }), withTiming(16, { duration: 60 }), withTiming(-16, { duration: 60 }), withSpring(0)));
-      const r = await open.mutateAsync(current);
-      setOpened((o) => [...o, current]);
-      setResult(r);
-      fx.play(r.reward.ref ? 'levelup' : 'coin');
-      if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      emitXp(r.xp);
-    } catch (e) {
+    shake.set(reduced ? 0 : withSequence(withTiming(-16, { duration: 60 }), withTiming(16, { duration: 60 }), withTiming(-16, { duration: 60 }), withSpring(0)));
+    const r = await open.mutateAsync(current).catch((e: unknown) => {
       toast.error('No se pudo abrir', errorMessage(e));
-    }
+      return null;
+    });
+    if (!r) return;
+    setOpened((o) => [...o, current]);
+    setResult(r);
+    fx.play(r.reward.ref ? 'levelup' : 'coin');
+    if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    emitXp(r.xp);
   };
 
   const close = () => {

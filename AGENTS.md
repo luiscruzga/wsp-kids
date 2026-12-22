@@ -13,9 +13,9 @@ Guía para agentes de IA y personas que contribuyen al repositorio. Léela antes
 # API
 cd apps/api && npm run dev | npm run typecheck | npm test | npm run db:generate | npm run db:migrate | npm run db:seed
 # App
-cd apps/mobile && npm run web | npm run android | npm run typecheck | npm run build:web
+cd apps/mobile && npm run web | npm run android | npm run typecheck | npm run check:compiler | npm run build:web
 ```
-Antes de dar algo por terminado: `npm run typecheck` en las dos apps, `npm test` en la API y `npm run build:web` en mobile.
+Antes de dar algo por terminado: `npm run typecheck` en las dos apps, `npm test` en la API, `npm run check:compiler` y `npm run build:web` en mobile.
 Usa `npx expo install <pkg>` (nunca `npm i` a secas) para dependencias de la app. Si hay un proxy corporativo, antepón `NODE_TLS_REJECT_UNAUTHORIZED=0`.
 
 ## Estructura de la app (`apps/mobile/src`)
@@ -50,6 +50,12 @@ Archivos `.web.tsx` / `.web.ts` sustituyen a su par nativo en web (por ejemplo `
 9. **Estilo**: sigue [STYLES.md](STYLES.md). Los colores salen de `useTheme().theme.colors` o `palette`; no uses hex sueltos nuevos.
 10. **Textos** en español (Chile) cercano y simple para los peques; tono tranquilo para los adultos.
 11. No crees `android/` ni `ios/` a mano (Continuous Native Generation): configura en `app.json` o con plugins.
+12. **Rendimiento (obligatorio)**: todo juego, pantalla o acción debe ir fluido en un Android de gama media. Sigue [docs/performance.md](docs/performance.md):
+    - El React Compiler debe optimizar **todos** los componentes: `npm run check:compiler` tiene que pasar (corre en CI y bloquea el merge).
+    - Lo que se mueve a 60 fps va por Reanimated o el buffer de sprites, no por `setState`; el HUD solo se actualiza cuando cambia lo que se ve.
+    - Lo estático (tableros, grillas, decorados) va en componentes aparte con props estables.
+    - Gestos con la API de hooks de RNGH 3 (`usePanGesture`…), sin `try/finally` ni lecturas de `ref.current` durante el render.
+    - Prueba lo que tocaste: chequeos de lógica, React DevTools en web (solo debe re-renderizar lo que cambió) y, antes de publicar, el APK real.
 
 ## Roles
 `child` (peque), `parent` (adulto), `admin`. En Clerk el rol vive en `publicMetadata.role`; en mock, en la tabla `users`. La navegación sale de `components/layout/nav.ts`.

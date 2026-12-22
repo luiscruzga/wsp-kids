@@ -35,6 +35,14 @@ interface ToastState {
 }
 const StateCtx = createContext<ToastState | null>(null);
 let layerSeq = 0;
+function nextSeq() {
+  seq += 1;
+  return seq;
+}
+function nextLayerSeq() {
+  layerSeq += 1;
+  return layerSeq;
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -43,7 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const remove = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const show = useCallback<ToastApi['show']>(
     ({ duration = 3800, tone = 'info', ...t }) => {
-      const id = ++seq;
+      const id = nextSeq();
       setToasts((list) => [...list.slice(-2), { ...t, tone, id }]);
       setTimeout(() => remove(id), duration);
     },
@@ -71,7 +79,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  */
 export function ToastLayer() {
   const state = useContext(StateCtx);
-  const [id] = useState(() => ++layerSeq);
+  const [id] = useState(nextLayerSeq);
   const setLayers = state?.setLayers;
   useEffect(() => {
     if (!setLayers) return;

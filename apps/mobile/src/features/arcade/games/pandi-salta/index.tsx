@@ -84,7 +84,8 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
   const stage = useStage();
   const scale = worldScale(stage.width, stage.height, W, H);
   const px = (u: number) => u * scale;
-  const sim = useRef(initRun(setup.seed, setup.difficulty));
+  const [init] = useState(() => initRun(setup.seed, setup.difficulty));
+  const sim = useRef(init);
   const { buf, frame, push } = useFrameBuffer(SLOTS);
   const emitter = useEmitter();
   const { ref: fieldRef, ...field } = useFieldOrigin();
@@ -96,7 +97,7 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
   const [ending, setEnding] = useState(false);
   const [over, setOver] = useState(false);
   const [mood, setMood] = useState<Mood>('happy');
-  const [hud, setHud] = useState({ score: 0, lives: sim.current.lives, level: 1 });
+  const [hud, setHud] = useState({ score: 0, lives: init.lives, level: 1 });
 
   const pack = () => {
     const s = sim.current;
@@ -150,7 +151,7 @@ function PandiSaltaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProp
 
   useFixedLoop(started && !paused && !over, (dt) => {
     const s = sim.current;
-    ticks.current++;
+    ticks.current += 1;
     if (s.over) {
       // final moment: Pandi tumbles while the world slows down (juice.slowMo scales dt)
       const c = crash.current;

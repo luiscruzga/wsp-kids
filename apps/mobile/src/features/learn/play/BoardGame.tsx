@@ -28,6 +28,32 @@ const PAWNS: { id: CastId; color: string; label: string }[] = [
 ];
 const SQUARE_EMOJI: Record<string, string> = { start: '🏠', goal: '🏆', rocket: '🚀', gift: '🎁', q: '' };
 
+// snake layout: row r goes left→right when even, right→left when odd
+function cellPosOf(i: number, cols: number) {
+  const r = Math.floor(i / cols);
+  const c = i % cols;
+  return { r, c: r % 2 ? cols - 1 - c : c };
+}
+
+/** The static squares of the board (own component: rolling or answering doesn't redraw them). */
+function BoardSquares({ squares, cols, cell }: { squares: BoardState['squares']; cols: number; cell: number }) {
+  return (
+    <>
+      {squares.map((sq, i) => {
+        const { r, c } = cellPosOf(i, cols);
+        return (
+          <View key={i} style={{ position: 'absolute', left: 4 + c * (cell + 4), top: 4 + r * (cell + 4), width: cell, height: cell, borderRadius: radius.sm, borderWidth: 2, borderColor: palette.ink, backgroundColor: sq === 'goal' ? palette.sunshine : sq === 'rocket' ? palette.sky : sq === 'gift' ? palette.bubblegum : i % 2 ? palette.paper : palette.sand, alignItems: 'center', justifyContent: 'center' }}>
+            <Text variant="tiny" color={palette.ink} style={{ position: 'absolute', top: 1, left: 4, opacity: 0.5 }}>
+              {i}
+            </Text>
+            {!!SQUARE_EMOJI[sq] && <Text style={{ fontSize: cell * 0.36, lineHeight: cell * 0.46 }}>{SQUARE_EMOJI[sq]}</Text>}
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
 function Dice({ value, rolling }: { value: number; rolling: number }) {
   const reduced = useReducedMotion();
   const r = useSharedValue(0);
@@ -38,10 +64,10 @@ function Dice({ value, rolling }: { value: number; rolling: number }) {
       setFace(value);
       return;
     }
-    r.value = withSequence(withTiming(1, { duration: 650 }), withTiming(0, { duration: 0 }));
+    r.set(withSequence(withTiming(1, { duration: 650 }), withTiming(0, { duration: 0 })));
     let k = 0;
     const t = setInterval(() => {
-      k++;
+      k += 1;
       setFace(k >= 7 ? value : ((k * 5 + value) % 6) + 1);
       if (k >= 7) clearInterval(t);
     }, 90);
@@ -104,12 +130,7 @@ function Scene({ props }: { props: GameProps }) {
   const pawn = PAWNS[b.turn]!;
   const cols = w < 420 ? 5 : w < 640 ? 6 : 8;
   const cell = Math.floor((w - 8) / cols) - 4;
-  // snake layout: row r goes left→right when even, right→left when odd
-  const cellPos = (i: number) => {
-    const r = Math.floor(i / cols);
-    const c = i % cols;
-    return { r, c: r % 2 ? cols - 1 - c : c };
-  };
+  const cellPos = (i: number) => cellPosOf(i, cols);
   const rows = Math.ceil(b.squares.length / cols);
 
   const roll = () => {
@@ -153,17 +174,7 @@ function Scene({ props }: { props: GameProps }) {
       {/* board */}
       <View style={{ height: rows * (cell + 4) + 8, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.cream, padding: 4, overflow: 'hidden' }}>
         {b.winner !== null && <Sunburst size={420} style={{ position: 'absolute', alignSelf: 'center', top: -60 }} />}
-        {b.squares.map((sq, i) => {
-          const { r, c } = cellPos(i);
-          return (
-            <View key={i} style={{ position: 'absolute', left: 4 + c * (cell + 4), top: 4 + r * (cell + 4), width: cell, height: cell, borderRadius: radius.sm, borderWidth: 2, borderColor: palette.ink, backgroundColor: sq === 'goal' ? palette.sunshine : sq === 'rocket' ? palette.sky : sq === 'gift' ? palette.bubblegum : i % 2 ? palette.paper : palette.sand, alignItems: 'center', justifyContent: 'center' }}>
-              <Text variant="tiny" color={palette.ink} style={{ position: 'absolute', top: 1, left: 4, opacity: 0.5 }}>
-                {i}
-              </Text>
-              {!!SQUARE_EMOJI[sq] && <Text style={{ fontSize: cell * 0.36, lineHeight: cell * 0.46 }}>{SQUARE_EMOJI[sq]}</Text>}
-            </View>
-          );
-        })}
+        <BoardSquares squares={b.squares} cols={cols} cell={cell} />
         {PAWNS.slice(0, b.players).map((p, k) => {
           const { r, c } = cellPos(b.pos[k]!);
           const off = (k % 2) * (cell * 0.42);

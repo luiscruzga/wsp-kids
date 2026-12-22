@@ -33,10 +33,12 @@ export function ClubForm({ visible, club, onClose }: { visible: boolean; club?: 
   const save = async () => {
     if (clean.length < 2 || busy) return;
     setError(null);
+    const doneTitle = club ? '¡Club actualizado!' : '¡Tu club está listo! 🎉';
+    const doneMessage = club ? undefined : 'Ahora invita a tus amigos.';
     try {
       if (club) await m.update.mutateAsync({ id: club.id, name: clean, emoji, color });
       else await m.create.mutateAsync({ name: clean, emoji, color });
-      toast.success(club ? '¡Club actualizado!' : '¡Tu club está listo! 🎉', club ? undefined : 'Ahora invita a tus amigos.');
+      toast.success(doneTitle, doneMessage);
       onClose();
     } catch (e) {
       setError(errorMessage(e));

@@ -155,27 +155,118 @@ function SteerButtons({ player, onSteer, size }: { player: PlayerProfile; onStee
   );
 }
 
+type RoadHud = { score: number; lives: number; coins: number; out: boolean };
+type ToLayer = (x: number, y: number) => { x: number; y: number };
+
+/** One player's road: owns its field origin (for popups), header and steer buttons. */
+function Lane({
+  index,
+  frame,
+  scale,
+  emitter,
+  player,
+  solo,
+  cpu,
+  score,
+  lives,
+  out,
+  over,
+  onSteer,
+  registerField,
+}: {
+  index: number;
+  frame: SharedValue<number[]>;
+  scale: number;
+  emitter: Emitter;
+  player: PlayerProfile;
+  solo: boolean;
+  cpu: boolean;
+  score: number;
+  lives: number;
+  out: boolean;
+  over: boolean;
+  onSteer: (p: number, dir: -1 | 1) => void;
+  registerField: (i: number, toLayer: ToLayer) => void;
+}) {
+  const { ref: fieldRef, onLayout: onFieldLayout, toLayer } = useFieldOrigin();
+  useEffect(() => {
+    registerField(index, toLayer);
+  }, [registerField, index, toLayer]);
+  const steerMe = (d: -1 | 1) => onSteer(index, d);
+  return (
+    <View style={{ alignItems: 'center', gap: 6 }}>
+      {!solo && <LaneHeader player={player} score={score} lives={lives} out={out} />}
+      <View>
+        <RoadField frame={frame} scale={scale} emitter={emitter} player={player} solo={solo} onSteer={steerMe} fieldRef={fieldRef} onFieldLayout={onFieldLayout} />
+        {over && out && <FieldMessage emoji="💥" text="¡Chocaste!" />}
+      </View>
+      {!solo && !cpu && <SteerButtons player={player} onSteer={steerMe} size={56} />}
+      {!solo && cpu && <View style={{ height: 45 }} />}
+    </View>
+  );
+}
+
+function LaneHeader({ player, score, lives, out }: { player: PlayerProfile; score: number; lives: number; out: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: player.color }}>
+      <Text style={{ fontSize: 15 }}>{player.emoji}</Text>
+      <Text variant="bodyBold" color={palette.ink}>
+        {fmt(score)}
+      </Text>
+      <Text variant="tiny" color={palette.ink}>
+        {out ? '💥' : '❤️'.repeat(Math.max(0, lives))}
+      </Text>
+    </View>
+  );
+}
+
+function hudOf(s: ReturnType<typeof initRace>) {
+  return { roads: s.roads.map((r): RoadHud => ({ score: roadScore(r), lives: r.lives, coins: r.coins, out: r.out })), time: s.timeLimit ? Math.max(0, Math.ceil(s.timeLimit - s.t)) : 0 };
+}
+
+function packRoads(s: ReturnType<typeof initRace>, fbs: ReturnType<typeof useFrameBuffer>[]) {
+  s.roads.forEach((r: Road, i) => {
+    const { buf, push } = fbs[i];
+    const target = laneX(r.lane);
+    const wiggle = r.slip > 0 ? Math.sin(r.slip * 30) * 0.4 : 0;
+    const blink = r.invuln > 0 && Math.floor(r.invuln * 12) % 2 === 0;
+    if (blink || r.out) {
+      if (r.out) writeSprite(buf, SLOT_CAR, r.x, CAR_Y, 0.9, 2.6);
+      else hideSprite(buf, SLOT_CAR);
+    } else writeSprite(buf, SLOT_CAR, r.x, CAR_Y, r.shield > 0 ? 1.12 : 1, (target - r.x) * 0.05 + wiggle);
+    writeSprite(buf, SLOT_SCROLL, r.dist, 0, 0);
+    const used = [0, 0, 0, 0];
+    for (const o of r.objects) {
+      if (!o.active || used[o.kind] >= KIND_SLOTS[o.kind]) continue;
+      const spin = o.kind === 2 ? 0.8 + Math.abs(Math.sin(s.t * 6 + o.lane)) * 0.3 : 1;
+      writeSprite(buf, KIND_FIRST[o.kind] + used[o.kind], laneX(o.lane), o.y, spin, o.kind === 3 ? s.t * 3 : 0);
+      used[o.kind]++;
+    }
+    for (let k = 0; k < 4; k++) for (let j = used[k]; j < KIND_SLOTS[k]; j++) hideSprite(buf, KIND_FIRST[k] + j);
+    push();
+  });
+}
+
 function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
   const stage = useStage();
   const players = setup.players.slice(0, 2);
   const count = setup.mode === 'local-multi' ? Math.max(1, players.length) : 1;
   const solo = count === 1;
-  const sim = useRef(initRace(setup.seed, setup.difficulty, count));
+  const [init] = useState(() => initRace(setup.seed, setup.difficulty, count));
+  const sim = useRef(init);
   const fb0 = useFrameBuffer(SLOTS);
   const fb1 = useFrameBuffer(SLOTS);
   const em0 = useEmitter();
   const em1 = useEmitter();
-  const f0 = useFieldOrigin();
-  const f1 = useFieldOrigin();
   const fbs = [fb0, fb1];
   const ems = [em0, em1];
-  const fields = [f0, f1];
+  const fields = useRef<(ToLayer | undefined)[]>([]);
   const ticks = useRef(0);
   const lastHud = useRef('');
   const [started, setStarted] = useState(false);
   const [ending, setEnding] = useState(false);
   const [over, setOver] = useState(false);
-  const [hud, setHud] = useState(() => ({ roads: sim.current.roads.map((r) => ({ score: 0, lives: r.lives, coins: 0, out: false })), time: sim.current.timeLimit }));
+  const [hud, setHud] = useState(() => ({ roads: init.roads.map((r): RoadHud => ({ score: 0, lives: r.lives, coins: 0, out: false })), time: init.timeLimit }));
 
   const ctrl = solo ? 0 : 64;
   const availW = solo ? stage.width - 12 : (stage.width - 24) / 2;
@@ -183,33 +274,17 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
   const scale = worldScale(availW, availH, RW, RH);
   const px = (u: number) => u * scale;
 
-  const pack = () => {
-    sim.current.roads.forEach((r: Road, i) => {
-      const { buf, push } = fbs[i];
-      const target = laneX(r.lane);
-      const wiggle = r.slip > 0 ? Math.sin(r.slip * 30) * 0.4 : 0;
-      const blink = r.invuln > 0 && Math.floor(r.invuln * 12) % 2 === 0;
-      if (blink || r.out) {
-        if (r.out) writeSprite(buf, SLOT_CAR, r.x, CAR_Y, 0.9, 2.6);
-        else hideSprite(buf, SLOT_CAR);
-      } else writeSprite(buf, SLOT_CAR, r.x, CAR_Y, r.shield > 0 ? 1.12 : 1, (target - r.x) * 0.05 + wiggle);
-      writeSprite(buf, SLOT_SCROLL, r.dist, 0, 0);
-      const used = [0, 0, 0, 0];
-      for (const o of r.objects) {
-        if (!o.active || used[o.kind] >= KIND_SLOTS[o.kind]) continue;
-        const spin = o.kind === 2 ? 0.8 + Math.abs(Math.sin(sim.current.t * 6 + o.lane)) * 0.3 : 1;
-        writeSprite(buf, KIND_FIRST[o.kind] + used[o.kind], laneX(o.lane), o.y, spin, o.kind === 3 ? sim.current.t * 3 : 0);
-        used[o.kind]++;
-      }
-      for (let k = 0; k < 4; k++) for (let j = used[k]; j < KIND_SLOTS[k]; j++) hideSprite(buf, KIND_FIRST[k] + j);
-      push();
-    });
+  const registerField = (i: number, toLayer: ToLayer) => {
+    fields.current[i] = toLayer;
+  };
+  const layerPoint = (i: number, x: number, y: number) => {
+    const f = fields.current[i];
+    return f ? f(x, y) : { x, y };
   };
 
   useEffect(() => {
-    pack();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    packRoads(sim.current, [fb0, fb1]);
+  }, [fb0, fb1]);
 
   const doSteer = (p: number, dir: -1 | 1) => {
     if (!started) {
@@ -223,9 +298,9 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
 
   useFixedLoop(started && !paused && !over, (dt) => {
     const s = sim.current;
-    ticks.current++;
+    ticks.current += 1;
     if (s.over) {
-      pack();
+      packRoads(s, fbs);
       return;
     }
     // CPU seats react a few times per second
@@ -253,7 +328,7 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
           case 'coin': {
             if (human) fx.play('coin', { pitch: 1 + Math.min(0.5, juice.combo * 0.05) });
             em.sparkle(ex, ey, [palette.sunshine, palette.tangerine]);
-            const p = fields[i].toLayer(ex, ey);
+            const p = layerPoint(i, ex, ey);
             juice.popup(`+${e.value}`, p.x, p.y, { color: palette.sunshine });
             if (solo) {
               const n = juice.comboHit();
@@ -265,7 +340,7 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
             fx.play('power');
             em.ring(ex, ey, palette.sunshine, px(30));
             em.burst(ex, ey, { kind: 'star', count: 6, colors: [palette.sunshine], speed: px(50) });
-            const p = fields[i].toLayer(ex, ey);
+            const p = layerPoint(i, ex, ey);
             juice.popup('¡Escudo!', p.x, p.y, { color: palette.sunshine, big: true });
             break;
           }
@@ -305,8 +380,8 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
       fx.play(solo ? 'lose' : 'win');
       setEnding(true);
     }
-    pack();
-    const h = { roads: s.roads.map((r) => ({ score: roadScore(r), lives: r.lives, coins: r.coins, out: r.out })), time: s.timeLimit ? Math.max(0, Math.ceil(s.timeLimit - s.t)) : 0 };
+    packRoads(s, fbs);
+    const h = hudOf(s);
     const key = JSON.stringify(h);
     if (key !== lastHud.current) {
       lastHud.current = key;
@@ -373,26 +448,23 @@ function CarreraGame({ setup, paused, fx, onFinish }: GameProps) {
       )}
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }} onLayout={stage.onLayout}>
         {scale > 0 &&
-          sim.current.roads.map((_, i) => (
-            <View key={i} style={{ alignItems: 'center', gap: 6 }}>
-              {!solo && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: players[i].color }}>
-                  <Text style={{ fontSize: 15 }}>{players[i].emoji}</Text>
-                  <Text variant="bodyBold" color={palette.ink}>
-                    {fmt(hud.roads[i]?.score ?? 0)}
-                  </Text>
-                  <Text variant="tiny" color={palette.ink}>
-                    {hud.roads[i]?.out ? '💥' : '❤️'.repeat(Math.max(0, hud.roads[i]?.lives ?? 0))}
-                  </Text>
-                </View>
-              )}
-              <View>
-                <RoadField frame={fbs[i].frame} scale={scale} emitter={ems[i]} player={players[i] ?? players[0]} solo={solo} onSteer={(d) => doSteer(i, d)} fieldRef={fields[i].ref} onFieldLayout={fields[i].onLayout} />
-                {over && hud.roads[i]?.out && <FieldMessage emoji="💥" text="¡Chocaste!" />}
-              </View>
-              {!solo && !players[i]?.cpu && <SteerButtons player={players[i]} onSteer={(d) => doSteer(i, d)} size={56} />}
-              {!solo && players[i]?.cpu && <View style={{ height: 45 }} />}
-            </View>
+          init.roads.map((_, i) => (
+            <Lane
+              key={i}
+              index={i}
+              frame={fbs[i].frame}
+              scale={scale}
+              emitter={ems[i]}
+              player={players[i] ?? players[0]}
+              solo={solo}
+              cpu={!!players[i]?.cpu}
+              score={solo ? 0 : (hud.roads[i]?.score ?? 0)}
+              lives={solo ? 0 : (hud.roads[i]?.lives ?? 0)}
+              out={hud.roads[i]?.out ?? false}
+              over={over}
+              onSteer={doSteer}
+              registerField={registerField}
+            />
           ))}
         {!started && scale > 0 && (
           <StartOverlay emoji="🏎️" title="Carrera Loca" hint={solo ? 'Toca a la izquierda o derecha de la pista (o usa las flechas) para cambiar de carril.' : 'Cada uno maneja su auto con sus botones ◀ ▶ (compu: A/D y flechas). ¡60 segundos!'} onStart={() => doSteer(0, 1)} />

@@ -74,16 +74,19 @@ export default function TienditaScreen() {
     const ok = await dialog.confirm({ title: `¿Comprar ${item.emoji} ${item.name}?`, message: `Cuesta ${formatNumber(item.cost)} monedas. Te quedarán ${formatNumber(coins.balance - item.cost)}.`, confirmLabel: '¡Comprar!' });
     if (!ok) return;
     setBuying(item.id);
-    try {
-      const r = await buy.mutateAsync(item.id);
+    const res = await buy.mutateAsync(item.id).then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (res.ok) {
+      const r = res.v;
       const stageName = r.state.stageName;
       setParty({ id: Date.now(), emoji: r.stageUp ? (catalog.stages[r.state.stage]?.emoji ?? '🎉') : item.emoji, title: r.stageUp ? `¡Tu negocio ahora es: ${stageName}!` : `¡${item.name}!`, big: r.stageUp });
-    } catch (e) {
-      toast.error('No se pudo comprar', e instanceof ApiError ? e.message : 'Prueba de nuevo en un ratito.');
+    } else {
+      toast.error('No se pudo comprar', res.e instanceof ApiError ? res.e.message : 'Prueba de nuevo en un ratito.');
       q.refetch();
-    } finally {
-      setBuying(null);
     }
+    setBuying(null);
   };
 
   const toggleHidden = (id: string) => {
@@ -93,13 +96,17 @@ export default function TienditaScreen() {
 
   const saveEdit = async () => {
     if (!editing) return;
-    try {
-      await update.mutateAsync({ shop: editing.shop, name: editing.name.trim() ? editing.name.trim() : null });
-      setEditing(null);
-      toast.success('¡Listo! Tu tiendita quedó actualizada');
-    } catch (e) {
-      toast.error('No se pudo guardar', e instanceof ApiError ? e.message : undefined);
+    const body = { shop: editing.shop, name: editing.name.trim() ? editing.name.trim() : null };
+    const res = await update.mutateAsync(body).then(
+      () => ({ ok: true as const }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (!res.ok) {
+      toast.error('No se pudo guardar', res.e instanceof ApiError ? res.e.message : undefined);
+      return;
     }
+    setEditing(null);
+    toast.success('¡Listo! Tu tiendita quedó actualizada');
   };
 
   const expStatus = expansion ? itemStatus(catalog, state, expansion) : null;

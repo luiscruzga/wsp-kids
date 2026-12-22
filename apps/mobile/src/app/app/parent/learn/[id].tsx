@@ -103,29 +103,31 @@ export default function ReviewPack() {
       if (invalid.length) return toast.error('Revisa las preguntas marcadas', `${invalid.length} tienen datos incompletos.`);
     }
     setSaving(mode);
+    const body = {
+      title: title.trim() || pack.title,
+      childIds,
+      questions,
+      vocabulary: vocab.filter((v) => v.term.trim() && v.meaning.trim()),
+      ...(mode === 'publish' ? { status: 'published' as const } : mode === 'unpublish' ? { status: 'draft' as const } : {}),
+    };
+    const done = mode === 'publish' ? `¡Publicado para ${names.join(' y ')}! 🎉` : mode === 'unpublish' ? 'Vuelto a borrador' : 'Cambios guardados';
     try {
-      const p = await updatePack(pack.id, {
-        title: title.trim() || pack.title,
-        childIds,
-        questions,
-        vocabulary: vocab.filter((v) => v.term.trim() && v.meaning.trim()),
-        ...(mode === 'publish' ? { status: 'published' as const } : mode === 'unpublish' ? { status: 'draft' as const } : {}),
-      });
+      const p = await updatePack(pack.id, body);
       setDirty(false);
       refresh(p);
-      toast.success(mode === 'publish' ? `¡Publicado para ${names.join(' y ')}! 🎉` : mode === 'unpublish' ? 'Vuelto a borrador' : 'Cambios guardados');
+      toast.success(done);
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setSaving(null);
     }
+    setSaving(null);
   };
 
   const doRegen = async () => {
     if (!pack) return;
     setRegen(false);
+    const nextFocus = focus.trim() || undefined;
     try {
-      const p = await regeneratePack(pack.id, focus.trim() || undefined);
+      const p = await regeneratePack(pack.id, nextFocus);
       setDirty(false);
       refresh(p);
       toast.success('Creando de nuevo ✨');

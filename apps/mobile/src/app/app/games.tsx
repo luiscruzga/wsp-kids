@@ -50,8 +50,9 @@ function PurchaseModal({ visible, onClose }: { visible: boolean; onClose: () => 
   const submit = async () => {
     if (!item.trim() || !amount) return;
     setSaving(true);
+    const body = { item: item.trim(), amountClp: amount, note: note.trim() || undefined };
     try {
-      await post('/v1/purchase-requests', { item: item.trim(), amountClp: amount, note: note.trim() || undefined });
+      await post('/v1/purchase-requests', body);
       toast.success('¡Pedido enviado!', 'Tus papás recibirán tu solicitud.');
       qc.invalidateQueries({ queryKey: ['my-purchases'] });
       setItem('');
@@ -60,9 +61,8 @@ function PurchaseModal({ visible, onClose }: { visible: boolean; onClose: () => 
       onClose();
     } catch (e) {
       toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
   return (
     <AppModal visible={visible} onClose={onClose} title="Pedir permiso para comprar" subtitle="Tus papás decidirán. ¡Nunca compres sin preguntar!" maxWidth={460}>

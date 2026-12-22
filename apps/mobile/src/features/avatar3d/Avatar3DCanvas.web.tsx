@@ -1,6 +1,7 @@
 /** Web host: a WebGL <canvas> driven by three.js. Loaded lazily (see Avatar3D.tsx). */
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import * as THREE from 'three';
 
 import { AvatarScene } from './scene';
@@ -11,8 +12,10 @@ export default function Avatar3DCanvas({ config, texture, emote, interactive = t
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<AvatarScene | null>(null);
   const latest = useRef({ config, texture, onReady });
-  latest.current = { config, texture, onReady };
-  const pan = useDragYaw(() => sceneRef.current, interactive);
+  useEffect(() => {
+    latest.current = { config, texture, onReady };
+  });
+  const pan = useDragYaw(sceneRef, interactive);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -59,12 +62,10 @@ export default function Avatar3DCanvas({ config, texture, emote, interactive = t
       sceneRef.current = null;
       scene.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     sceneRef.current?.setAvatar(config, latest.current.texture);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config]);
   useEffect(() => {
     sceneRef.current?.setTextureImg(texture);
@@ -77,8 +78,10 @@ export default function Avatar3DCanvas({ config, texture, emote, interactive = t
   }, [emote]);
 
   return (
-    <View style={[{ overflow: 'hidden', cursor: interactive ? 'grab' : undefined } as object, style]} {...pan.panHandlers} accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Avatar 3D'}>
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'pan-y' }} />
-    </View>
+    <GestureDetector gesture={pan} touchAction="pan-y">
+      <View style={[{ overflow: 'hidden', cursor: interactive ? 'grab' : undefined } as object, style]} accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Avatar 3D'}>
+        <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'pan-y' }} />
+      </View>
+    </GestureDetector>
   );
 }

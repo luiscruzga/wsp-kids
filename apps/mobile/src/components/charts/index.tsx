@@ -170,6 +170,17 @@ export function AreaChart({ data, height = 160, color = palette.tangerine, label
 }
 
 /** Donut with animated sweep. */
+/** Where each slice starts (0..1). At module level: the compiler doesn't allow reassigning a variable inside a render `.map`. */
+function sliceStarts(data: { value: number }[], total: number) {
+  const out: number[] = [];
+  let acc = 0;
+  for (const d of data) {
+    out.push(acc);
+    acc += d.value / total;
+  }
+  return out;
+}
+
 export function Donut({ data, size = 170, centerLabel, centerValue }: { data: { label: string; value: number; color?: string }[]; size?: number; centerLabel?: string; centerValue?: string }) {
   const { theme } = useTheme();
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
@@ -180,7 +191,7 @@ export function Donut({ data, size = 170, centerLabel, centerValue }: { data: { 
   useEffect(() => {
     progress.value = withTiming(1, { duration: 1000, easing: Easing.out(Easing.cubic) });
   }, [progress]);
-  let acc = 0;
+  const starts = sliceStarts(data, total);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
       <View style={{ width: size, height: size }}>
@@ -188,8 +199,7 @@ export function Donut({ data, size = 170, centerLabel, centerValue }: { data: { 
           <Circle cx={size / 2} cy={size / 2} r={r} stroke={theme.colors.borderSoft} strokeWidth={stroke} fill="none" />
           {data.map((d, i) => {
             const frac = d.value / total;
-            const start = acc;
-            acc += frac;
+            const start = starts[i]!;
             return <DonutSlice key={d.label} r={r} C={C} size={size} stroke={stroke} start={start} frac={frac} color={d.color ?? candy[i % candy.length]} progress={progress} border={theme.colors.border} />;
           })}
         </Svg>

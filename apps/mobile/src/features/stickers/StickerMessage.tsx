@@ -84,7 +84,7 @@ export const StickerMessage = memo(function StickerMessage({ message: m, mine, p
 
   const play = (force: boolean) => {
     if (!hasSound) return;
-    bump.value = withSequence(withSpring(1.15, { damping: 5, stiffness: 300 }), withSpring(1));
+    bump.set(withSequence(withSpring(1.15, { damping: 5, stiffness: 300 }), withSpring(1)));
     playStickerSound({ soundId: meta.soundId, url: meta.audioUrl, effect: meta.voiceEffect }, { force });
   };
 
@@ -94,7 +94,6 @@ export const StickerMessage = memo(function StickerMessage({ message: m, mine, p
     autoPlayed.add(m.id);
     if (Date.parse(m.createdAt) < openedAt || Date.now() - Date.parse(m.createdAt) > 15_000) return;
     play(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m.id]);
 
   if (meta.stickerPackId) return <PackCard packId={meta.stickerPackId} mine={mine} parentView={parentView} />;
@@ -118,7 +117,7 @@ export const StickerMessage = memo(function StickerMessage({ message: m, mine, p
         </Animated.View>
         {hasSound && (
           <View
-            style={{ position: 'absolute', bottom: 2, [mine ? 'left' : 'right']: 2, width: 30, height: 30, borderRadius: 15, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center', boxShadow: `2px 2px 0px ${c.shadow}` }}
+            style={{ position: 'absolute', bottom: 2, left: mine ? 2 : undefined, right: mine ? undefined : 2, width: 30, height: 30, borderRadius: 15, backgroundColor: palette.sunshine, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center', boxShadow: `2px 2px 0px ${c.shadow}` }}
             accessibilityElementsHidden
           >
             <Volume2 size={15} color={palette.ink} strokeWidth={2.6} />

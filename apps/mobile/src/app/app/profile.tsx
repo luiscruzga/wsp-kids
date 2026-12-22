@@ -59,9 +59,8 @@ export default function Profile() {
       toast.success('¡Perfil actualizado!');
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   const isKid = u?.role === 'child';

@@ -20,9 +20,11 @@ export default function Purchases() {
 
   const confirm = async () => {
     if (!decide) return;
+    const body = { status: decide.status, note: note.trim() || undefined };
+    const done = decide.status === 'approved' ? 'Compra aprobada' : 'Compra rechazada';
     try {
-      await patch(`/v1/parent/purchase-requests/${decide.p.id}`, { status: decide.status, note: note.trim() || undefined });
-      toast.success(decide.status === 'approved' ? 'Compra aprobada' : 'Compra rechazada');
+      await patch(`/v1/parent/purchase-requests/${decide.p.id}`, body);
+      toast.success(done);
       qc.invalidateQueries({ queryKey: ['parent', 'purchases'] });
       setDecide(null);
       setNote('');

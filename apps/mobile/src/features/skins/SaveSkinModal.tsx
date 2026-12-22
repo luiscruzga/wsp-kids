@@ -43,20 +43,22 @@ export function SaveSkinModal({
   const submit = async () => {
     if (!img) return;
     setBusy(true);
+    const trimmed = name.trim();
+    const base = normalizeConfig(mine.data?.config);
+    const note = wear ? 'Ya la tienes puesta.' : undefined;
+    const dest = wear ? '/app/avatar' : '/app/avatar/skins';
+    const saveSkin = (mediaId: string) => (editing ? m.update.mutateAsync({ id: editing.id, name: trimmed, shared, mediaId }) : m.create.mutateAsync({ name: trimmed, mediaId, source, shared }));
     try {
       const media = await uploadPng(img);
-      const skin = editing
-        ? await m.update.mutateAsync({ id: editing.id, name: name.trim(), shared, mediaId: media.id })
-        : await m.create.mutateAsync({ name: name.trim(), mediaId: media.id, source, shared });
-      if (wear) await saveAvatar.mutateAsync({ config: { ...normalizeConfig(mine.data?.config), skinId: skin.id } });
-      toast.success('¡Skin guardada! 🎨', wear ? 'Ya la tienes puesta.' : undefined);
+      const skin = await saveSkin(media.id);
+      if (wear) await saveAvatar.mutateAsync({ config: { ...base, skinId: skin.id } });
+      toast.success('¡Skin guardada! 🎨', note);
       onClose();
-      router.replace(wear ? '/app/avatar' : '/app/avatar/skins');
+      router.replace(dest);
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

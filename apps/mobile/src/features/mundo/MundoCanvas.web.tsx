@@ -11,7 +11,9 @@ export default function MundoCanvas({ dark, reducedMotion, style, onReady, onTap
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<MundoScene | null>(null);
   const latest = useRef({ dark, reducedMotion, onReady, onFail });
-  latest.current = { dark, reducedMotion, onReady, onFail };
+  useEffect(() => {
+    latest.current = { dark, reducedMotion, onReady, onFail };
+  });
 
   const pan = useWorldGestures(
     () => sceneRef.current,

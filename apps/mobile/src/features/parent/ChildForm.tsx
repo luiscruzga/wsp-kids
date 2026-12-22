@@ -11,6 +11,16 @@ import type { ChildWithSettings } from '@/lib/api-types';
 import { formatRut, isValidRut } from '@/lib/format';
 import { ShareCode } from './ShareChild';
 
+/** Free username suggested from the name; null when offline or rate-limited (the adult can still type one). */
+async function suggestUsername(name: string): Promise<string | null> {
+  try {
+    const r = await get<{ username: string | null }>('/v1/parent/username-suggestion', { name });
+    return r.username;
+  } catch {
+    return null;
+  }
+}
+
 /** Create or edit a child account (username + password; kids don't need email or phone). */
 export function ChildForm({ visible, onClose, child }: { visible: boolean; onClose: () => void; child?: ChildWithSettings | null }) {
   const qc = useQueryClient();
@@ -50,12 +60,8 @@ export function ChildForm({ visible, onClose, child }: { visible: boolean; onClo
     if (name.length < 2) return;
     let live = true;
     const t = setTimeout(async () => {
-      try {
-        const r = await get<{ username: string | null }>('/v1/parent/username-suggestion', { name });
-        if (live && r.username && !usernameTouched.current) setUsername(r.username);
-      } catch {
-        // offline or rate-limited: the adult can still type one
-      }
+      const suggested = await suggestUsername(name);
+      if (live && suggested && !usernameTouched.current) setUsername(suggested);
     }, 450);
     return () => {
       live = false;
@@ -72,16 +78,16 @@ export function ChildForm({ visible, onClose, child }: { visible: boolean; onClo
     setErrors(e);
     if (Object.keys(e).length) return;
     setSaving(true);
+    const rutValue = rut.trim() ? rut.trim() : null;
+    const body = {
+      displayName: displayName.trim(),
+      birthday,
+      avatarUrl: avatarUrl ?? defaultAvatarFor(displayName.trim()),
+      ...(password ? { password } : {}),
+      // on edit, only send it when it changed (null clears it)
+      ...(!editing ? (rutValue ? { rut: rutValue } : {}) : rutValue !== (child?.rut ?? null) ? { rut: rutValue } : {}),
+    };
     try {
-      const rutValue = rut.trim() ? rut.trim() : null;
-      const body = {
-        displayName: displayName.trim(),
-        birthday,
-        avatarUrl: avatarUrl ?? defaultAvatarFor(displayName.trim()),
-        ...(password ? { password } : {}),
-        // on edit, only send it when it changed (null clears it)
-        ...(!editing ? (rutValue ? { rut: rutValue } : {}) : rutValue !== (child?.rut ?? null) ? { rut: rutValue } : {}),
-      };
       if (editing) {
         await patch(`/v1/parent/children/${child!.id}`, body);
         toast.success('Datos actualizados');
@@ -94,9 +100,8 @@ export function ChildForm({ visible, onClose, child }: { visible: boolean; onClo
       await qc.invalidateQueries({ queryKey: ['me'] });
     } catch (err) {
       toast.error('No se pudo guardar', errorMessage(err));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   if (created)

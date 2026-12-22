@@ -1,0 +1,34 @@
+# Rendimiento: que todo vaya fluido
+
+Pandi corre sobre todo en teléfonos Android de gama media. Ahí JavaScript (Hermes) es unas 10 veces más lento que en el navegador de un computador: algo que en la web no se nota se traba en el teléfono. Por eso el rendimiento es una **regla**, no un extra.
+
+## Reglas
+1. **Todo componente y hook debe compilarse con el React Compiler.** `npm run check:compiler` (en `apps/mobile`) falla si el compilador se salta alguno, y corre en CI. Un componente saltado no se memoiza y se vuelve a dibujar entero en cada cambio.
+2. **Lo que se mueve a 60 fps no pasa por React.** Posiciones, rotaciones, partículas y sprites van en shared values de Reanimated (`useSharedValue` + `useAnimatedStyle`) o en el buffer de sprites del motor (`engine/arena`, `atrapa/ui` `useFrameBuffer`). React solo se entera de cambios "de pantalla": puntaje, vidas, fase, fin del juego.
+3. **El estado de React cambia poco y solo si cambió de verdad.** HUD: compara antes de `setState` (clave o valores) y redondea lo que se muestra (segundos enteros, no décimas). Nunca `setState` en cada frame.
+4. **Separa lo estático de lo que cambia.** Tableros, grillas, fondos y decorados van en un componente propio con props estables; así el compilador los salta cuando cambia el resto (ej. `Grass` en gusanito pasó de ~290 a ~36 componentes por movimiento).
+5. **Gestos con la API de hooks de RNGH 3** (`usePanGesture`, `useTapGesture`…) con `runOnJS: true` si tocan refs o estado. Los builders antiguos (`Gesture.Pan().onUpdate(...)`) con refs hacen que el compilador se salte el componente.
+6. **Sonidos**: `fx.play`/`playSfx` reutilizan reproductores; no crees `createAudioPlayer` por evento.
+7. **Listas**: `FlatList`/`FlashList` con `keyExtractor` y elementos de tamaño estable; nada de `.map` sobre cientos de elementos en un `ScrollView`.
+
+## Cómo probar
+- `npm run check:compiler`: tiene que terminar en ✅. Con archivos: `node scripts/check-compiler.cjs src/ruta/Archivo.tsx`.
+- Juegos: los chequeos de lógica (`npx tsx src/features/arcade/__checks__/<juego>.check.ts`, `npx tsx src/features/call/games/__checks__.ts`).
+- En la web (`npm run web`) con React DevTools ("Highlight updates" o el Profiler): al jugar, solo deben destellar el HUD y lo que de verdad cambió, nunca el tablero entero. Un frame de JS no debería pasar de ~8 ms en web (en el teléfono serán ~80).
+- Antes de publicar, prueba en un APK real los juegos o pantallas que tocaste.
+
+## Arreglos típicos cuando el compilador se salta algo
+| Mensaje | Arreglo |
+| --- | --- |
+| `Cannot access refs during render` (`ref.current` en el render) | Lo que se dibuja va en estado (`useState`) o en un shared value. Para valores iniciales: `const [init] = useState(() => crear())` y `useRef(init)`. Para objetos fijos: `const [x] = useState(() => valor)` en vez de `useRef(valor).current`. |
+| … `ref` pasado como `obj.ref` (`<View ref={field.ref}>`) | Desestructura: `const { ref: fieldRef, ...field } = useFieldOrigin()`. |
+| … callbacks de `Gesture.Pan()` que tocan refs | `usePanGesture({ runOnJS: true, onBegin, onUpdate, onFinalize })`. Eventos planos (`e.x`, `e.translationX`); `onFinalize` no trae `translation*`: guarda el inicio en `onBegin`. |
+| `This value cannot be modified` (escribir `sv.value = …` o un objeto devuelto por un hook) | `sv.set(…)`; para buffers, una función helper de módulo (`setShake(buf, x, y)`). |
+| `Handle TryStatement with a finalizer` (`try/finally`) | Sin `finally`: `const r = await promesa.catch(() => null)` y luego el código común, o mueve el `try` a una función de módulo. |
+| `Support value blocks` (ternario, `??`, `?.` dentro de `try`) | Calcula el valor antes del `try` o mueve el bloque a una función de módulo. |
+| `UpdateExpression` (`x++` sobre una variable capturada) / `for (; i < n; i++)` | `x += 1`; usa `while (i < n) { …; i += 1; }`. |
+| `??=` | `if (x == null) x = …`. |
+| `Cannot access variable before it is declared` | Declara la función antes de usarla (ordena las declaraciones). |
+| `eslint-disable react-hooks/...` | Quita el comentario y arregla la dependencia; el compilador ya trata los efectos correctamente. |
+
+Si un componente es muy grande y mezcla simulación con render, divídelo: un hook (`useXxxSim`) que corre el loop y publica un snapshot chico en estado, y componentes de render puros.

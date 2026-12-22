@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
@@ -15,7 +15,7 @@ import { hideSprite, Sprite, useFixedLoop, writeSprite } from '@/features/arcade
 import { fx } from '@/features/arcade/fx';
 import { useFieldMap } from '@/features/arcade/fx/anim';
 import { juice } from '@/features/arcade/fx/juice';
-import { DOWN_KEYS, LEFT_KEYS, PlayField, RIGHT_KEYS, StartOverlay, UP_KEYS, useFrameBuffer, useWebKeys, worldScale } from '@/features/arcade/games/atrapa/ui';
+import { DOWN_KEYS, LEFT_KEYS, PlayField, RIGHT_KEYS, setShake, StartOverlay, UP_KEYS, useFrameBuffer, useWebKeys, worldScale } from '@/features/arcade/games/atrapa/ui';
 import { fmt, formatClock, HudRow, StatPill, useStage } from '@/features/arcade/ui/kit';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
@@ -56,10 +56,12 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
   const { theme } = useTheme();
   const stage = useStage();
   const scale = worldScale(stage.width - 4, stage.height - 4, W, H);
-  const sim = useRef<Sim>(initSim(spec, seed));
+  const [initial] = useState<Sim>(() => initSim(spec, seed));
+  const sim = useRef<Sim>(initial);
+  const kinds = initial.kinds;
   const input = useRef(newInput());
   const keys = useRef({ l: false, r: false, u: false, d: false });
-  const slots = SLOT_ITEMS + sim.current.kinds.length * PER_KIND;
+  const slots = SLOT_ITEMS + kinds.length * PER_KIND;
   const { buf, frame, push } = useFrameBuffer(slots);
   const { ref: fieldRef, ...field } = useFieldMap();
   const shake = useRef(0);
@@ -87,29 +89,26 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
     for (const e of s.ents) {
       if (!e.active || used[e.kind]! >= PER_KIND) continue;
       writeSprite(buf, SLOT_ITEMS + e.kind * PER_KIND + used[e.kind]!, e.x, e.y, e.s, e.rot);
-      used[e.kind]!++;
+      used[e.kind] = used[e.kind]! + 1;
     }
     for (let k = 0; k < s.kinds.length; k++) for (let j = used[k]!; j < PER_KIND; j++) hideSprite(buf, SLOT_ITEMS + k * PER_KIND + j);
     if (shake.current > 0.05) {
-      buf[0] = Math.sin(ticks.current * 1.9) * shake.current;
-      buf[1] = Math.cos(ticks.current * 2.3) * shake.current * 0.7;
+      setShake(buf, Math.sin(ticks.current * 1.9) * shake.current, Math.cos(ticks.current * 2.3) * shake.current * 0.7);
       shake.current *= 0.85;
     } else {
-      buf[0] = 0;
-      buf[1] = 0;
+      setShake(buf, 0, 0);
     }
     push();
   };
 
   useEffect(() => {
     pack();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const at = (x: number, y: number) => field.map(2 + x * scale, 2 + y * scale);
 
   useFixedLoop(started && !paused && !over, (dt) => {
-    ticks.current++;
+    ticks.current += 1;
     const s = sim.current;
     const inp = input.current;
     inp.dx = (keys.current.r ? 1 : 0) - (keys.current.l ? 1 : 0);
@@ -195,7 +194,7 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
     if (key !== lastHud.current) {
       lastHud.current = key;
       setHud({ score: s.score, lives: s.lives, combo: s.combo, sec, shield: s.shield > 0, slow: s.slow > 0, double: s.double > 0 });
-      bar.value = withTiming(progress(s), { duration: 220 });
+      bar.set(withTiming(progress(s), { duration: 220 }));
     }
   });
 
@@ -211,7 +210,6 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
     const s = sim.current;
     const t = setTimeout(() => onFinish({ score: s.score, won: s.won, stars: starsOf(s, spec.lives), caught: s.caught, bestCombo: s.bestCombo, seconds: Math.round(s.t) }), s.won ? 1100 : 900);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
 
   const begin = () => {
@@ -245,10 +243,10 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
   );
 
   const follows = spec.mechanic === 'atrapa' || spec.mechanic === 'esquiva';
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
       if (!scale) return;
       const inp = input.current;
       inp.press = true;
@@ -258,20 +256,20 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
         inp.tx = inp.px;
         inp.ty = inp.py;
       }
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (!scale || !follows) return;
       input.current.tx = e.x / scale;
       input.current.ty = e.y / scale;
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       input.current.tx = null;
       input.current.ty = null;
-    });
+    },
+  });
 
   const px = (u: number) => u * scale;
   const barStyle = useAnimatedStyle(() => ({ width: `${bar.value * 100}%` }));
-  const s = sim.current;
   const goal = spec.goal;
   const left = goal.type === 'tiempo' ? Math.max(0, goal.value - hud.sec) : 0;
 
@@ -317,7 +315,7 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
                     <View style={{ position: 'absolute', left: -4, right: -4, top: px(spec.mechanic === 'salta' ? GROUND_Y + 1 : H - 8), bottom: -4, backgroundColor: scene.ground, borderTopWidth: 2, borderColor: palette.ink }} />
                   )}
                   {spec.mechanic === 'toca' && <View style={{ position: 'absolute', left: -4, right: -4, top: px(H - 22), bottom: -4, backgroundColor: scene.ground, borderTopWidth: 2, borderColor: palette.ink }} />}
-                  {s.kinds.map((k, ki) =>
+                  {kinds.map((k, ki) =>
                     Array.from({ length: PER_KIND }, (_, j) => (
                       <Sprite key={`${ki}-${j}`} frame={frame} slot={SLOT_ITEMS + ki * PER_KIND + j} size={ITEM} scale={scale}>
                         {k.cls === 'power' && <View style={{ position: 'absolute', width: px(ITEM), height: px(ITEM), borderRadius: px(ITEM / 2), borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream }} />}

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { BookOpen, Home, LayoutGrid, Pause, Play, RotateCcw, X } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -94,6 +94,43 @@ interface Finished {
   challenge?: { kind: 'sent' | 'answered' | 'error'; text: string };
 }
 
+/** Sends the async challenge to a friend; returns the line to show on the results screen. */
+async function sendChallenge(packId: string, params: PlayerParams, questionIds: string[], score: number): Promise<Finished['challenge']> {
+  const name = params.challengeToName;
+  try {
+    await createChallenge({ packId, toUserId: params.challengeTo!, questionIds, score });
+    return { kind: 'sent', text: `¡Reto enviado a ${name ?? 'tu amigo'}! Te avisaremos cuando juegue.` };
+  } catch (e) {
+    const st = e instanceof ApiError ? e.status : 0;
+    return { kind: 'error', text: st === 403 || st === 404 ? `${name ?? 'Tu amigo'} todavía no tiene este juego. ¡Pídele a tus papás que se lo compartan!` : st === 0 ? 'Sin internet: no pudimos enviar el reto. Inténtalo más tarde.' : 'No pudimos enviar el reto esta vez.' };
+  }
+}
+
+/** Answers a challenge; returns the line to show on the results screen. */
+async function replyChallenge(challengeId: string, params: PlayerParams, mine: number): Promise<Finished['challenge']> {
+  try {
+    await answerChallenge(challengeId, mine);
+    const theirs = Number(params.fromScore ?? NaN);
+    const name = params.fromName ?? 'tu amigo';
+    return Number.isFinite(theirs)
+      ? { kind: 'answered', text: mine > theirs ? `¡Le ganaste a ${name}! ${formatNumber(mine)} vs ${formatNumber(theirs)} 🏆` : mine === theirs ? `¡Empate con ${name}! ${formatNumber(mine)} pts 🤝` : `${name} ganó esta vez: ${formatNumber(theirs)} vs ${formatNumber(mine)}. ¡Revancha! 💪` }
+      : { kind: 'answered', text: '¡Reto respondido!' };
+  } catch (e) {
+    return { kind: 'error', text: e instanceof ApiError && e.status === 0 ? 'Sin internet: tu puntaje del reto no se envió.' : 'No pudimos guardar el reto.' };
+  }
+}
+
+/** Built-in packs: the questions the kid hasn't seen yet go first (plus the ones they missed). */
+function unseenFirst(fullPack: StudyPack | undefined, gameId: GameId | null, keep: boolean, seen: string[] | null, missed: string[] | null) {
+  if (!fullPack || !gameId || keep || !isBuiltin(fullPack.id) || !seen?.length) return fullPack;
+  const old = new Set(seen);
+  const again = new Set(missed ?? []);
+  const fresh = fullPack.questions.filter((x) => !old.has(x.id) || again.has(x.id));
+  if (fresh.length < UNSEEN_MIN) return fullPack;
+  const slim = { ...fullPack, questions: fresh, questionCount: fresh.length };
+  return availableGames(slim).includes(gameId) ? slim : fullPack;
+}
+
 export function Player(params: PlayerParams) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -130,16 +167,7 @@ export function Player(params: PlayerParams) {
   const fullPack = q.data?.pack;
   const gameId = isGameId(params.game) ? params.game : null;
   // Built-in packs: play the questions the kid hasn't seen yet first (plus the ones they missed).
-  const pack = useMemo(() => {
-    if (!fullPack || !gameId || ids || challengeMode || !isBuiltin(fullPack.id) || !seen?.length) return fullPack;
-    const old = new Set(seen);
-    const again = new Set(missed ?? []);
-    const fresh = fullPack.questions.filter((x) => !old.has(x.id) || again.has(x.id));
-    if (fresh.length < UNSEEN_MIN) return fullPack;
-    const slim = { ...fullPack, questions: fresh, questionCount: fresh.length };
-    return availableGames(slim).includes(gameId) ? slim : fullPack;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullPack, gameId, seen, missed, challengeMode, params.ids]);
+  const pack = unseenFirst(fullPack, gameId, !!ids || challengeMode, seen, missed);
   const meta = gameId ? GAMES[gameId] : null;
 
   const exit = async () => {
@@ -163,28 +191,8 @@ export function Player(params: PlayerParams) {
     if (fullPack) trackSeen(fullPack, [...(outcome.questionIds ?? []), ...outcome.missedIds]);
     const status = await saveResult(pack.id, { game: gameId, score: Math.round(outcome.score), correct: outcome.correct, total: outcome.total, durationSec, missedIds: outcome.missedIds.length ? outcome.missedIds : undefined }, stars);
     let challenge: Finished['challenge'];
-    if (params.challengeTo && outcome.questionIds?.length) {
-      try {
-        await createChallenge({ packId: pack.id, toUserId: params.challengeTo, questionIds: outcome.questionIds, score: Math.round(outcome.score) });
-        challenge = { kind: 'sent', text: `¡Reto enviado a ${params.challengeToName ?? 'tu amigo'}! Te avisaremos cuando juegue.` };
-      } catch (e) {
-        const st = e instanceof ApiError ? e.status : 0;
-        challenge = { kind: 'error', text: st === 403 || st === 404 ? `${params.challengeToName ?? 'Tu amigo'} todavía no tiene este juego. ¡Pídele a tus papás que se lo compartan!` : st === 0 ? 'Sin internet: no pudimos enviar el reto. Inténtalo más tarde.' : 'No pudimos enviar el reto esta vez.' };
-      }
-    }
-    if (params.challengeId) {
-      try {
-        await answerChallenge(params.challengeId, Math.round(outcome.score));
-        const theirs = Number(params.fromScore ?? NaN);
-        const mine = Math.round(outcome.score);
-        const name = params.fromName ?? 'tu amigo';
-        challenge = Number.isFinite(theirs)
-          ? { kind: 'answered', text: mine > theirs ? `¡Le ganaste a ${name}! ${formatNumber(mine)} vs ${formatNumber(theirs)} 🏆` : mine === theirs ? `¡Empate con ${name}! ${formatNumber(mine)} pts 🤝` : `${name} ganó esta vez: ${formatNumber(theirs)} vs ${formatNumber(mine)}. ¡Revancha! 💪` }
-          : { kind: 'answered', text: '¡Reto respondido!' };
-      } catch (e) {
-        challenge = { kind: 'error', text: e instanceof ApiError && e.status === 0 ? 'Sin internet: tu puntaje del reto no se envió.' : 'No pudimos guardar el reto.' };
-      }
-    }
+    if (params.challengeTo && outcome.questionIds?.length) challenge = await sendChallenge(pack.id, params, outcome.questionIds, Math.round(outcome.score));
+    if (params.challengeId) challenge = await replyChallenge(params.challengeId, params, Math.round(outcome.score));
     setFinished((f) => (f ? { ...f, save: status, challenge } : f));
     if (status === 'queued') toast.show({ title: 'Jugaste sin internet', message: 'Guardaremos tu resultado cuando vuelvas a conectarte.', tone: 'info' });
   };

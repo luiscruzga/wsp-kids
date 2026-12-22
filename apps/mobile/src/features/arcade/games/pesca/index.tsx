@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Svg, { Ellipse, Path } from 'react-native-svg';
 
@@ -130,7 +130,7 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
       if (!t.active || used[t.kind] >= PER_KIND) return;
       const wob = t.kind === JELLY ? Math.sin(t.ph) * 0.08 : Math.sin(t.ph) * 0.12;
       writeSprite(buf, SLOT_THINGS + t.kind * PER_KIND + used[t.kind], t.x, t.y + Math.sin(t.ph * 0.5) * 0.8, 1, wob, t.vx > 0 ? 1 : 0);
-      used[t.kind]++;
+      used[t.kind] += 1;
     });
     for (let k = 0; k < KINDS; k++) for (let j = used[k]; j < PER_KIND; j++) hideSprite(buf, SLOT_THINGS + k * PER_KIND + j);
     push();
@@ -142,7 +142,7 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
   }, []);
 
   useFixedLoop(started && !paused && !over, (dt) => {
-    ticks.current++;
+    ticks.current += 1;
     const inp = input.current;
     if (inp.targetX === null) {
       inp.dir = (keys.current.r ? 1 : 0) - (keys.current.l ? 1 : 0);
@@ -216,6 +216,12 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
 
+  const start = () => {
+    measure();
+    setStarted(true);
+    fx.play('go');
+  };
+
   useWebKeys(
     (code) => {
       if (LEFT_KEYS.includes(code)) keys.current.l = true;
@@ -237,27 +243,22 @@ function Round({ setup, paused, fx, reducedMotion, seconds, player, onDone }: Pi
     },
   );
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => {
       if (!scale) return;
       input.current.targetX = e.x / scale;
       input.current.down = true;
-    })
-    .onUpdate((e) => {
+    },
+    onUpdate: (e) => {
       if (scale && sim.current.phase === 'idle') input.current.targetX = e.x / scale;
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       input.current.down = false;
       input.current.targetX = null;
-    });
-
-  const start = () => {
-    measure();
-    setStarted(true);
-    fx.play('go');
-  };
+    },
+  });
 
   const px = (u: number) => u * scale;
 

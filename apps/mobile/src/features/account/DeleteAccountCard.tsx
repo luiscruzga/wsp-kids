@@ -30,15 +30,22 @@ export function DeleteAccountCard({ childrenCount }: { childrenCount: number }) 
     if (!ok) return;
     const sure = await dialog.confirm({ title: 'Última confirmación', message: 'Tu cuenta de Pandi se eliminará ahora.', confirmLabel: 'Eliminar cuenta', tone: 'danger' });
     if (!sure) return;
-    try {
+    const deleteAndSignOut = async () => {
       await unregisterPush().catch(() => {});
       const r = await remove.mutateAsync();
       await auth.signOut();
-      toast.success('Cuenta eliminada', r.deletedChildren ? `También se eliminaron ${r.deletedChildren} cuenta(s) de peques.` : undefined);
-      router.replace('/sign-in');
-    } catch (e) {
-      toast.error('No se pudo eliminar la cuenta', errorMessage(e));
+      return r;
+    };
+    const res = await deleteAndSignOut().then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (!res.ok) {
+      toast.error('No se pudo eliminar la cuenta', errorMessage(res.e));
+      return;
     }
+    toast.success('Cuenta eliminada', res.v.deletedChildren ? `También se eliminaron ${res.v.deletedChildren} cuenta(s) de peques.` : undefined);
+    router.replace('/sign-in');
   };
 
   return (

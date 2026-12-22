@@ -16,16 +16,16 @@ function RequestCard({ r }: { r: FriendRequest }) {
   const [busy, setBusy] = useState<string | null>(null);
   const act = async (action: 'approve' | 'reject') => {
     setBusy(action);
+    const done = action === 'approve' ? '¡Amistad aprobada! 🎉' : 'Solicitud rechazada';
     try {
       await post(`/v1/parent/friend-requests/${r.id}/${action}`);
-      toast.success(action === 'approve' ? '¡Amistad aprobada! 🎉' : 'Solicitud rechazada');
+      toast.success(done);
       qc.invalidateQueries({ queryKey: ['parent'] });
       qc.invalidateQueries({ queryKey: ['friends'] });
     } catch (e) {
       toast.error('No se pudo', errorMessage(e));
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   };
   const mine = r.direction === 'incoming' ? r.target : r.requester;
   const other = r.direction === 'incoming' ? r.requester : r.target;
@@ -124,17 +124,20 @@ export default function ParentFriends() {
     const cid = childId || children.data?.[0]?.id;
     if (!cid || code.length < 4) return;
     setSending(true);
-    try {
-      const r = await post<FriendRequest>('/v1/parent/friend-requests', { childId: cid, friendCode: code.trim().toUpperCase() });
-      toast.success(r.status === 'approved' ? '¡Ya son amigos!' : 'Solicitud enviada', r.status === 'approved' ? undefined : 'La otra familia debe aprobarla.');
+    const res = await post<FriendRequest>('/v1/parent/friend-requests', { childId: cid, friendCode: code.trim().toUpperCase() }).then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    if (res.ok) {
+      const approved = res.v.status === 'approved';
+      toast.success(approved ? '¡Ya son amigos!' : 'Solicitud enviada', approved ? undefined : 'La otra familia debe aprobarla.');
       setCode('');
       qc.invalidateQueries({ queryKey: ['parent'] });
       qc.invalidateQueries({ queryKey: ['friends'] });
-    } catch (e) {
-      toast.error('No se pudo enviar', errorMessage(e));
-    } finally {
-      setSending(false);
+    } else {
+      toast.error('No se pudo enviar', errorMessage(res.e));
     }
+    setSending(false);
   };
 
   return (

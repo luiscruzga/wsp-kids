@@ -400,14 +400,18 @@ function WordArt({ spec }: { spec: Extract<StickerArtSpec, { t: 'word' }> }) {
   );
 }
 
+function captionLayout(caption: string) {
+  const lines = wrap(caption, 14).slice(0, 2);
+  return { lines, size: Math.min(30, fitSize(lines, 170, 30)) };
+}
+
 function EmojiBase({ spec }: { spec: Extract<StickerArtSpec, { t: 'emoji' }> }) {
-  if (!spec.caption) return <Base shape={spec.shape} color={spec.color} />;
-  const lines = wrap(spec.caption, 14).slice(0, 2);
-  const size = Math.min(30, fitSize(lines, 170, 30));
+  const cap = spec.caption ? captionLayout(spec.caption) : null;
+  if (!cap) return <Base shape={spec.shape} color={spec.color} />;
   return (
     <G>
       <Base shape={spec.shape} color={spec.color} />
-      <OutlinedText lines={lines} y={lines.length > 1 ? 160 : 166} size={size} fill={W} sw={7} />
+      <OutlinedText lines={cap.lines} y={cap.lines.length > 1 ? 160 : 166} size={cap.size} fill={W} sw={7} />
     </G>
   );
 }

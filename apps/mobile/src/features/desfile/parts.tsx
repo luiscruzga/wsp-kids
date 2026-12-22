@@ -50,10 +50,15 @@ export function Runway({ config, skinUrl, label, size, color = palette.bubblegum
 
   useEffect(() => {
     // a new model walks in: little pop + hello
-    if (!reduced) pop.value = withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 240 }));
+    if (!reduced) pop.set(withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 240 })));
     let n = 0;
     const first = setTimeout(() => setEmote({ name: 'saludar', nonce: Date.now() }), 350);
-    const loop = reduced ? null : setInterval(() => setEmote({ name: EMOTES[++n % EMOTES.length]!, nonce: Date.now() }), 4200);
+    const loop = reduced
+      ? null
+      : setInterval(() => {
+          n += 1;
+          setEmote({ name: EMOTES[n % EMOTES.length]!, nonce: Date.now() });
+        }, 4200);
     return () => {
       clearTimeout(first);
       if (loop) clearInterval(loop);

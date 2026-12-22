@@ -118,8 +118,8 @@ function Scene({ props }: { props: GameProps }) {
     setStats((st) => {
       const correct = st.correct.slice();
       const answered = st.answered.slice();
-      answered[who]! += 1;
-      if (right) correct[who]! += 1;
+      answered[who] = answered[who]! + 1;
+      if (right) correct[who] = correct[who]! + 1;
       return { correct, answered, missed: right || friend || st.missed.includes(item.id) ? st.missed : [...st.missed, item.id], coins: st.coins + (right && !friend ? (next.last?.turbo ? 2 : 1) : 0) };
     });
     setRace(next);

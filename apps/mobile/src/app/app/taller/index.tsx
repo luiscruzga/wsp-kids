@@ -52,9 +52,8 @@ export default function TallerHub() {
       }
     } catch (e) {
       toast.error('No se pudo copiar', errorMessage(e));
-    } finally {
-      setRemixing(null);
     }
+    setRemixing(null);
   };
 
   /** Saves a new game in the library, or explains why it can't. */

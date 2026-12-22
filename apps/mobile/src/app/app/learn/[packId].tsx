@@ -105,9 +105,8 @@ export default function PackScreen() {
       }
     } catch (e) {
       toast.error('No se pudo descargar', errorMessage(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

@@ -77,6 +77,7 @@
     "android": "expo start --android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "check:compiler": "node scripts/check-compiler.cjs",
     "lint": "expo lint",
     "build:web": "expo export -p web && node scripts/fix-web-assets.js",
     "apk": "eas build -p android --profile preview",

@@ -2,6 +2,7 @@
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 import { useEffect, useRef } from 'react';
 import { AppState, View } from 'react-native';
+import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as THREE from 'three';
 
 import { AvatarScene } from './scene';
@@ -26,8 +27,10 @@ export default function Avatar3DCanvas({ config, texture, emote, interactive = t
   const sceneRef = useRef<AvatarScene | null>(null);
   const rafRef = useRef(0);
   const latest = useRef({ config, texture, onReady, framing });
-  latest.current = { config, texture, onReady, framing };
-  const pan = useDragYaw(() => sceneRef.current, interactive);
+  useEffect(() => {
+    latest.current = { config, texture, onReady, framing };
+  });
+  const pan = useDragYaw(sceneRef, interactive);
   const active = useRef(true);
 
   useEffect(() => {
@@ -82,8 +85,13 @@ export default function Avatar3DCanvas({ config, texture, emote, interactive = t
   }, [emote]);
 
   return (
-    <View style={[{ overflow: 'hidden' }, style]} {...pan.panHandlers} accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Avatar 3D'}>
-      <GLView style={{ flex: 1 }} onContextCreate={onContextCreate} />
-    </View>
+    // own root view so the drag also works inside RN <Modal> (AppModal) on Android; nested roots are no-ops
+    <GestureHandlerRootView style={[{ overflow: 'hidden' }, style]}>
+      <GestureDetector gesture={pan}>
+        <View style={{ flex: 1 }} accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? 'Avatar 3D'}>
+          <GLView style={{ flex: 1 }} onContextCreate={onContextCreate} />
+        </View>
+      </GestureDetector>
+    </GestureHandlerRootView>
   );
 }

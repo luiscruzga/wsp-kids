@@ -12,6 +12,13 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { addManualGame, PLATFORM_LABEL, uploadPublicImage } from './api';
 
+/** Fuera del componente: el React Compiler no admite ternarios ni `?.` dentro de un try. */
+async function submitGame(img: PreparedImage | null, input: { name: string; platform: Game['platform']; url: string }) {
+  const media = img ? await uploadPublicImage(img) : null;
+  const placeId = input.url.match(/roblox\.com\/games\/(\d+)/)?.[1];
+  return addManualGame({ name: input.name.trim(), platform: input.platform, url: input.url.trim() || undefined, mediaId: media?.id, robloxPlaceId: placeId });
+}
+
 const PLATFORMS = Object.entries(PLATFORM_LABEL) as [Game['platform'], string][];
 
 export function AddGameModal({ visible, onClose, initialName = '', onAdded }: { visible: boolean; onClose: () => void; initialName?: string; onAdded?: (g: Game) => void }) {
@@ -40,17 +47,14 @@ export function AddGameModal({ visible, onClose, initialName = '', onAdded }: { 
   const save = async () => {
     setSaving(true);
     try {
-      const media = img ? await uploadPublicImage(img) : null;
-      const placeId = url.match(/roblox\.com\/games\/(\d+)/)?.[1];
-      const g = await addManualGame({ name: name.trim(), platform, url: url.trim() || undefined, mediaId: media?.id, robloxPlaceId: placeId });
+      const g = await submitGame(img, { name, platform, url });
       toast.success('¡Juego agregado!', 'Ya aparece para toda la pandilla.');
-      onAdded?.(g);
+      if (onAdded) onAdded(g);
       onClose();
     } catch (e) {
       toast.error('No se pudo agregar', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   return (

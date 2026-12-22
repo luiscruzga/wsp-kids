@@ -81,7 +81,8 @@ export function WalkGame({
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   const avatar = useMyAvatar();
-  const config = useMemo(() => (avatar.data?.config ? normalizeConfig(avatar.data.config) : DEFAULT_AVATAR), [avatar.data?.config]);
+  const savedConfig = avatar.data?.config;
+  const config = useMemo(() => (savedConfig ? normalizeConfig(savedConfig) : DEFAULT_AVATAR), [savedConfig]);
   const skin = useSkinImg(avatar.data?.skin?.textureUrl);
   const texture = useAvatarTexture(config, skin.data);
   const world = useMemo(() => deserialize(serialized, BLOCKS.length), [serialized]);
@@ -97,15 +98,19 @@ export function WalkGame({
   const [travel, setTravel] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const portalRef = useRef({ onPortal, portalName });
-  portalRef.current = { onPortal, portalName };
   const stick = useRef({ x: 0, y: 0, jump: false });
-  const keys = useRef(new Set<string>());
+  const [keySet] = useState(() => new Set<string>());
+  const keys = useRef(keySet);
   const started = useRef(0);
   const finish = useRef(onFinish);
-  finish.current = onFinish;
   const server = serverBest !== undefined;
   const serverRef = useRef(server);
-  serverRef.current = server;
+  // latest props for the loop callbacks (declared first so they run before the loop effect)
+  useEffect(() => {
+    portalRef.current = { onPortal, portalName };
+    finish.current = onFinish;
+    serverRef.current = server;
+  });
 
   useEffect(() => {
     if (serverRef.current) return;

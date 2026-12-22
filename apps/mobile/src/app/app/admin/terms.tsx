@@ -78,15 +78,17 @@ export default function AdminTerms() {
     });
     if (!ok) return;
     setImporting(p.id);
-    try {
-      const r = await post<{ added: number; skipped: number }>('/v1/admin/terms/import', { pack: p.id });
-      toast.success(r.added ? `Se agregaron ${formatNumber(r.added)} palabras` : 'Ya estaban todas');
-      refresh();
-    } catch (e) {
-      toast.error('No se pudo', errorMessage(e));
-    } finally {
-      setImporting(null);
+    const r = await post<{ added: number; skipped: number }>('/v1/admin/terms/import', { pack: p.id }).then(
+      (v) => ({ ok: true as const, v }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    setImporting(null);
+    if (!r.ok) {
+      toast.error('No se pudo', errorMessage(r.e));
+      return;
     }
+    toast.success(r.v.added ? `Se agregaron ${formatNumber(r.v.added)} palabras` : 'Ya estaban todas');
+    refresh();
   };
 
   return (

@@ -114,22 +114,16 @@ export default function AvatarCreator() {
 
   const onSave = async () => {
     setSaving(true);
+    const snapshotMediaId = await uploadSnapshot(handle.current);
+    const note = snapshotMediaId ? 'Ahora es tu foto de perfil.' : undefined;
     try {
-      let snapshotMediaId: string | undefined;
-      try {
-        const img = handle.current?.snapshot(320);
-        if (img) snapshotMediaId = (await uploadPng(img)).id;
-      } catch (e) {
-        console.warn('[avatar] snapshot failed', e);
-      }
       await save.mutateAsync({ config: cfg, snapshotMediaId });
       setHistory([]);
-      toast.success('¡Tu avatar quedó genial! 🎉', snapshotMediaId ? 'Ahora es tu foto de perfil.' : undefined);
+      toast.success('¡Tu avatar quedó genial! 🎉', note);
     } catch (e) {
       toast.error('No se pudo guardar', errorMessage(e));
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   const preview = (
@@ -242,6 +236,17 @@ export default function AvatarCreator() {
       )}
     </Screen>
   );
+}
+
+/** Renders the 3D avatar to a PNG and uploads it; undefined when it can't. */
+async function uploadSnapshot(h: Avatar3DHandle | null): Promise<string | undefined> {
+  try {
+    const img = h?.snapshot(320);
+    if (img) return (await uploadPng(img)).id;
+  } catch (e) {
+    console.warn('[avatar] snapshot failed', e);
+  }
+  return undefined;
 }
 
 function PartSection({ title, options, value, onChange, second, lockLevel }: { title: string; options: Option[]; value: AvatarPart; onChange: (p: Partial<AvatarPart>) => void; second?: string; lockLevel?: (id: string) => number | null }) {

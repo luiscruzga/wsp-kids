@@ -32,9 +32,11 @@ export function useVideoFilters(track: LocalVideoTrack | undefined) {
       const req = ++reqRef.current;
       const needsModel = (patch.face && patch.face !== 'none') || (patch.bg && patch.bg !== 'none') || !!patch.recipe;
       if (needsModel) setLoading(true);
-      try {
-        await engine.apply(track, next);
-      } catch {
+      const failed = await engine.apply(track, next).then(
+        () => false,
+        () => true,
+      );
+      if (failed) {
         if (req === reqRef.current) {
           const fallback = { ...prev, ...(patch.face ? { face: 'none' as const } : {}), ...(patch.bg ? { bg: 'none' as const } : {}), ...(patch.recipe ? { recipe: null, recipeId: null } : {}) };
           selRef.current = fallback;
@@ -42,9 +44,8 @@ export function useVideoFilters(track: LocalVideoTrack | undefined) {
           engine.apply(track, fallback).catch(() => {});
           toast.show({ title: 'Ups, el filtro no cargó 🙈', message: 'Revisa tu internet e inténtalo otra vez.', tone: 'error' });
         }
-      } finally {
-        if (req === reqRef.current) setLoading(false);
       }
+      if (req === reqRef.current) setLoading(false);
     },
     [engine, track, toast],
   );

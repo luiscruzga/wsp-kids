@@ -10,6 +10,25 @@ import { errorMessage } from '@/lib/api';
 import type { WorldData } from '@/lib/api-types';
 import { fetchRemix, rememberRemix } from './sync';
 
+async function remixWorld(creationId: string, toast: ReturnType<typeof useToast>) {
+  try {
+    const r = await fetchRemix(creationId);
+    // a friend's portals lead to their worlds: the copy keeps the blocks only
+    const world = withoutPortals(deserialize((r.data as WorldData | null)?.blocks, BLOCKS.length));
+    const suffix = r.title.length + 13 <= MAX_NAME ? ' (mi versión)' : ' (mío)';
+    const id = createWorld(cleanName(`${r.title.slice(0, MAX_NAME - suffix.length).trim()}${suffix}`), { serialized: serialize(world), blocks: world.size });
+    if (!id) {
+      toast.show({ title: 'Ya tienes muchos mundos', message: `Puedes guardar hasta ${MAX_WORLDS}. Borra uno para copiar este.` });
+      return;
+    }
+    rememberRemix(id, r.remixOfId);
+    toast.success('¡Copia lista!', 'Ahora constrúyele lo que quieras.');
+    router.push(`/app/mundo/${id}` as Href);
+  } catch (e) {
+    toast.error('No se pudo copiar', errorMessage(e));
+  }
+}
+
 export function useRemixWorld() {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -17,24 +36,8 @@ export function useRemixWorld() {
   const run = async (creationId: string) => {
     if (busy) return;
     setBusy(creationId);
-    try {
-      const r = await fetchRemix(creationId);
-      // a friend's portals lead to their worlds: the copy keeps the blocks only
-      const world = withoutPortals(deserialize((r.data as WorldData | null)?.blocks, BLOCKS.length));
-      const suffix = r.title.length + 13 <= MAX_NAME ? ' (mi versión)' : ' (mío)';
-      const id = createWorld(cleanName(`${r.title.slice(0, MAX_NAME - suffix.length).trim()}${suffix}`), { serialized: serialize(world), blocks: world.size });
-      if (!id) {
-        toast.show({ title: 'Ya tienes muchos mundos', message: `Puedes guardar hasta ${MAX_WORLDS}. Borra uno para copiar este.` });
-        return;
-      }
-      rememberRemix(id, r.remixOfId);
-      toast.success('¡Copia lista!', 'Ahora constrúyele lo que quieras.');
-      router.push(`/app/mundo/${id}` as Href);
-    } catch (e) {
-      toast.error('No se pudo copiar', errorMessage(e));
-    } finally {
-      setBusy(null);
-    }
+    await remixWorld(creationId, toast);
+    setBusy(null);
   };
   return { busy, run };
 }

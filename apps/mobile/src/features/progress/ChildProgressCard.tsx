@@ -56,9 +56,10 @@ export function ChildProgressCard({ childId, childName }: { childId: string; chi
               value={d.wallSharing}
               disabled={setWall.isPending}
               onChange={async (v) => {
+                const msg = v ? 'Muro activado' : 'Muro pausado';
                 try {
                   await setWall.mutateAsync(v);
-                  toast.success(v ? 'Muro activado' : 'Muro pausado');
+                  toast.success(msg);
                 } catch (e) {
                   toast.error('No se pudo guardar', errorMessage(e));
                 }

@@ -47,5 +47,7 @@ jobs:
           cache-dependency-path: apps/mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - name: React Compiler optimiza todos los componentes
+        run: npm run check:compiler
       - name: Export web (smoke)
         run: npx expo export -p web

@@ -55,6 +55,19 @@ export function HatchModal({ result, onClose, onAgain, canAgain }: { result: Egg
   const spin = useSharedValue(0);
   const key = result ? `${result.pet.id}-${result.pet.level}-${result.summary.stars.spent}` : '';
 
+  const crack = () => {
+    if (cracked.current) return;
+    cracked.current = true;
+    cancelAnimation(wobble);
+    wobble.set(0);
+    eggScale.set(withSequence(withTiming(1.25, { duration: 90 }), withTiming(0, { duration: 140 })));
+    flash.set(withSequence(withTiming(0.9, { duration: 60 }), withTiming(0, { duration: 420 })));
+    burst.set(0);
+    burst.set(withDelay(60, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
+    fx.win();
+    setPhase('pet');
+  };
+
   useEffect(() => {
     if (!result) return;
     setPhase(reduced ? 'pet' : 'egg');
@@ -76,21 +89,7 @@ export function HatchModal({ result, onClose, onAgain, canAgain }: { result: Egg
       cancelAnimation(wobble);
       cancelAnimation(spin);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reduced]);
-
-  const crack = () => {
-    if (cracked.current) return;
-    cracked.current = true;
-    cancelAnimation(wobble);
-    wobble.set(0);
-    eggScale.set(withSequence(withTiming(1.25, { duration: 90 }), withTiming(0, { duration: 140 })));
-    flash.set(withSequence(withTiming(0.9, { duration: 60 }), withTiming(0, { duration: 420 })));
-    burst.set(0);
-    burst.set(withDelay(60, withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) })));
-    fx.win();
-    setPhase('pet');
-  };
 
   const eggStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${wobble.value * amp.value}deg` }, { translateY: -Math.abs(wobble.value) * amp.value * 0.5 }, { scale: eggScale.value }] }));
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
