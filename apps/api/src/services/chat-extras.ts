@@ -112,7 +112,7 @@ export async function editMessage(db: DB, user: UserRow, roomId: string, message
   };
 }
 
-const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin']);
+const DELETABLE = new Set(['text', 'image', 'game', 'sticker', 'poll', 'buzz', 'skin', 'arcade']);
 
 export async function deleteMessage(db: DB, user: UserRow, roomId: string, messageId: string, scope: 'all' | 'me', { origin }: Ctx) {
   await memberRoom(db, roomId, user.id);

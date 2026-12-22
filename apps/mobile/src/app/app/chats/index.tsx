@@ -28,6 +28,7 @@ function preview(room: Room, meId?: string) {
   if (m.kind === 'poll') return `${who}📊 ${m.body}`;
   if (m.kind === 'skin') return `${who}👕 Skin: ${m.body}`;
   if (m.kind === 'challenge_card') return `${who}🏆 ${m.body}`;
+  if (m.kind === 'arcade') return `${who}🕹️ ${m.body}`;
   const body =
     m.kind === 'image' ? '📸 Foto' : m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? 'Juego'}` : m.kind === 'sticker' ? stickerPreview(m) : m.kind === 'parent_notice' ? '📣 Aviso de un adulto' : m.body;
   return `${who}${body}`;

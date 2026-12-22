@@ -37,7 +37,8 @@ const MUTED = '#A49DBB';
  * LiveKit data, screen sharing (web) and a "share a capture" shortcut.
  */
 export default function CallScreen() {
-  const { id, kind = 'voice', callId, listen } = useLocalSearchParams<{ id: string; kind?: 'voice' | 'video'; callId?: string; listen?: string }>();
+  // games=1: opened from a chat "¡Juguemos!" card → show the games picker as soon as the call connects
+  const { id, kind = 'voice', callId, listen, games } = useLocalSearchParams<{ id: string; kind?: 'voice' | 'video'; callId?: string; listen?: string; games?: string }>();
   const insets = useSafeAreaInsets();
   const me = useMe();
   const room = useRoom(listen ? undefined : id);
@@ -83,6 +84,13 @@ export default function CallScreen() {
 
   const video = (token?.call.kind ?? kind) === 'video';
   const call = useLiveKitCall({ url: token?.url, token: token?.token, video, hidden });
+  const [autoPicker, setAutoPicker] = useState(games === '1' && !listen);
+  useEffect(() => {
+    if (autoPicker && call.status === 'connected') {
+      setAutoPicker(false);
+      setPickerOpen(true);
+    }
+  }, [autoPicker, call.status]);
   const game = useCallGame(call.room, hidden);
   const gameSid = game.session?.sid;
   // every new game opens full screen

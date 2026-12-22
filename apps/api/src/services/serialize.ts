@@ -188,6 +188,7 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
       if (meta.skinMediaId) outMeta.skinTextureUrl = avatarMediaUrl(ctx.origin, meta.skinMediaId);
     }
     if (meta.dare) outMeta.dare = meta.dare; // progress: "Retar" card
+    if (meta.arcadeId) outMeta.arcadeId = meta.arcadeId; // "¡Juguemos!" Arcade card
   }
   const out: Record<string, unknown> = {
     id: m.id,

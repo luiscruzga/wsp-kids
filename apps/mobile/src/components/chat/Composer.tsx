@@ -9,6 +9,7 @@ import type { Game } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, motion, radius } from '@/theme/tokens';
 import type { StickerSend } from '@/features/stickers/api';
+import type { GameDef as ArcadeGame } from '@/features/arcade/types';
 import { GamePicker, StickerPicker } from './Pickers';
 import { EmojiPicker } from '@/features/emoji/EmojiPicker';
 
@@ -16,6 +17,7 @@ export function Composer({
   onSendText,
   onSendSticker,
   onSendGame,
+  onSendArcade,
   onPickImage,
   canImages,
   disabledReason,
@@ -26,6 +28,8 @@ export function Composer({
   onSendText: (t: string) => void;
   onSendSticker: (s: StickerSend) => void;
   onSendGame: (g: Game) => void;
+  /** Pandi Arcade game → "¡Juguemos!" card (listed first in the games picker) */
+  onSendArcade?: (g: ArcadeGame) => void;
   onPickImage: (camera: boolean) => void;
   canImages: boolean;
   disabledReason?: string | null;
@@ -162,7 +166,7 @@ export function Composer({
         />
       )}
       <StickerPicker visible={stickers} onClose={() => setStickers(false)} onPick={onSendSticker} />
-      <GamePicker visible={games} onClose={() => setGames(false)} onPick={onSendGame} />
+      <GamePicker visible={games} onClose={() => setGames(false)} onPick={onSendGame} onPickArcade={onSendArcade} />
     </View>
   );
 }

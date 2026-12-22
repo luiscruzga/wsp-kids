@@ -222,7 +222,7 @@ export function useSendMessage(roomId: string, me: User | undefined) {
   const qc = useQueryClient();
   const key = qk.messages(roomId, false);
   return useMutation({
-    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker'; body?: string; mediaId?: string; gameId?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
+    mutationFn: (input: { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade'; body?: string; mediaId?: string; gameId?: string; arcadeId?: string; sticker?: string; stickerId?: string; stickerPackId?: string; audioMediaId?: string; soundId?: string; voiceEffect?: VoiceEffect; clientId: string; preview?: Partial<Message> }) => {
       const { preview: _p, ...body } = input;
       return post<SendResult>(`/v1/rooms/${roomId}/messages`, body);
     },

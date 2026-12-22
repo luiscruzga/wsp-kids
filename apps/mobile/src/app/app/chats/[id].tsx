@@ -211,6 +211,7 @@ export default function ChatRoom() {
               })
             }
             onSendGame={(g: Game) => sendWith({ kind: 'game', gameId: g.id, clientId: uid(), preview: { meta: { game: g } } })}
+            onSendArcade={(g) => sendWith({ kind: 'arcade', arcadeId: g.id, body: `¡Juguemos ${g.title}!`, clientId: uid(), preview: { meta: { arcadeId: g.id } } })}
             onPickImage={onPickImage}
             onCreatePoll={() => setPollOpen(true)}
             cooldownUntil={cooldownUntil}

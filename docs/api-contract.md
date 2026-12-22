@@ -47,13 +47,14 @@ interface Room { id: string; kind: 'direct' | 'group'; family: boolean /* chat f
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
   createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
-type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card';
+type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card' | 'arcade';
 interface Message { id: string; roomId: string; sender: User | null; kind: MessageKind; body: string /* ya enmascarado si aplica */;
   meta: { mediaId?: string; mediaUrl?: string /* firmada, expira */; width?: number; height?: number; game?: Game;
           sticker?: string; noticePreset?: string; callKind?: 'voice' | 'video';
           /* stickers (ver Stickers): */ stickerId?: string /* sticker creado; su imagen es mediaUrl */; stickerPackId?: string /* tarjeta de pack compartido */;
           audioMediaId?: string; audioUrl?: string /* firmada */; audioDurationMs?: number; soundId?: string /* sonido integrado */;
-          voiceEffect?: 'ardilla' | 'robot' | 'gigante'; } | null;
+          voiceEffect?: 'ardilla' | 'robot' | 'gigante';
+          arcadeId?: string /* kind 'arcade': juego del Arcade (catálogo en la app) */; } | null;
   flagged: boolean; flagCategories: string[]; createdAt: string;
   /* chat extras (ver "Chat: editar, eliminar, encuestas, zumbidos y antispam"): */
   editedAt?: string /* editado ("editado") */; deletedAt?: string /* eliminado para todos: en vistas de niños body = '' y meta = null */;
@@ -150,6 +151,7 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 - `POST /v1/me/location { lat, lng, accuracy? }` → `{ ok }` (solo niños con shareLocation)
 - `POST /v1/devices { platform: 'expo' | 'web', token?: string, subscription?: WebPushSubscription }` → `{ ok }`; `DELETE /v1/devices { token? , endpoint? }`
 - `GET /v1/notifications?page&pageSize&unread=true` → paginado `Notification`; `POST /v1/notifications/read { ids?: string[], all?: boolean }`
+- **Deep links**: todo push (Expo y Web Push) y todo `Notification` guardado lleva `data.url`, la ruta de la app que se abre al tocarlo (`services/notification-url.ts`): mensajes → `/app/chats/:roomId`, llamadas → `/app/call/:roomId?callId=`, alertas → `/app/parent/watch/:roomId`, y el resto según `type` y el rol de quien lo recibe. Un `data.url` explícito tiene prioridad.
 - `GET /v1/sync` → `{ unreadNotifications, unreadMessages, unreadAlerts /* padres: alertas 'new' */, rooms: { id, updatedAt, unreadCount }[], incomingCalls: (Call & { roomName })[], limits: { minutesToday, limitMinutes, quietNow, quietStart, quietEnd, bonusMinutes, remainingSeconds: number | null, pendingRequest: boolean } | null /* solo niños; cada llamada es un "tick" de uso (ver Tiempo de pantalla) */, serverTime }` (poll ligero cada 4-15 s)
 
 ### Niños: amigos, salas, mensajes
@@ -170,8 +172,9 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 - `GET /v1/gifs?q=` → `{ enabled: boolean, items: GifItem[] }` (GIPHY, `rating=g`, 24 resultados; sin `q` = tendencias). Sin `GIPHY_API_KEY` → `{ enabled: false, items: [] }`. `q` pasa por moderación (marcado ⇒ lista vacía). Caché 10 min.
 - `GET /v1/rooms/:id/messages?after=<iso>&before=<cursor>&limit=40&changedSince=<iso>` → `{ items: Message[] /* asc */, nextCursor, serverTime, changes?: Message[] }`
   - `changedSince` (el `serverTime` de la respuesta anterior) agrega `changes`: mensajes ya cargados (`createdAt ≤ after`) editados, eliminados o con votos nuevos desde entonces (máx. 100, por `updatedAt`). Los mensajes eliminados "solo para mí" no salen en `items` (en `changes` llegan con `hidden: true`). Igual en `/v1/parent/rooms/:id/messages` (allí nunca se ocultan).
-- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker', body?, mediaId?, gameId?, sticker?, stickerId?, stickerPackId?, audioMediaId?, soundId?, voiceEffect?, clientId? }` (campos de sticker: ver Stickers) → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
+- `POST /v1/rooms/:id/messages { kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade', body?, mediaId?, gameId?, arcadeId?, sticker?, stickerId?, stickerPackId?, audioMediaId?, soundId?, voiceEffect?, clientId? }` (campos de sticker: ver Stickers) → `{ message: Message, moderation: { flagged, categories, masked: boolean, warning: string | null } }`
   - 423 `quiet_hours` fuera de horario; 423 `time_up` si se acabó el tiempo del día; 403 `disabled` si `canImages=false`; 429 `slow_down` (antispam, ver abajo).
+  - `kind: 'arcade'` (tarjeta "¡Juguemos!"): `arcadeId` `^[a-z0-9-]{1,40}$` (solo se valida el formato; el catálogo vive en `features/arcade/registry.ts` y un id desconocido se muestra como tarjeta genérica). `body` ≤ 80 (moderado; por defecto "🎮 ¡Juguemos!"). Se puede eliminar para todos. La tarjeta abre el juego y, en los juegos de mesa que se sincronizan en llamadas, ofrece jugar juntos en una videollamada de la sala.
 - `POST /v1/rooms/:id/read` → `{ ok }`
 - `POST /v1/media { dataBase64, mime /* image/jpeg|png|webp (application/pdf solo con purpose 'study'; audio/* solo con purpose 'audio') */, width?, height?, roomId?, avatar?: boolean, purpose?: 'chat' | 'avatar' | 'study' | 'sticker' | 'audio', durationMs? }` (≤ 4 MB, `.strict()`) → `{ id, url }` (`purpose: 'study'` solo adultos; ver Aprender; `sticker`/`audio`: ver Stickers)
   - Con `avatar: true` (sin roomId) la URL es **permanente**: `GET /v1/media/:id/avatar` (sin auth, `Cache-Control: immutable`), apta para guardar en `avatarUrl`. Los niños pueden subir avatar aunque `canImages=false`.

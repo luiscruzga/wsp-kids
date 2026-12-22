@@ -184,6 +184,8 @@ export type MessageMeta = {
   skinMediaId?: string;
   /** kind 'challenge_card' ("Retar"): beat my score in a game */
   dare?: { kind: 'arcade' | 'learn' | 'call' | 'party'; gameId: string; score: number };
+  /** 'arcade' card: id of an Arcade game (the catalog lives in the app; unknown ids show a generic card). */
+  arcadeId?: string;
 };
 
 /** Chat extras: a replaced version of an edited message. */
@@ -195,7 +197,7 @@ export const messages = pgTable(
     id: text().primaryKey(),
     roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
     senderId: text().references(() => users.id, { onDelete: 'set null' }),
-    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card'] }).notNull(),
+    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card', /* arcade invite card */ 'arcade'] }).notNull(),
     body: text().notNull().default(''),
     bodyOriginal: text(),
     meta: jsonb().$type<MessageMeta>(),

@@ -28,8 +28,10 @@ export async function refreshTerms(db: DB, force = false) {
 export const STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
 
 export interface SendInput {
-  kind: 'text' | 'image' | 'game' | 'sticker';
+  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade';
   body?: string;
+  /** 'arcade': Arcade game id (format only: the catalog lives in the app) */
+  arcadeId?: string;
   mediaId?: string;
   gameId?: string;
   sticker?: string;
@@ -90,6 +92,10 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
     if (settings?.blockedGameIds?.includes(g.id)) throw disabled('Tus papás bloquearon este juego');
     meta.gameId = g.id;
     await db.update(games).set({ recommendCount: sql`${games.recommendCount} + 1` }).where(eq(games.id, g.id));
+  } else if (input.kind === 'arcade') {
+    if (!input.arcadeId || !/^[a-z0-9-]{1,40}$/.test(input.arcadeId)) throw badRequest('Falta el juego');
+    meta.arcadeId = input.arcadeId;
+    text = text.slice(0, 80) || '🎮 ¡Juguemos!';
   } else if (input.kind === 'sticker') {
     await applyStickerToMessage(db, user, settings, input, meta);
   }
@@ -125,7 +131,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   const tasks: Promise<unknown>[] = [];
   if (mod?.flagged) tasks.push(createModerationAlerts(db, msg!, user, room.name, memberIds, mod.categories, mod.severity!, mod.hits.map((h) => h.term), text));
   // new-message push for the other kids (short preview, masked)
-  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : '✨ Sticker';
+  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : '✨ Sticker';
   tasks.push(sendPush(db, others, { title: `${user.displayName} · ${room.emoji} ${room.name}`, body: preview, data: { type: 'message', roomId }, channelId: 'default' }));
   // progress: "Manda un sticker a un amigo" challenges
   if (input.kind === 'sticker' && user.role === 'child' && others.length) tasks.push(bumpChallenges(db, user.id, [{ metric: 'sticker_sent', amount: 1 }]));

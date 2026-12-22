@@ -208,7 +208,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade';
 
 export interface Message {
   id: string;
@@ -243,6 +243,8 @@ export interface Message {
     poll?: Poll;
     /** kind 'challenge_card' ("Retar"): beat my score */
     dare?: { kind: PlayKind; gameId: string; score: number };
+    /** 'arcade' card ("¡Juguemos!"): Arcade game id from features/arcade/registry. */
+    arcadeId?: string;
     clientId?: string;
   } | null;
   flagged: boolean;

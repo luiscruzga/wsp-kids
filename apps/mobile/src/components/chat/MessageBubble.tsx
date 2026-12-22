@@ -15,6 +15,7 @@ import { hasActions } from '@/features/chat-extras/MessageActions';
 import { PollCard } from '@/features/chat-extras/PollCard';
 import { SkinCard } from '@/features/skins/SkinCard';
 import { DareCard } from '@/features/progress/DareCard';
+import { ArcadeCard } from '@/features/arcade/ui/ArcadeCard';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -150,7 +151,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   const deletedForKid = !!m.deletedAt && !parentView;
   const bigEmoji = m.kind === 'text' && !deletedForKid ? bigEmojiCount(m.body) : 0;
   const animatedUrl = bigEmoji === 1 ? animatedEmojiUrl(m.body.trim()) : null;
-  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || bigEmoji > 0) && !deletedForKid;
+  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || m.kind === 'arcade' || bigEmoji > 0) && !deletedForKid;
   const bubbleBg = bare ? 'transparent' : m.kind === 'poll' && !deletedForKid ? c.surface : mine ? c.bubbleMine : m.kind === 'game' ? 'transparent' : c.bubbleOther;
   const fg = mine ? c.onPrimary : c.text;
   const actions = !parentView && onActions && hasActions(m) ? () => onActions(m) : undefined;
@@ -242,6 +243,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
           {m.kind === 'game' && m.meta?.game && <GameCard game={m.meta.game} />}
           {m.kind === 'skin' && !deletedForKid && <SkinCard message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'challenge_card' && !deletedForKid && <DareCard message={m} mine={mine} parentView={parentView} />}
+          {m.kind === 'arcade' && !deletedForKid && <ArcadeCard message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'poll' && <PollCard message={m} meId={meId} parentView={parentView} />}
           {parentView && !!m.edits?.length && (
             <View style={{ marginTop: 6, gap: 2, borderTopWidth: 1.5, borderTopColor: c.borderSoft, paddingTop: 4, paddingHorizontal: m.kind === 'text' ? 0 : 8 }}>

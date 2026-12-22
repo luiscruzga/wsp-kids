@@ -84,6 +84,19 @@ describe('family group', () => {
     expect((await call(`/v1/rooms/${group.id}/leave`, { method: 'POST', token: emi })).status).toBe(400);
   });
 
+  it('shares an Arcade game card ("¡Juguemos!") in the group', async () => {
+    const group = (await call('/v1/family/group', { method: 'POST', token: luis })).body;
+    const ok = await call(`/v1/rooms/${group.id}/messages`, { method: 'POST', token: emi, body: { kind: 'arcade', arcadeId: 'gato', body: '¡Juguemos Gato!' } });
+    expect(ok.status).toBe(201);
+    expect(ok.body.message.kind).toBe('arcade');
+    expect(ok.body.message.meta.arcadeId).toBe('gato');
+    expect(ok.body.message.body).toBe('¡Juguemos Gato!');
+    expect((await call(`/v1/rooms/${group.id}/messages`, { method: 'POST', token: emi, body: { kind: 'arcade' } })).status).toBe(400);
+    expect((await call(`/v1/rooms/${group.id}/messages`, { method: 'POST', token: emi, body: { kind: 'arcade', arcadeId: '../x' } })).status).toBe(400);
+    const del = await call(`/v1/rooms/${group.id}/messages/${ok.body.message.id}?scope=all`, { method: 'DELETE', token: emi });
+    expect(del.status).toBe(200);
+  });
+
   it('follows the links: a new adult joins, and leaves when they stop accompanying', async () => {
     const group = (await call('/v1/family/group', { method: 'POST', token: luis })).body;
     const abuela = await newParent('abuela.familia@pandi.test');
