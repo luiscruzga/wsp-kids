@@ -5,6 +5,7 @@ import { Platform, Pressable, View } from 'react-native';
 
 import { Avatar, Badge, Button, Card, DateField, Screen, Segmented, SectionTitle, Switch, Text, TextField, useDialog, useToast } from '@/components/ui';
 import { DeleteAccountCard } from '@/features/account/DeleteAccountCard';
+import { AnnouncementDiagnostics } from '@/features/announcements/AnnouncementDiagnostics';
 import { AvatarPicker } from '@/features/AvatarPicker';
 import { MyAvatarCard } from '@/features/avatar3d/MyAvatarCard';
 import { statusLine } from '@/features/presence/presence';
@@ -197,6 +198,7 @@ export default function Profile() {
 
       {!isKid && u && <DeleteAccountCard childrenCount={u.children?.length ?? 0} />}
       <Button label="Política de privacidad" variant="ghost" onPress={openPrivacyPolicy} />
+      {Platform.OS === 'android' && <AnnouncementDiagnostics />}
 
       <Button
         label="Cerrar sesión"

@@ -7,9 +7,9 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
-import { playAnnouncement, setInCallProbe } from '@/features/announcements/player';
+import { playAnnouncement, setInCallProbe, trace } from '@/features/announcements/player';
 
 import { api } from './api';
 import type { LiveAnnouncement } from './api-types';
@@ -96,7 +96,11 @@ if (Platform.OS === 'android') {
   TaskManager.defineTask(COLLAPSE_TASK, async ({ data }) => {
     // comunicado ("drop in"): play it out loud now, also with the app in the background or closed
     const drop = dropInOf({ data });
-    if (drop) return playAnnouncement(drop);
+    if (drop) {
+      trace(`push de comunicado recibido (${AppState.currentState})`);
+      return playAnnouncement(drop);
+    }
+    if (JSON.stringify(data ?? {}).includes('announcement')) trace(`push de comunicado sin datos para reproducir: ${Object.keys((data as object) ?? {}).join(',')}`);
     // give the system a moment to put the new one in the tray
     await new Promise((r) => setTimeout(r, 600));
     await collapseChatNotifications();

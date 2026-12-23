@@ -133,7 +133,7 @@
         "expo-audio",
         {
           "microphonePermission": "Pandi usa el micrófono para grabar el sonido de tus stickers.",
-          "enableBackgroundPlayback": false
+          "enableBackgroundPlayback": true
         }
       ],
       "expo-asset"

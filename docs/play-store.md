@@ -54,6 +54,7 @@ NODE_TLS_REJECT_UNAUTHORIZED=0 eas submit -p android --profile production --late
 - **Acceso a la app**: dar a revisión una cuenta de adulto y una de peque de prueba (con Clerk configurado), e indicar que los peques se crean desde el panel del adulto.
 - **Clasificación de contenido (IARC)**: categoría Comunicación / Social. Sí: los usuarios interactúan, comparten ubicación con su tutor, pueden enviar fotos. No: violencia, compras digitales directas, apuestas.
 - **Servicio en primer plano** (`FOREGROUND_SERVICE_MEDIA_PROJECTION`): declarar "Proyección de contenido multimedia" → compartir pantalla durante una videollamada iniciada por el usuario, con un video corto que lo muestre.
+- **Servicio en primer plano** (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`, de expo-audio): declarar "Reproducción de contenido multimedia" → los comunicados familiares se reproducen en voz alta aunque la app esté cerrada (se ve una notificación de reproducción mientras suenan).
 - **Política de privacidad**: `https://pandi-web.vercel.app/privacidad`.
 - **Eliminación de cuenta**: `https://pandi-web.vercel.app/eliminar-cuenta`.
 
