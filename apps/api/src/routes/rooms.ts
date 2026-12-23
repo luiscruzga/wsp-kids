@@ -7,6 +7,7 @@ import { body, param, query, zId } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { assertAllowedImageUrl, ownMediaIdFromUrl } from '../lib/image-url.js';
 import { rateLimit } from '../lib/rate-limit.js';
+import { markAnnouncementHeard, sendAnnouncement } from '../services/announcements.js';
 import { approvedFriendIds, getSettings, isParentOf, parentIdsOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
 import { ensureFamilyGroup, familyGroupOf, familyMembers } from '../services/family.js';
 import { sendMessage } from '../services/messages.js';
@@ -293,7 +294,9 @@ roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) 
   const input = await body(
     c,
     z.object({
-      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice']),
+      kind: z.enum(['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice', 'gif']),
+      gifId: z.string().regex(/^[A-Za-z0-9]{5,40}$/).optional(),
+      gifQuery: z.string().max(50).optional(),
       replyToId: z.string().uuid().optional(),
       body: z.string().max(2000).optional(),
       mediaId: z.string().uuid().optional(),
@@ -311,6 +314,19 @@ roomRoutes.post('/rooms/:id/messages', rateLimit('send', 30, 60_000), async (c) 
   );
   const res = await sendMessage(db, user, param(c, 'id'), input, c.get('origin'));
   return c.json(res, 201);
+});
+
+/** Comunicado (drop in): an adult's voice/text announcement in a family chat, played out loud on every phone. */
+roomRoutes.post('/rooms/:id/announcements', rateLimit('announce', 6, 60_000), async (c) => {
+  const input = await body(
+    c,
+    z.object({ mediaId: z.string().uuid().optional(), body: z.string().max(400).optional(), clientId: z.string().max(64).optional() }).strict(),
+  );
+  return c.json(await sendAnnouncement(c.get('db'), c.get('user'), param(c, 'id'), input, c.get('origin')), 201);
+});
+
+roomRoutes.post('/rooms/:id/announcements/:messageId/heard', rateLimit('announce-heard', 60, 60_000), async (c) => {
+  return c.json(await markAnnouncementHeard(c.get('db'), c.get('user'), param(c, 'id'), param(c, 'messageId')));
 });
 
 roomRoutes.post('/rooms/:id/read', async (c) => {

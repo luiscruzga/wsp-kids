@@ -223,7 +223,7 @@ export interface GifItem {
   title: string;
 }
 
-export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link' | 'voice';
+export type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'skin' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link' | 'voice' | 'gif' | 'announcement';
 
 export interface Message {
   id: string;
@@ -264,6 +264,10 @@ export interface Message {
     link?: LinkPreview;
     /** 'buzz': animation style (see features/chat-extras/buzz-styles). */
     buzzStyle?: string;
+    /** 'gif': GIPHY GIF (rating G) */
+    gif?: { id: string; url: string; width: number; height: number; title: string };
+    /** 'announcement' (comunicado): members who already heard it */
+    heardBy?: string[];
     clientId?: string;
   } | null;
   flagged: boolean;
@@ -489,7 +493,29 @@ export interface SyncState {
   /** `call`: the call going on in that room right now (checked with LiveKit), to show "en llamada" and let others join. */
   rooms: { id: string; updatedAt: string; unreadCount: number; call: { id: string; kind: 'voice' | 'video'; participantCount: number } | null }[];
   incomingCalls: (Call & { roomName: string })[];
+  /** comunicados from the last 15 min I haven't heard yet (played out loud by AnnouncementCenter) */
+  announcements?: LiveAnnouncement[];
   serverTime: string;
+}
+
+/** A parent's drop-in announcement, ready to play (sync and the data-only push). */
+export interface LiveAnnouncement {
+  id: string;
+  roomId: string;
+  roomName: string;
+  sender: { id: string; displayName: string; avatarUrl: string | null } | null;
+  body: string;
+  audioUrl: string | null;
+  durationMs: number;
+  createdAt: string;
+}
+
+/** GIF picker before searching. */
+export interface GifHome {
+  enabled: boolean;
+  frequent: GifItem[];
+  popularSearches: string[];
+  trending: GifItem[];
 }
 
 export interface AuthConfig {

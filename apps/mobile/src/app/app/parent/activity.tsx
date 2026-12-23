@@ -47,7 +47,7 @@ export default function Activity() {
       render: (m) => (
         <View>
           <Text variant="small" numberOfLines={3}>
-            {m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? ''}` : m.kind === 'image' ? '📸 Imagen' : m.kind === 'voice' ? '🎤 Audio (escúchalo en el chat)' : m.bodyOriginal ?? m.body}
+            {m.kind === 'game' ? `🎮 ${m.meta?.game?.name ?? ''}` : m.kind === 'image' ? '📸 Imagen' : m.kind === 'voice' ? '🎤 Audio (escúchalo en el chat)' : m.kind === 'gif' ? '🎞️ GIF' : m.bodyOriginal ?? m.body}
           </Text>
           {m.bodyOriginal && (
             <Text variant="tiny" muted>

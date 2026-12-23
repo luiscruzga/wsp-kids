@@ -9,7 +9,10 @@ import { router } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
+import { playAnnouncement, setInCallProbe } from '@/features/announcements/player';
+
 import { api } from './api';
+import type { LiveAnnouncement } from './api-types';
 import { prefs } from './storage';
 
 /** Screen the user is on (kept by GlobalEffects): taps and foreground banners depend on it. */
@@ -18,10 +21,15 @@ export function setCurrentPath(p: string) {
   currentPath = p;
 }
 
+// comunicados: don't fight a call for audio focus
+setInCallProbe(() => currentPath.startsWith('/app/call/'));
+
 const roomOf = (data: unknown) => (data && typeof (data as { roomId?: unknown }).roomId === 'string' ? (data as { roomId: string }).roomId : null);
 
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
+    // comunicado: the app is open, so AnnouncementCenter is already playing it with its own banner
+    if (n.request.content.data?.type === 'announcement') return { shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: true };
     // a message for the chat that's open right now: it's already on screen, no banner or sound
     const roomId = roomOf(n.request.content.data);
     const here = !!roomId && currentPath === `/app/chats/${roomId}` && n.request.content.data?.type !== 'call';
@@ -58,8 +66,37 @@ export async function collapseChatNotifications() {
     /* not supported */
   }
 }
+/** The comunicado carried by a data-only push (`data.dropIn`), whatever shape the task payload has. */
+function dropInOf(payload: unknown): LiveAnnouncement | null {
+  const p = payload as { data?: Record<string, unknown> } | undefined;
+  const raw = p?.data;
+  if (!raw) return null;
+  let data: Record<string, unknown> = raw;
+  for (const k of ['dataString', 'body']) {
+    if (typeof raw[k] === 'string') {
+      try {
+        data = { ...data, ...JSON.parse(raw[k] as string) };
+      } catch {
+        /* not JSON */
+      }
+    }
+  }
+  let drop = data.dropIn as LiveAnnouncement | string | undefined;
+  if (typeof drop === 'string') {
+    try {
+      drop = JSON.parse(drop) as LiveAnnouncement;
+    } catch {
+      drop = undefined;
+    }
+  }
+  return data.type === 'announcement' && drop && typeof drop === 'object' && typeof drop.id === 'string' ? drop : null;
+}
+
 if (Platform.OS === 'android') {
-  TaskManager.defineTask(COLLAPSE_TASK, async () => {
+  TaskManager.defineTask(COLLAPSE_TASK, async ({ data }) => {
+    // comunicado ("drop in"): play it out loud now, also with the app in the background or closed
+    const drop = dropInOf({ data });
+    if (drop) return playAnnouncement(drop);
     // give the system a moment to put the new one in the tray
     await new Promise((r) => setTimeout(r, 600));
     await collapseChatNotifications();
@@ -91,6 +128,14 @@ export async function ensureChannels() {
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 400, 200, 400],
     lightColor: '#F2384B',
+  });
+  await Notifications.setNotificationChannelAsync('announcements', {
+    name: 'Comunicados de la familia',
+    description: 'Avisos que tus papás mandan para que se escuchen en voz alta',
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 300, 150, 300, 150, 300],
+    lightColor: '#FFC83D',
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
   await Notifications.setNotificationChannelAsync('calls', {
     name: 'Llamadas',

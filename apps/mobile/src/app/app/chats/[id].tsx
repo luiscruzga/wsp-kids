@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowDown, ArrowLeft, ArrowUp, LogOut, MoreVertical, Palette, Phone, Search, Vibrate, Video, type LucideIcon } from 'lucide-react-native';
+import { ArrowDown, ArrowLeft, ArrowUp, LogOut, Megaphone, MoreVertical, Palette, Phone, Search, Vibrate, Video, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import { AppModal, Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog
 import { post, useMe, useMessages, useReactMessage, useRoom, useSendMessage } from '@/hooks/queries';
 import { ReactorsSheet } from '@/features/chat-extras/Reactions';
 import { ChatSearch } from '@/features/chat-extras/ChatSearch';
+import { AnnouncementComposer } from '@/features/announcements/AnnouncementComposer';
 import { uploadRecording } from '@/features/stickers/api';
 import { retryAfterOf, useCreatePoll, useSendBuzz, type PollDraft } from '@/hooks/queries';
 import { useBuzzShake } from '@/features/chat-extras/buzz';
@@ -81,6 +82,7 @@ export default function ChatRoom() {
   const [unreadFrom, setUnreadFrom] = useState<string | null | undefined>(undefined);
   const [unreadPill, setUnreadPill] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [announceOpen, setAnnounceOpen] = useState(false);
   const { width: screenW } = useWindowDimensions();
   const qc = useQueryClient();
   const listRef = useRef<MessageListHandle>(null);
@@ -139,7 +141,7 @@ export default function ChatRoom() {
   const sendWith = (raw: Parameters<typeof send.mutate>[0]) => {
     // replying: the quote goes with whatever is sent next (text, sticker, photo, audio…)
     const q = replyTo;
-    const input = q ? { ...raw, replyToId: q.id, preview: { ...raw.preview, replyTo: { id: q.id, deleted: false, senderId: q.sender?.id ?? null, senderName: q.sender?.displayName ?? null, kind: q.kind, preview: q.kind === 'text' ? q.body : q.kind === 'voice' ? '🎤 Audio' : q.kind === 'image' ? '📷 Imagen' : q.body || '💬 Mensaje' } } } : raw;
+    const input = q ? { ...raw, replyToId: q.id, preview: { ...raw.preview, replyTo: { id: q.id, deleted: false, senderId: q.sender?.id ?? null, senderName: q.sender?.displayName ?? null, kind: q.kind, preview: q.kind === 'text' ? q.body : q.kind === 'voice' ? '🎤 Audio' : q.kind === 'image' ? '📷 Imagen' : q.kind === 'gif' ? '🎞️ GIF' : q.body || '💬 Mensaje' } } } : raw;
     if (q) setReplyTo(null);
     listRef.current?.scrollToBottom();
     return send.mutate(input, {
@@ -222,6 +224,8 @@ export default function ChatRoom() {
   const narrow = screenW < 600;
   const canBuzz = settings?.canBuzz !== false && !quiet;
   const canLeave = r.kind === 'group' && !r.familyGroup;
+  // comunicados ("drop in"): adults in family chats
+  const canAnnounce = family && me.data?.role !== 'child';
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, shake.style]}>
@@ -267,7 +271,8 @@ export default function ChatRoom() {
           )}
           {(family || settings?.canVoice !== false) && <IconButton icon={Phone} label="Llamar" size={narrow ? 40 : undefined} onPress={() => startCall('voice')} />}
           {(family || settings?.canVideo !== false) && <IconButton icon={Video} label="Videollamada" size={narrow ? 40 : undefined} onPress={() => startCall('video')} />}
-          {(narrow || canLeave) && <IconButton icon={MoreVertical} label="Más opciones del chat" variant="ghost" size={narrow ? 40 : undefined} onPress={() => setMenuOpen(true)} />}
+          {canAnnounce && !narrow && <IconButton icon={Megaphone} label="Mandar un comunicado" variant="ghost" onPress={() => setAnnounceOpen(true)} />}
+          {(narrow || canLeave || canAnnounce) && <IconButton icon={MoreVertical} label="Más opciones del chat" variant="ghost" size={narrow ? 40 : undefined} onPress={() => setMenuOpen(true)} />}
         </View>
         {r.activeCall && <ActiveCallBar call={r.activeCall} roomId={r.id} meId={me.data?.id} />}
       </View>
@@ -332,6 +337,8 @@ export default function ChatRoom() {
             replyTo={replyTo}
             onCancelReply={() => setReplyTo(null)}
             onSendVoice={family || settings?.canVoice !== false ? onSendVoice : undefined}
+            onSendGif={settings?.canImages !== false ? (g, q) => sendWith({ kind: 'gif', gifId: g.id, gifQuery: q, clientId: uid(), preview: { meta: { gif: { id: g.id, url: g.url, width: g.width, height: g.height, title: g.title } } } }) : undefined}
+            onAnnounce={canAnnounce ? () => setAnnounceOpen(true) : undefined}
           />
         </View>
       </KeyboardAvoidingView>
@@ -354,9 +361,11 @@ export default function ChatRoom() {
           {narrow && <MenuRow icon={Search} label="Buscar en el chat" onPress={() => (setMenuOpen(false), setSearchOpen(true))} />}
           {narrow && <MenuRow icon={Palette} label="Fondo y personalizar" onPress={() => (setMenuOpen(false), setCustom(true))} />}
           {narrow && canBuzz && <MenuRow icon={Vibrate} label="Mandar un zumbido" onPress={() => (setMenuOpen(false), setBuzzPicker(true))} />}
+          {canAnnounce && <MenuRow icon={Megaphone} label="📢 Mandar un comunicado" onPress={() => (setMenuOpen(false), setAnnounceOpen(true))} />}
           {canLeave && <MenuRow icon={LogOut} label="Salir del grupo" danger onPress={leaveGroup} />}
         </View>
       </AppModal>
+      {canAnnounce && <AnnouncementComposer roomId={id} visible={announceOpen} onClose={() => setAnnounceOpen(false)} names={others.map((m) => m.displayName)} />}
       <ChatSearch roomId={id} visible={searchOpen} onClose={() => setSearchOpen(false)} onPick={(m) => (setSearchOpen(false), jumpTo(m.id))} />
       <PollComposer visible={pollOpen} onClose={() => setPollOpen(false)} onCreate={onCreatePoll} busy={createPoll.isPending} />
       {shake.overlay && <BuzzOverlay key={shake.overlay.key} style={shake.overlay.style} onImpact={shake.shake} onDone={shake.clearOverlay} />}

@@ -3,6 +3,7 @@
  * - registers native/web push (parents get alerts in the background)
  * - kids with "share location" report their position on open (foreground only)
  * - incoming call ringer (from /v1/sync)
+ * - comunicados from the family, played out loud (from /v1/sync; closed app: lib/push.ts)
  * - Android APK auto-update prompt (GitHub Releases)
  * - "Compartir con Pandi" from the Android share sheet (screenshots from Roblox, etc.)
  */
@@ -21,6 +22,7 @@ import { setPendingLink, setPendingShare } from '@/features/share-store';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 import { UpdatePrompt } from './UpdatePrompt';
+import { AnnouncementCenter } from './announcements/AnnouncementCenter';
 import { ShareIntentBridge } from './share-intent';
 import { isPlayBuild } from '@/lib/distribution';
 
@@ -105,6 +107,7 @@ export function GlobalEffects() {
   return (
     <>
       <Ringer />
+      <AnnouncementCenter />
       {Platform.OS === 'android' && !isPlayBuild && <UpdatePrompt />}
       {Platform.OS === 'android' && (
         <ShareIntentBridge

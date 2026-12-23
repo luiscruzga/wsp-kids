@@ -1,3 +1,4 @@
+import { pendingAnnouncements } from '../services/announcements.js';
 import { Hono } from 'hono';
 import { and, count, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -278,6 +279,7 @@ meRoutes.get('/sync', async (c) => {
     unreadAlerts,
     rooms: roomsOut,
     incomingCalls,
+    announcements: await pendingAnnouncements(db, user, roomIds, c.get('origin')),
     limits,
     serverTime: new Date().toISOString(),
   });

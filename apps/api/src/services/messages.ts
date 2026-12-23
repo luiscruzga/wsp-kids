@@ -14,6 +14,8 @@ import { applyStickerToMessage } from './stickers.js';
 import { formatClock, previewOf, toMessage } from './serialize.js';
 import { loadReplies } from './chat-extras.js';
 import { bumpChallenges } from './progress.js';
+import { env } from '../env.js';
+import { lookupGif, normalizeGifQuery } from '../routes/gifs.js';
 
 let termsLoadedAt = 0;
 export async function refreshTerms(db: DB, force = false) {
@@ -30,7 +32,10 @@ export async function refreshTerms(db: DB, force = false) {
 export const STICKERS = ['wave', 'heart', 'lol', 'gg', 'party', 'cool', 'thumbs', 'star', 'fire', 'sleep', 'hug', 'wow'] as const;
 
 export interface SendInput {
-  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link' | 'voice';
+  kind: 'text' | 'image' | 'game' | 'sticker' | 'arcade' | 'link' | 'voice' | 'gif';
+  /** 'gif': GIPHY id and the search it came from (feeds "más buscados") */
+  gifId?: string;
+  gifQuery?: string;
   /** reply: quoted message of the same room */
   replyToId?: string;
   /** 'link': the shared URL (allowed platforms only, see services/links.ts) */
@@ -118,6 +123,15 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
     meta.mediaId = m.id;
     meta.audioDurationMs = m.durationMs ?? undefined;
     text = '';
+  } else if (input.kind === 'gif') {
+    if (settings && !settings.canImages) throw disabled('Tus papás desactivaron el envío de imágenes y GIFs');
+    if (!env.giphyApiKey) throw disabled('Los GIFs aún no están activados');
+    const gif = input.gifId ? await lookupGif(input.gifId) : null;
+    if (!gif) throw badRequest('Ese GIF no está disponible');
+    meta.gif = gif;
+    const q = normalizeGifQuery(input.gifQuery);
+    if (q) meta.gifQuery = q;
+    text = '';
   }
 
   let replyToId: string | null = null;
@@ -169,7 +183,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   const tasks: Promise<unknown>[] = [];
   if (mod?.flagged) tasks.push(createModerationAlerts(db, msg!, user, room.name, memberIds, mod.categories, mod.severity!, mod.hits.map((h) => h.term), text));
   // new-message push for the other kids (short preview, masked)
-  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : input.kind === 'link' ? `🎬 Compartió un video de ${PLATFORM_LABEL[meta.link!.platform]}` : input.kind === 'voice' ? `🎤 Audio (${formatClock(meta.audioDurationMs ?? 0)})` : '✨ Sticker';
+  const preview = input.kind === 'text' ? body.slice(0, 120) : input.kind === 'image' ? '📷 Imagen' : input.kind === 'game' ? '🎮 Te recomendó un juego' : input.kind === 'arcade' ? `🕹️ ${body}` : input.kind === 'link' ? `🎬 Compartió un video de ${PLATFORM_LABEL[meta.link!.platform]}` : input.kind === 'voice' ? `🎤 Audio (${formatClock(meta.audioDurationMs ?? 0)})` : input.kind === 'gif' ? '🎞️ GIF' : '✨ Sticker';
   tasks.push(notifyNewMessage(db, room, user, others, preview));
   // progress: "Manda un sticker a un amigo" challenges
   if (input.kind === 'sticker' && user.role === 'child' && others.length) tasks.push(bumpChallenges(db, user.id, [{ metric: 'sticker_sent', amount: 1 }]));
@@ -284,7 +298,7 @@ export async function notifyNewMessage(db: DB, room: RoomRow, sender: UserRow, r
   const recent = await db
     .select({ senderId: messages.senderId, kind: messages.kind, body: messages.body, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
-    .where(and(eq(messages.roomId, room.id), gt(messages.createdAt, since), isNull(messages.deletedAt), inArray(messages.kind, ['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice', 'poll'])))
+    .where(and(eq(messages.roomId, room.id), gt(messages.createdAt, since), isNull(messages.deletedAt), inArray(messages.kind, ['text', 'image', 'game', 'sticker', 'arcade', 'link', 'voice', 'poll', 'gif', 'announcement'])))
     .orderBy(desc(messages.createdAt))
     .limit(60);
   const names = await usersMap(db, [...new Set(recent.map((m) => m.senderId ?? ''))]);

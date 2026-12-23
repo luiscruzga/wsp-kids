@@ -29,6 +29,8 @@ function previewText(m: Message) {
   if (m.kind === 'buzz') return '📳 Zumbido';
   if (m.kind === 'skin') return '🧍 Skin';
   if (m.kind === 'voice') return '🎤 Audio';
+  if (m.kind === 'gif') return '🎞️ GIF';
+  if (m.kind === 'announcement') return `📢 ${m.body || 'Comunicado'}`;
   if (m.kind === 'link') return `🎬 ${m.meta?.link?.title ?? 'Video'}`;
   if (m.kind === 'arcade') return `🕹️ ${m.body}`;
   return '✨ Sticker';

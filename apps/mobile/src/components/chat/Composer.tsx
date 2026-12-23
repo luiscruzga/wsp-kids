@@ -1,11 +1,12 @@
-import { BarChart3, Camera, Clapperboard, Gamepad2, ImagePlus, Keyboard as KeyboardIcon, Laugh, Mic, Plus, Reply, SendHorizontal, Smile, X } from 'lucide-react-native';
+import { BarChart3, Camera, Clapperboard, Gamepad2, ImagePlay, ImagePlus, Keyboard as KeyboardIcon, Laugh, Megaphone, Mic, Plus, Reply, SendHorizontal, Smile, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconButton, Text } from '@/components/ui';
-import type { Game, Message } from '@/lib/api-types';
+import type { Game, GifItem, Message } from '@/lib/api-types';
+import { GifPicker } from '@/features/gifs/GifPicker';
 import { VoiceRecorder, type VoiceClip } from '@/features/chat-extras/VoiceRecorder';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, motion, radius } from '@/theme/tokens';
@@ -19,6 +20,8 @@ function replyPreview(m: Message) {
   if (m.kind === 'image') return '📷 Imagen';
   if (m.kind === 'voice') return '🎤 Audio';
   if (m.kind === 'sticker') return '✨ Sticker';
+  if (m.kind === 'gif') return '🎞️ GIF';
+  if (m.kind === 'announcement') return `📢 ${m.body || 'Comunicado'}`;
   if (m.kind === 'link') return `🎬 ${m.meta?.link?.title ?? 'Video'}`;
   if (m.kind === 'poll') return `📊 ${m.body}`;
   return m.body || '💬 Mensaje';
@@ -39,6 +42,8 @@ export function Composer({
   replyTo,
   onCancelReply,
   onSendVoice,
+  onSendGif,
+  onAnnounce,
 }: {
   onSendText: (t: string) => void;
   onSendSticker: (s: StickerSend) => void;
@@ -61,6 +66,10 @@ export function Composer({
   onCancelReply?: () => void;
   /** voice notes (undefined when the kid's adults turned audios off) */
   onSendVoice?: (clip: VoiceClip) => void;
+  /** GIPHY GIF + the search that found it (undefined when the kid's adults turned images off) */
+  onSendGif?: (gif: GifItem, query: string | undefined) => void;
+  /** adults in family chats: "📢 Comunicado" that plays out loud on everyone's phone */
+  onAnnounce?: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -69,6 +78,7 @@ export function Composer({
   const [menu, setMenu] = useState(false);
   const [stickers, setStickers] = useState(false);
   const [games, setGames] = useState(false);
+  const [gifs, setGifs] = useState(false);
   const [emoji, setEmoji] = useState(false);
   const [recording, setRecording] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -111,7 +121,7 @@ export function Composer({
       }}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => ({ alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.92 : 1 }] })}
+      style={({ pressed }) => ({ width: 78, alignItems: 'center', gap: 6, transform: [{ scale: pressed ? 0.92 : 1 }] })}
     >
       <View style={{ width: 56, height: 56, borderRadius: radius.md, backgroundColor: color, borderWidth: 2, borderColor: c.border, alignItems: 'center', justifyContent: 'center', boxShadow: `3px 3px 0px ${c.shadow}` }}>
         <Icon size={24} color="#1E1B2E" strokeWidth={2.4} />
@@ -123,11 +133,13 @@ export function Composer({
   return (
     <View style={{ borderTopWidth: 2, borderTopColor: c.border, backgroundColor: c.surface, paddingBottom: Math.max(insets.bottom, 8) }}>
       {menu && (
-        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 14, borderBottomWidth: 2, borderBottomColor: c.borderSoft }}>
+        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 6, rowGap: 12, paddingVertical: 14, paddingHorizontal: 6, borderBottomWidth: 2, borderBottomColor: c.borderSoft }}>
           {canImages && action('Galería', ImagePlus, '#4DA8FF', () => onPickImage(false))}
           {canImages && Platform.OS !== 'web' && action('Cámara', Camera, '#2EC4A6', () => onPickImage(true))}
           {action('Juego', Gamepad2, '#FFC83D', () => setGames(true))}
           {action('Sticker', Smile, '#FF7AA8', () => setStickers(true))}
+          {onSendGif && action('GIF', ImagePlay, '#A6E22E', () => setGifs(true))}
+          {onAnnounce && action('Comunicado', Megaphone, '#FFC83D', onAnnounce)}
           {onShareLink && action('Video', Clapperboard, '#FF6B3D', onShareLink)}
           {onCreatePoll && action('Encuesta', BarChart3, '#7C5CFF', onCreatePoll)}
         </Animated.View>
@@ -219,6 +231,15 @@ export function Composer({
         />
       )}
       <StickerPicker visible={stickers} onClose={() => setStickers(false)} onPick={onSendSticker} />
+      {onSendGif && (
+        <GifPicker
+          visible={gifs}
+          onClose={() => setGifs(false)}
+          onPick={(g, q) => {
+            if (!cooldown) onSendGif(g, q);
+          }}
+        />
+      )}
       <GamePicker visible={games} onClose={() => setGames(false)} onPick={onSendGame} onPickArcade={onSendArcade} />
     </View>
   );

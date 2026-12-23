@@ -27,7 +27,7 @@ export const ANTISPAM = {
 
 export type SpamRule = 'burst' | 'repeat' | 'media' | 'muted';
 
-const isMediaKind = (kind: string) => kind === 'image' || kind.includes('sticker') || kind.includes('audio');
+const isMediaKind = (kind: string) => kind === 'image' || kind === 'gif' || kind.includes('sticker') || kind.includes('audio');
 const norm = (s: string) =>
   s
     .toLowerCase()

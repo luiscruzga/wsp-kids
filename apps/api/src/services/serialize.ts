@@ -191,6 +191,10 @@ export function previewOf(m: Pick<MessageRow, 'kind' | 'body' | 'meta'>): string
       return `📊 ${m.body}`;
     case 'buzz':
       return '📳 Zumbido';
+    case 'gif':
+      return '🎞️ GIF';
+    case 'announcement':
+      return `📢 Comunicado${m.body ? `: ${m.body.slice(0, 120)}` : ''}`;
     default:
       return m.body.slice(0, 140) || '💬 Mensaje';
   }
@@ -242,6 +246,8 @@ export function toMessage(m: MessageRow, ctx: MessageCtx) {
     if (meta.arcadeId) outMeta.arcadeId = meta.arcadeId;
     if (meta.link) outMeta.link = meta.link;
     if (meta.buzzStyle) outMeta.buzzStyle = meta.buzzStyle; // "¡Juguemos!" Arcade card
+    if (meta.gif) outMeta.gif = { ...meta.gif, url: gifUrl(meta.gif.id) };
+    if (meta.heardBy) outMeta.heardBy = meta.heardBy;
   }
   const out: Record<string, unknown> = {
     id: m.id,

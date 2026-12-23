@@ -192,6 +192,11 @@ export type MessageMeta = {
   link?: import('../services/links.js').LinkPreview;
   /** 'buzz' message: animation style (classic shake, water balloon, pie…). */
   buzzStyle?: string;
+  /** 'gif' message: GIPHY GIF (rating G, checked when sent) and the search that found it ("más buscados"). */
+  gif?: { id: string; width: number; height: number; title: string };
+  gifQuery?: string;
+  /** 'announcement' (drop-in from a parent): members who already heard it. */
+  heardBy?: string[];
 };
 
 /** Reaction to a message (one per person, like WhatsApp): emoji, built-in sticker or a GIF (Giphy id, rating G). */
@@ -206,7 +211,7 @@ export const messages = pgTable(
     id: text().primaryKey(),
     roomId: text().notNull().references(() => rooms.id, { onDelete: 'cascade' }),
     senderId: text().references(() => users.id, { onDelete: 'set null' }),
-    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card', /* arcade invite card */ 'arcade', /* shared video/link with preview */ 'link', /* voice note */ 'voice'] }).notNull(),
+    kind: text({ enum: ['text', 'image', 'game', 'sticker', 'system', 'parent_notice', 'call', /* chat extras */ 'poll', 'buzz', /* avatar */ 'skin', /* progress */ 'challenge_card', /* arcade invite card */ 'arcade', /* shared video/link with preview */ 'link', /* voice note */ 'voice', /* GIPHY GIF */ 'gif', /* parent's drop-in announcement (family chats) */ 'announcement'] }).notNull(),
     body: text().notNull().default(''),
     bodyOriginal: text(),
     meta: jsonb().$type<MessageMeta>(),

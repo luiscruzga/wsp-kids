@@ -21,11 +21,16 @@ export interface PushPayload {
   title: string;
   body: string;
   data?: Record<string, unknown>;
-  /** android channel id (app creates: default, alerts, calls) */
-  channelId?: 'default' | 'alerts' | 'calls';
+  /** android channel id (app creates: default, alerts, calls, announcements) */
+  channelId?: 'default' | 'alerts' | 'calls' | 'announcements';
   priority?: 'default' | 'high';
   /** Same tag ⇒ the new notification replaces the previous one (one per chat, like WhatsApp). */
   tag?: string;
+  /**
+   * Native only, nothing on screen: wakes the app's background task (also with the app closed) with `data`.
+   * Used to play a parent's announcement out loud. Web devices are skipped.
+   */
+  dataOnly?: boolean;
 }
 
 let vapidReady = false;
@@ -60,7 +65,10 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
     const expo = rows.filter((d) => d.platform === 'expo');
     for (let i = 0; i < expo.length; i += 100) {
       const chunk = expo.slice(i, i + 100);
-      const messages = chunk.map((d) => ({
+      const messages = chunk.map((d) =>
+        payload.dataOnly
+          ? { to: d.token, data: dataFor(d.userId), priority: 'high', _contentAvailable: true }
+          : {
         to: d.token,
         title: payload.title,
         body: payload.body,
@@ -69,7 +77,7 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
         priority: payload.priority ?? 'high',
         channelId: payload.channelId ?? 'default',
         ...(payload.tag ? { tag: payload.tag, threadIdentifier: payload.tag } : {}),
-      }));
+      });
       try {
         const res = await withTimeout(
           fetch('https://exp.host/--/api/v2/push/send', {
@@ -96,7 +104,7 @@ export async function sendPush(db: DB, userIds: string[], payload: PushPayload):
       }
     }
 
-    const web = rows.filter((d) => d.platform === 'web' && d.subscription);
+    const web = payload.dataOnly ? [] : rows.filter((d) => d.platform === 'web' && d.subscription);
     if (web.length && ensureVapid()) {
       await Promise.allSettled(
         web.map(async (d) => {

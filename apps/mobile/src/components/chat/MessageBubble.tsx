@@ -20,6 +20,8 @@ import { buzzStyleOf } from '@/features/chat-extras/buzz-styles';
 import { LinkCard } from '@/features/links/LinkCard';
 import { ReactionChips } from '@/features/chat-extras/Reactions';
 import { VoiceMessage } from '@/features/chat-extras/VoiceMessage';
+import { GifMessage } from '@/features/gifs/GifPicker';
+import { AnnouncementMessage } from '@/features/announcements/AnnouncementMessage';
 import type { ReactionGroup, ReplyQuote } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
@@ -191,7 +193,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
   const deletedForKid = !!m.deletedAt && !parentView;
   const bigEmoji = m.kind === 'text' && !deletedForKid ? bigEmojiCount(m.body) : 0;
   const animatedUrl = bigEmoji === 1 ? animatedEmojiUrl(m.body.trim()) : null;
-  const bare = (isSticker || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || m.kind === 'arcade' || (m.kind === 'link' && !!m.meta?.link) || bigEmoji > 0) && !deletedForKid;
+  const bare = (isSticker || m.kind === 'gif' || m.kind === 'announcement' || m.kind === 'game' || m.kind === 'skin' || m.kind === 'challenge_card' || m.kind === 'arcade' || (m.kind === 'link' && !!m.meta?.link) || bigEmoji > 0) && !deletedForKid;
   const bubbleBg = bare ? 'transparent' : m.kind === 'poll' && !deletedForKid ? c.surface : mine ? c.bubbleMine : m.kind === 'game' ? 'transparent' : c.bubbleOther;
   const fg = mine ? c.onPrimary : c.text;
   const actions = !parentView && onActions && hasActions(m) ? () => onActions(m) : undefined;
@@ -267,6 +269,8 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
           )}
           {m.kind === 'sticker' && <StickerMessage message={m} mine={mine} parentView={parentView} />}
           {m.kind === 'voice' && <VoiceMessage message={m} mine={mine} />}
+          {m.kind === 'gif' && !!m.meta?.gif && !deletedForKid && <GifMessage gif={m.meta.gif} />}
+          {m.kind === 'announcement' && !deletedForKid && <AnnouncementMessage message={m} mine={mine} />}
           {m.kind === 'image' && m.meta?.mediaUrl && (
             <Pressable onPress={() => onImagePress?.(m.meta!.mediaUrl!)} accessibilityLabel="Ver imagen">
               <Image

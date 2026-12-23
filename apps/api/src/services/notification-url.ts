@@ -17,7 +17,7 @@ export function notificationUrl(data: Data, role: Role): string {
   const childId = str(data.childId);
 
   // chats and calls: both kids and adults are members of the room
-  if (type === 'message' && roomId) return `/app/chats/${roomId}`;
+  if ((type === 'message' || type === 'announcement') && roomId) return `/app/chats/${roomId}`;
   if (type === 'call' && roomId) {
     const callId = str(data.callId);
     return callId ? `/app/call/${roomId}?callId=${callId}` : `/app/chats/${roomId}`;

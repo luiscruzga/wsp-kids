@@ -30,7 +30,7 @@ export interface VoiceClip {
 }
 
 /** Mounted while recording; `onDone(null)` = cancelled. */
-export function VoiceRecorder({ onDone }: { onDone: (clip: VoiceClip | null) => void }) {
+export function VoiceRecorder({ onDone, maxMs = VOICE_MAX_MS }: { onDone: (clip: VoiceClip | null) => void; /** comunicados: 30 s */ maxMs?: number }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const toast = useToast();
@@ -44,7 +44,7 @@ export function VoiceRecorder({ onDone }: { onDone: (clip: VoiceClip | null) => 
   const finish = async (send: boolean) => {
     if (finished.current) return;
     finished.current = true;
-    const dur = Math.min(VOICE_MAX_MS, Date.now() - started.current);
+    const dur = Math.min(maxMs, Date.now() - started.current);
     try {
       await recorder.stop();
     } catch {
@@ -77,7 +77,7 @@ export function VoiceRecorder({ onDone }: { onDone: (clip: VoiceClip | null) => 
         tick = setInterval(() => {
           const t = Date.now() - started.current;
           setMs(t);
-          if (t >= VOICE_MAX_MS) finish(true);
+          if (t >= maxMs) finish(true);
         }, 250);
       } catch (e) {
         toast.error('No pudimos grabar', (e as Error).message);
@@ -95,7 +95,7 @@ export function VoiceRecorder({ onDone }: { onDone: (clip: VoiceClip | null) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const left = VOICE_MAX_MS - ms;
+  const left = maxMs - ms;
   return (
     <Animated.View entering={FadeIn.duration(150)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <IconButton icon={Trash2} label="Cancelar audio" variant="ghost" size={46} onPress={() => finish(false)} />
