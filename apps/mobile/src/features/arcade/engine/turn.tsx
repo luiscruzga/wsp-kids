@@ -62,6 +62,10 @@ export interface TurnBasedGame<S, A> {
   hiddenInfo?: boolean;
   /** Redact secrets before sending the state to `player` (for calls). Defaults to identity. */
   viewFor?(state: S, player: number): S;
+  /** Everyone plays at once on their own board (see `race.ts`): any seat may act at any time. */
+  simultaneous?: boolean;
+  /** Calls: a seat changed hands (a bot replaces a kid who left, or a kid takes a bot's place). Only races need it. */
+  setCpu?(state: S, seat: number, cpu: boolean): S;
   /** CPU "thinking" delay in ms (default 650). */
   cpuDelayMs?: number;
   /** True when `player` was knocked out but the others keep playing (offers "Terminar ya" vs bots). */
@@ -110,10 +114,13 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
   const current = game.currentPlayer(state);
   const outcome = game.outcome(state);
   const humans = setup.players.filter((p) => !p.cpu).length;
-  const curIsHuman = current >= 0 && !setup.players[current]?.cpu;
+  /** In a race the kid with the phone can always act. */
+  const racer = game.simultaneous ? setup.players.findIndex((p) => !p.cpu) : -1;
+  const actor = racer >= 0 ? racer : current;
+  const curIsHuman = actor >= 0 && !setup.players[actor]?.cpu;
 
   // Pass-the-device: which human currently "holds" the device.
-  const [holder, setHolder] = useState<number>(() => (curIsHuman ? current : setup.players.findIndex((p) => !p.cpu)));
+  const [holder, setHolder] = useState<number>(() => (curIsHuman ? actor : setup.players.findIndex((p) => !p.cpu)));
   const needsPass = !!game.hiddenInfo && humans > 1 && curIsHuman && holder !== current && !outcome;
 
   const apply = (action: A, by: number) => {
@@ -126,7 +133,7 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
 
   const chat = (action: A) => {
     if (paused || outcome) return;
-    const by = curIsHuman ? current : setup.players.findIndex((p) => !p.cpu);
+    const by = curIsHuman ? actor : setup.players.findIndex((p) => !p.cpu);
     if (by < 0) return;
     const next = game.reduce(state, action, by);
     if (next === state) {
@@ -138,7 +145,7 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
 
   const dispatch = (action: A) => {
     if (paused || !curIsHuman || needsPass || outcome) return;
-    const next = game.reduce(state, action, current);
+    const next = game.reduce(state, action, actor);
     if (next === state) {
       fx.bad();
       return;
@@ -208,7 +215,7 @@ export function TurnBasedHost<S, A>({ game, Board, props }: { game: TurnBasedGam
     return <PassDevice player={setup.players[current]} onReady={() => setHolder(current)} />;
   }
 
-  const viewer = game.hiddenInfo ? (curIsHuman ? current : holder) : undefined;
+  const viewer = racer >= 0 ? racer : game.hiddenInfo ? (curIsHuman ? current : holder) : undefined;
   const board = (
     <Board
       state={state}
@@ -246,7 +253,7 @@ export function PassDevice({ player, onReady }: { player: PlayerProfile; onReady
   return (
     <Animated.View entering={FadeIn.duration(200)} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <Animated.View
-        entering={ZoomIn.springify().damping(14)}
+        entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)}
         style={{
           alignItems: 'center',
           gap: 14,

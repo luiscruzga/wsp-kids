@@ -121,7 +121,7 @@ export function SetupSheet({
     mode === 'turnos' ? range(Math.max(2, def.minPlayers), maxP) : mode === 'local-multi' ? range(1, Math.min(4, maxP)) : mode === 'vs-cpu' ? range(1, Math.max(1, maxP - 1)) : [];
   const n = humanCounts.length ? clamp(count, humanCounts[0], humanCounts[humanCounts.length - 1]) : 1;
   const humans = mode === 'turnos' || mode === 'local-multi' ? n : 1;
-  const showDifficulty = def.difficulty ?? (def.modes.includes('vs-cpu') || def.modes.includes('local-multi'));
+  const showDifficulty = def.difficulty === 'bots' ? mode === 'vs-cpu' : def.difficulty ?? (def.modes.includes('vs-cpu') || def.modes.includes('local-multi'));
   // In 'turnos' the difficulty only matters for games without a CPU mode (e.g. lives in Adivina la palabra).
   const needsDifficulty = showDifficulty && (mode !== 'turnos' || !def.modes.includes('vs-cpu'));
 

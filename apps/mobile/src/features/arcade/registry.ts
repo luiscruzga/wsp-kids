@@ -39,10 +39,23 @@ import { def as torreRebote } from './games/torre-rebote';
 import { def as trineo } from './games/trineo';
 import { def as cortaFrutas } from './games/corta-frutas';
 import { def as minigolf } from './games/minigolf';
+import { def as rompehielos } from './games/rompehielos';
+import { def as laultima } from './games/laultima';
+import { def as tuercas } from './games/tuercas';
+import { def as spider } from './games/spider';
+import { def as bloques } from './games/bloques';
+import { def as naval } from './games/naval';
 import { daySeed } from './rng';
 import type { Category, GameDef } from './types';
 
 export const GAMES: GameDef[] = [
+  // newest: alone, against bots or online in a call
+  rompehielos,
+  laultima,
+  tuercas,
+  bloques,
+  spider,
+  naval,
   // newest action games
   torreRebote,
   trineo,

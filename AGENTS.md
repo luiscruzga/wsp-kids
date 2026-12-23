@@ -28,7 +28,7 @@ Usa `npx expo install <pkg>` (nunca `npm i` a secas) para dependencias de la app
 | `components/chat` | Burbujas, lista, composer y pickers (stickers, juegos) |
 | `features/` | Llamadas (LiveKit, filtros, marcos, minijuegos, compartir pantalla), auto-actualización, share-intent, SOS, AvatarPicker, formularios de padres |
 | `features/call/games` | Minijuegos en llamada: protocolo host-autoritativo (`net.ts`) sobre el canal de datos de LiveKit; juegos de mesa del Arcade y "Trivia del colegio" |
-| `features/arcade` | Arcade offline (puzzle, cartas, tablero, arcade, fiesta). Lógica pura con RNG con semilla (`turn-based.ts`, `realtime.ts`) |
+| `features/arcade` | Arcade offline (puzzle, cartas, tablero, arcade, fiesta). Lógica pura con RNG con semilla (`turn-based.ts`, `realtime.ts`). `engine/race.ts`: carreras donde todos juegan el mismo puzzle a la vez (solo, contra bots o en llamada) |
 | `features/learn` | Aprender: juegos de repaso, contenido integrado por curso (offline) y packs generados con IA desde material de los padres |
 | `features/screen-time` | Límite diario, avisos y cuenta regresiva, pedir tiempo, misiones |
 | `features/rooms`, `features/games`, `features/quick-share` | Íconos y fondos de sala, búsqueda de juegos por tienda, botón flotante para compartir |

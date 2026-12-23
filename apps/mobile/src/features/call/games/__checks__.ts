@@ -216,6 +216,33 @@ B.net.end();
 flush();
 check('mesa: end clears everyone', !B.net.session && !C.net.session && !O.net.session);
 
+// Race (Tuercas): everyone plays at once on their own board; a bot takes over from a kid who leaves
+{
+  const E1 = addPeer('r1');
+  const E2 = addPeer('r2');
+  E1.net.start('mesa', { tb: 'tuercas', seat: ['r1', 'r2'], variant: '4', difficulty: 'dificil' });
+  flush();
+  type Race = { cpu: boolean[]; boards: { moves: number; sol: [number, number][] }[] };
+  const race = (p: Peer) => mesaOf(p).state as Race;
+  check('race: rivals get my board without the solution', race(E2).boards[0].sol.length === 0 && race(E2).boards[1].sol.length > 0);
+  for (const p of [E2, E1]) {
+    const [from, to] = ((E1.net as unknown as { full: GameSession<MesaData> }).full.data.state as Race).boards[0].sol[0];
+    p.net.act({ type: 'move', m: { t: 'mv', from, to } });
+    flush();
+  }
+  check('race: both kids move without waiting for a turn', race(E1).boards.every((b) => b.moves === 1));
+  const vr = E1.net.session!.v;
+  E1.net.act({ type: 'move', m: { t: 'tick' } });
+  flush();
+  check('race: kids cannot move the clock', E1.net.session!.v === vr);
+  leave('r2');
+  advance(60_000);
+  check('race: the bot finishes the board of the kid who left', E1.net.session!.over && (mesaOf(E1).result?.winners[0] ?? -1) === 1);
+  E1.net.end();
+  flush();
+  leave('r1');
+}
+
 // Gato vs Pandi Bot (1 kid + bot): CPU runs on the host tick
 B.net.start('mesa', { tb: 'gato', seat: ['b'], bots: 1 });
 flush();

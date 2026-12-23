@@ -31,6 +31,18 @@ import { Board as ochoBoard, def as ochoDef } from './games/ocholocos';
 import { game as ocholocos } from './games/ocholocos/logic';
 import { Board as timbiricheBoard, def as timbiricheDef } from './games/timbiriche';
 import { game as timbiriche } from './games/timbiriche/logic';
+import { Board as rompehielosBoard, def as rompehielosDef } from './games/rompehielos';
+import { game as rompehielos } from './games/rompehielos/logic';
+import { Board as laultimaBoard, def as laultimaDef } from './games/laultima';
+import { game as laultima } from './games/laultima/logic';
+import { Board as tuercasBoard, def as tuercasDef } from './games/tuercas';
+import { game as tuercas } from './games/tuercas/logic';
+import { Board as spiderBoard, def as spiderDef } from './games/spider';
+import { game as spider } from './games/spider/logic';
+import { Board as bloquesBoard, def as bloquesDef } from './games/bloques';
+import { game as bloques } from './games/bloques/logic';
+import { Board as navalBoard, def as navalDef } from './games/naval';
+import { game as naval } from './games/naval/logic';
 import type { TurnBasedGame, TurnBoard } from './engine/turn';
 import type { GameDef } from './types';
 
@@ -47,6 +59,12 @@ export interface TurnBasedEntry {
 const entry = <S, A>(def: GameDef, game: TurnBasedGame<S, A>, Board: TurnBoard<S, A>): TurnBasedEntry => ({ def, game: game as unknown as TurnBasedEntry['game'], Board: Board as unknown as TurnBasedEntry['Board'] });
 
 export const TURN_BASED_GAMES: Record<string, TurnBasedEntry> = {
+  rompehielos: entry(rompehielosDef, rompehielos, rompehielosBoard),
+  laultima: entry(laultimaDef, laultima, laultimaBoard),
+  tuercas: entry(tuercasDef, tuercas, tuercasBoard),
+  bloques: entry(bloquesDef, bloques, bloquesBoard),
+  spider: entry(spiderDef, spider, spiderBoard),
+  naval: entry(navalDef, naval, navalBoard),
   batalla: entry(batallaDef, batalla, batallaBoard),
   gato: entry(gatoDef, gato, gatoBoard),
   cuatro: entry(cuatroDef, cuatro, cuatroBoard),

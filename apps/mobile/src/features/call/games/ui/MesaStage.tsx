@@ -28,7 +28,9 @@ export function MesaStage({ api, session, people }: { api: CallGameApi; session:
   const seated = mySeat >= 0 && !d.seats[mySeat].cpu;
   const profiles = seatProfiles(d.seats, (id) => people[id]?.name ?? 'Amigo');
   const cp = session.over || !entry ? -1 : entry.game.currentPlayer(d.state);
-  const canAct = !api.readOnly && seated && cp === mySeat && !session.over;
+  /** Races: everyone plays at once, nobody has the turn. */
+  const race = !!entry?.game.simultaneous;
+  const canAct = !api.readOnly && seated && (race || cp === mySeat) && !session.over;
 
   // "¡Te toca!" nudge + end-of-game feedback
   const wasMyTurn = useRef(false);
@@ -53,7 +55,9 @@ export function MesaStage({ api, session, people }: { api: CallGameApi; session:
     cp < 0
       ? session.over
         ? '¡Terminó!'
-        : 'Un momento…'
+        : race
+          ? '¡Todos a la vez! 🏁'
+          : 'Un momento…'
       : cp === mySeat && seated
         ? '¡Te toca! 🎯'
         : d.seats[cp]?.cpu

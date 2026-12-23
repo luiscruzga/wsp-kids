@@ -10,13 +10,19 @@
 import type { Outcome, TurnBasedGame } from '@/features/arcade/engine/turn';
 import { game as ahorcado } from '@/features/arcade/games/ahorcado/logic';
 import { game as batalla } from '@/features/arcade/games/batalla/logic';
+import { game as bloques } from '@/features/arcade/games/bloques/logic';
 import { game as cuatro } from '@/features/arcade/games/cuatro/logic';
 import { game as damas } from '@/features/arcade/games/damas/logic';
 import { game as gato } from '@/features/arcade/games/gato/logic';
 import { game as guerra } from '@/features/arcade/games/guerra/logic';
+import { game as laultima } from '@/features/arcade/games/laultima/logic';
 import { game as memorice, type MemoState } from '@/features/arcade/games/memorice/logic';
+import { game as naval } from '@/features/arcade/games/naval/logic';
 import { game as ocholocos } from '@/features/arcade/games/ocholocos/logic';
+import { game as rompehielos } from '@/features/arcade/games/rompehielos/logic';
+import { game as spider } from '@/features/arcade/games/spider/logic';
 import { game as timbiriche } from '@/features/arcade/games/timbiriche/logic';
+import { game as tuercas } from '@/features/arcade/games/tuercas/logic';
 import { CPU_NAMES, PLAYER_COLORS, PLAYER_EMOJIS } from '@/features/arcade/players';
 import type { Difficulty, PlayerProfile } from '@/features/arcade/types';
 import { palette } from '@/theme/tokens';
@@ -27,7 +33,7 @@ import { isObserverId } from '../util';
 type AnyGame = TurnBasedGame<any, any>;
 
 /** Same ids as `TURN_BASED_GAMES` (logic only, so this file stays free of React Native). */
-export const TABLETOP: Record<string, AnyGame> = { batalla, gato, cuatro, timbiriche, damas, memorice, ocholocos, guerra, ahorcado };
+export const TABLETOP: Record<string, AnyGame> = { rompehielos, laultima, tuercas, bloques, spider, naval, batalla, gato, cuatro, timbiriche, damas, memorice, ocholocos, guerra, ahorcado };
 export const TABLETOP_IDS = Object.keys(TABLETOP);
 
 /** Extra redaction for games whose own `viewFor` doesn't hide what a call needs hidden. */
@@ -179,7 +185,7 @@ export const mesa: GameDef<MesaData> = {
       const i = seatOf(d, a.from);
       if (i < 0 || d.seats[i].cpu || s.over) return s;
       const seats = d.seats.map((x, j) => (j === i ? { ...x, cpu: true } : x));
-      const nd = { ...d, seats };
+      const nd = { ...d, seats, state: g.setCpu?.(d.state, i, true) ?? d.state };
       return { ...s, data: { ...nd, dueAt: schedule(nd, ctx.now) } };
     }
     if (a.type === 'sys:join') {
@@ -189,7 +195,7 @@ export const mesa: GameDef<MesaData> = {
       if (i < 0) i = d.seats.findIndex((x) => x.id === null); // take a bot's seat
       if (i < 0) return s;
       const seats = d.seats.map((x, j) => (j === i ? { id: a.from, cpu: false, name: '' } : x));
-      const nd = { ...d, seats };
+      const nd = { ...d, seats, state: g.setCpu?.(d.state, i, false) ?? d.state };
       return {
         ...s,
         players: s.players.includes(a.from) ? s.players : [...s.players, a.from],

@@ -96,8 +96,8 @@ export interface GameDef {
   maxPlayers: number;
   rules: string[];
   component: ComponentType<GameProps>;
-  /** Show the difficulty picker (default: when the game has a CPU mode). */
-  difficulty?: boolean;
+  /** Show the difficulty picker (default: when the game has a CPU mode). 'bots': only when playing against them. */
+  difficulty?: boolean | 'bots';
   variants?: { label: string; options: Option[]; default: string };
   /** More setup choices besides `variants` (team size, how teams are made…). Chosen values land in `GameSetup.extra[id]`. */
   options?: { id: string; label: string; options: Option[]; default: string; hint?: string }[];
