@@ -257,7 +257,7 @@ function Round({ api, session, people, d }: { api: CallGameApi; session: GameSes
               </Svg>
               {d.phase === 'reveal' && (
                 <Animated.View entering={FadeIn.duration(180)} style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(30,27,46,0.55)', padding: 14 }}>
-                  <Animated.View entering={ZoomIn.springify().damping(13)} style={{ alignItems: 'center', gap: 6, padding: 16, borderRadius: radius.xl, borderWidth: 2, borderColor: palette.ink, backgroundColor: d.winner ? palette.mint : palette.cream, boxShadow: `4px 4px 0px ${palette.ink}` }}>
+                  <Animated.View entering={ZoomIn.springify().damping(13).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 6, padding: 16, borderRadius: radius.xl, borderWidth: 2, borderColor: palette.ink, backgroundColor: d.winner ? palette.mint : palette.cream, boxShadow: `4px 4px 0px ${palette.ink}` }}>
                     <RNText style={{ fontSize: 40 }}>{d.winner ? '🎉' : '⏰'}</RNText>
                     <Text variant="h3" color={palette.ink} center>
                       {d.winner ? (d.winner === api.me ? '¡La adivinaste!' : `¡${nameOf(people, d.winner)} la adivinó!`) : '¡Se acabó el tiempo!'}

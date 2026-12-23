@@ -23,11 +23,12 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { juice } from '../fx/juice';
 import { cpuPlayer } from '../players';
+import { FIXED_STEP, newPacer, pushTrack, runFrame, type Track } from './pacing';
 import { pickBotWinner, QuickFinish } from '../ui/QuickFinish';
 import type { Difficulty, Fx, GameProps, GameResult, PlayerProfile } from '../types';
 
 export const WORLD = 100;
-export const STEP = 1 / 60;
+export const STEP = FIXED_STEP;
 export const SPRITE_STRIDE = 5;
 export const BUFFER_HEADER = 2;
 
@@ -211,10 +212,12 @@ export function Sprite({
     const b = frame.value;
     const k = BUFFER_HEADER + slot * SPRITE_STRIDE;
     const s = b[k + 2] ?? 0;
+    // only opacity: an unchanged style is skipped, so hidden pool sprites cost nothing per frame
+    if (s <= 0) return { opacity: 0 };
     const t = b[k + 4] ?? -1;
     const base = {
-      opacity: s > 0 ? 1 : 0,
-      transform: [{ translateX: (b[k] ?? 0) * scale - px / 2 }, { translateY: (b[k + 1] ?? 0) * scale - px / 2 }, { scale: s > 0 ? s : 0.001 }, { rotate: `${b[k + 3] ?? 0}rad` }],
+      opacity: 1,
+      transform: [{ translateX: (b[k] ?? 0) * scale - px / 2 }, { translateY: (b[k + 1] ?? 0) * scale - px / 2 }, { scale: s }, { rotate: `${b[k + 3] ?? 0}rad` }],
     };
     return tinted && t >= 0 ? { ...base, backgroundColor: TINTS[t] ?? TINTS[0] } : base;
   });
@@ -430,6 +433,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   const readKeys = useKeyboardInputs(humanSlots.length);
   const bufRef = useRef<number[] | null>(null);
   const frame = useSharedValue<number[]>(new Array(BUFFER_HEADER + game.slots * SPRITE_STRIDE).fill(0));
+  const [track] = useState<Track>(() => ({ prev: [], cur: [], fresh: false, show: (b) => frame.set(b) }));
   const [hud, setHud] = useState<ArenaHud>(() => game.hud(initialState));
   /** Every human critter is out (checked by the loop, so render never reads the live state). */
   const [allHumansOut, setAllHumansOut] = useState(false);
@@ -446,7 +450,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   useEffect(() => {
     const buf = getBuf();
     game.pack(stateRef.current, buf);
-    frame.set(buf.slice());
+    pushTrack(track, buf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
 
@@ -472,28 +476,31 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
   useEffect(() => {
     if (phase !== 'play' || paused) return;
     let raf = 0;
-    let last = 0;
-    let acc = 0;
+    const pacer = newPacer();
     let frames = 0;
     let alive = true;
     const loop = (t: number) => {
       if (!alive) return;
-      const dt = last ? Math.min(0.1, (t - last) / 1000) : STEP;
-      last = t;
-      acc += dt * juice.timeScale() * speed;
       let s = stateRef.current;
-      let steps = 0;
-      while (acc >= STEP && steps < 6) {
+      runFrame(pacer, t, juice.timeScale() * speed, () => {
         const inputs = players.map((p, i) => {
           if (p.cpu) return game.bot(s, i, setup.difficulty);
           const k = humanSlots.indexOf(i);
           return readKeys(k) ?? bank[i];
         });
         s = game.step(s, inputs, STEP);
-        acc -= STEP;
-        steps++;
-      }
-      if (steps === 6) acc = 0;
+        const buf = getBuf();
+        game.pack(s, buf);
+        if (shakeAmp.current > 0.05) {
+          buf[0] = (hash01(frames, 1) - 0.5) * shakeAmp.current * 2;
+          buf[1] = (hash01(frames, 2) - 0.5) * shakeAmp.current * 2;
+          shakeAmp.current *= 0.85;
+        } else {
+          buf[0] = 0;
+          buf[1] = 0;
+        }
+        pushTrack(track, buf);
+      });
       stateRef.current = s;
 
       // feedback
@@ -517,18 +524,6 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
           else fx.bump();
         }
       }
-
-      const buf = getBuf();
-      game.pack(s, buf);
-      if (shakeAmp.current > 0.05) {
-        buf[0] = (hash01(frames, 1) - 0.5) * shakeAmp.current * 2;
-        buf[1] = (hash01(frames, 2) - 0.5) * shakeAmp.current * 2;
-        shakeAmp.current *= 0.85;
-      } else {
-        buf[0] = 0;
-        buf[1] = 0;
-      }
-      frame.set(buf.slice());
 
       frames += 1;
       if (frames % 6 === 0) {
@@ -665,7 +660,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
               Ronda {round} de {rounds}
             </Text>
           ) : null}
-          <Animated.View key={count} entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(10)} exiting={FadeOut.duration(120)}>
+          <Animated.View key={count} entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(10).stiffness(220).mass(1)} exiting={FadeOut.duration(120)}>
             <Text style={{ fontSize: Math.min(110, side * 0.3), lineHeight: Math.min(130, side * 0.36), fontFamily: 'BricolageGrotesque_800ExtraBold', color: palette.sunshine }}>{count > 0 ? count : '¡YA!'}</Text>
           </Animated.View>
           {round === 1 && Platform.OS === 'web' && count > 0 && (
@@ -676,7 +671,7 @@ export function ArenaHost<S>({ game, props }: { game: RealtimeGame<S>; props: Ga
         </View>
       )}
       {phase === 'roundEnd' && roundWinner !== null && (
-        <Animated.View entering={ZoomIn.springify().damping(12)} pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,18,31,0.45)', gap: 8 }}>
+        <Animated.View entering={ZoomIn.springify().damping(12).stiffness(220).mass(1)} pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,18,31,0.45)', gap: 8 }}>
           <Text style={{ fontSize: 64, lineHeight: 76 }}>{teams ? teams.list[teams.of(roundWinner)].emoji : players[roundWinner].emoji}</Text>
           <Text variant="h2" color={palette.cream} center>
             ¡{teams ? teams.list[teams.of(roundWinner)].name : players[roundWinner].name} gana la ronda!
@@ -755,21 +750,11 @@ export function useFixedLoop(running: boolean, tick: (dt: number) => void) {
   useEffect(() => {
     if (!running) return;
     let raf = 0;
-    let last = 0;
-    let acc = 0;
     let alive = true;
+    const pacer = newPacer();
     const loop = (t: number) => {
       if (!alive) return;
-      const dt = last ? Math.min(0.1, (t - last) / 1000) : STEP;
-      last = t;
-      acc += dt * juice.timeScale();
-      let n = 0;
-      while (acc >= STEP && n < 6) {
-        fn.current(STEP);
-        acc -= STEP;
-        n++;
-      }
-      if (n === 6) acc = 0;
+      runFrame(pacer, t, juice.timeScale(), () => fn.current(STEP));
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

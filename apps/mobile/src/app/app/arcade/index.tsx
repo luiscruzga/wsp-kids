@@ -1,10 +1,11 @@
-import { router, type Href } from 'expo-router';
+import { router, useIsFocused, type Href } from 'expo-router';
 import { Volume2, VolumeX } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { Card, Chip, EmptyState, IconButton, Screen, Text } from '@/components/ui';
+import { StillCharacters } from '@/features/arcade/characters';
 import { CATEGORIES, gameOfTheDay, GAMES } from '@/features/arcade/registry';
 import { setSettings, useArcade } from '@/features/arcade/store';
 import type { Category } from '@/features/arcade/types';
@@ -35,6 +36,10 @@ const open = (id: string, resume = false) => router.push(`/app/arcade/${id}${res
 export default function ArcadeHub() {
   const store = useArcade();
   const reduced = useReducedMotion();
+  // ~40 cards with an endless animation each: on phones they cost battery and scroll smoothness, and the hub
+  // stays mounted under the open game, so they would also run during the whole game
+  const focused = useIsFocused();
+  const still = Platform.OS !== 'web' || !focused;
   const [cat, setCat] = useState<Category | 'all' | 'new' | 'chars'>('all');
   const [gridW, setGridW] = useState(0);
   const list = cat === 'all' ? GAMES : cat === 'new' ? GAMES.filter((g) => g.isNew) : cat === 'chars' ? GAMES.filter((g) => g.thumb) : GAMES.filter((g) => g.category === cat);
@@ -53,7 +58,7 @@ export default function ArcadeHub() {
       maxWidth={1100}
       actions={<IconButton icon={sound ? Volume2 : VolumeX} label={sound ? 'Silenciar sonido y vibración' : 'Activar sonido y vibración'} onPress={() => setSettings({ sound: !sound, haptics: !sound })} />}
     >
-      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
+      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)}>
         <Card tint={palette.sunshine} lift={5} padded={false} onPress={() => open(daily.id)} accessibilityLabel={`Juego del día: ${daily.title}`}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 }}>
             <View style={{ width: 76, height: 76, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: daily.color, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-5deg' }] }}>
@@ -82,7 +87,7 @@ export default function ArcadeHub() {
           <Text variant="h3">{sec.title}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
             {sec.items.map((it, i) => (
-              <Animated.View key={it.href} entering={reduced ? undefined : FadeInDown.delay(80 + i * 70).springify().damping(14)} style={{ flexGrow: 1, flexBasis: 260 }}>
+              <Animated.View key={it.href} entering={reduced ? undefined : FadeInDown.delay(80 + i * 70).springify().damping(14).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 260 }}>
                 <Card tint={it.color} lift={4} padded={false} onPress={() => router.push(it.href as Href)} accessibilityLabel={`${it.title}: ${it.text}`}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
                     <View style={{ width: 60, height: 60, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: i % 2 ? '4deg' : '-4deg' }] }}>
@@ -130,12 +135,14 @@ export default function ArcadeHub() {
       </ScrollView>
 
       <View onLayout={(e) => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap, paddingBottom: 8 }}>
+        <StillCharacters.Provider value={still}>
         {cardW > 0 &&
           list.map((g, i) => (
-            <Animated.View key={`${cat}-${g.id}`} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 12) * 55).springify().damping(16)}>
-              <GameCard index={i} def={g} width={cardW} stats={store.stats[g.id]} saved={!!(g.savable && store.saved[g.id])} onPress={() => open(g.id)} onContinue={() => open(g.id, true)} />
+            <Animated.View key={`${cat}-${g.id}`} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 12) * 55).springify().damping(16).stiffness(220).mass(1)}>
+              <GameCard still={still} index={i} def={g} width={cardW} stats={store.stats[g.id]} saved={!!(g.savable && store.saved[g.id])} onPress={() => open(g.id)} onContinue={() => open(g.id, true)} />
             </Animated.View>
           ))}
+        </StillCharacters.Provider>
       </View>
       {!list.length && <EmptyState emoji="🕹️" title="Pronto habrá más" message="Estamos preparando juegos nuevos para esta categoría." />}
     </Screen>

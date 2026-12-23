@@ -36,7 +36,7 @@ const SPECIAL = new Set(['toldo', 'letrero', 'arcoiris', 'fuegos', 'banderines',
 
 function Pop({ children, on, id }: { children: React.ReactNode; on: boolean; id: string }) {
   return (
-    <Animated.View key={id} entering={on ? ZoomIn.springify().damping(8).stiffness(220) : undefined}>
+    <Animated.View key={id} entering={on ? ZoomIn.springify().damping(8).mass(1).stiffness(220) : undefined}>
       {children}
     </Animated.View>
   );
@@ -98,7 +98,7 @@ export function ShopScene({ catalog, state, reducedMotion, maxHeight = 380 }: { 
   const grow = useSharedValue(1);
   useEffect(() => {
     if (reducedMotion) return;
-    grow.value = withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 6, stiffness: 180 }));
+    grow.value = withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 6, stiffness: 180, mass: 1 }));
   }, [stage, grow, reducedMotion]);
   const growStyle = useAnimatedStyle(() => ({ transform: [{ scale: grow.value }] }));
 

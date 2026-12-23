@@ -137,11 +137,11 @@ export function DesfileScreen() {
         ) : (
           <>
             {/* theme of the day */}
-            <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(14)}>
+            <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(14).stiffness(220).mass(1)}>
               <Card tint={palette.sunshine} lift={5}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
                   <Animated.View
-                    entering={reduced ? undefined : ZoomIn.delay(150).springify().damping(8)}
+                    entering={reduced ? undefined : ZoomIn.delay(150).springify().damping(8).stiffness(220).mass(1)}
                     style={{ width: 76, height: 76, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-5deg' }] }}
                   >
                     <Text style={{ fontSize: 42, lineHeight: 50 }}>{data.theme.emoji}</Text>

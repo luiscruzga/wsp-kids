@@ -376,7 +376,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
     );
   }
 
-  const enter = reducedMotion ? undefined : FadeInDown.springify().damping(16);
+  const enter = reducedMotion ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1);
   const current = BLOCK_BY_INDEX[block];
   const showBlocks = tool === 'poner' || tool === 'pintar';
 
@@ -403,7 +403,7 @@ export function MundoEditor({ meta }: { meta: WorldMeta }) {
       )}
 
       {/* top bar */}
-      <Animated.View entering={reducedMotion ? undefined : FadeInUp.springify().damping(16)} pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 8, paddingHorizontal: 10 + Math.max(insets.left, insets.right), gap: 6 }}>
+      <Animated.View entering={reducedMotion ? undefined : FadeInUp.springify().damping(16).stiffness(220).mass(1)} pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 8, paddingHorizontal: 10 + Math.max(insets.left, insets.right), gap: 6 }}>
         <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <IconButton icon={ArrowLeft} label="Volver a mis mundos" onPress={leave} size={42} />
           <View style={{ flex: 1 }} pointerEvents="none" />

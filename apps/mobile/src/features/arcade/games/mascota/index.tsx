@@ -59,8 +59,8 @@ function Ball({ size, onHit }: { size: number; onHit: () => void }) {
         bg={palette.sunshine}
         style={{ width: size, height: size }}
         onPress={() => {
-          x.set(withSpring((Math.random() - 0.5) * size * 3, { damping: 9 }));
-          y.set(withSpring((Math.random() - 0.3) * size * 1.2, { damping: 9 }));
+          x.set(withSpring((Math.random() - 0.5) * size * 3, { damping: 9, stiffness: 200, mass: 1 }));
+          y.set(withSpring((Math.random() - 0.3) * size * 1.2, { damping: 9, stiffness: 200, mass: 1 }));
           onHit();
         }}
       >
@@ -268,7 +268,7 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
   if (phase === 'setup') {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-        <Animated.View entering={ZoomIn.springify().damping(14)} style={{ width: '100%', maxWidth: 380, gap: 12, padding: 18, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, boxShadow: `5px 5px 0px ${theme.colors.shadow}`, alignItems: 'center' }}>
+        <Animated.View entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)} style={{ width: '100%', maxWidth: 380, gap: 12, padding: 18, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, boxShadow: `5px 5px 0px ${theme.colors.shadow}`, alignItems: 'center' }}>
           <Animated.View style={j.style}>
             <Critter look={look} size={130} mood="happy" />
           </Animated.View>
@@ -335,7 +335,7 @@ function MascotaGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
         <GestureDetector gesture={bathPan}>
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} accessible accessibilityLabel={tool === 'bath' ? `Frota a ${pet.name} para bañarla` : pet.name}>
             {s.wish >= 0 && !s.sleeping && (
-              <Animated.View key={s.wish} entering={ZoomIn.springify().damping(9)} style={{ marginBottom: 6, paddingHorizontal: 12, paddingVertical: 4, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.paper, boxShadow: `3px 3px 0px ${palette.ink}`, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Animated.View key={s.wish} entering={ZoomIn.springify().damping(9).stiffness(220).mass(1)} style={{ marginBottom: 6, paddingHorizontal: 12, paddingVertical: 4, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.paper, boxShadow: `3px 3px 0px ${palette.ink}`, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={{ fontSize: 24, lineHeight: 30 }}>{NEEDS[s.wish].emoji}</Text>
                 <Text variant="bodyBold" color={palette.ink}>
                   {Math.ceil(s.wishLeft)}

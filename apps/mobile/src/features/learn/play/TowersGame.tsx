@@ -81,7 +81,7 @@ function Scene({ props }: { props: GameProps }) {
         ))}
         {/* slimes */}
         {t.slimes.map((m) => (
-          <Animated.View key={m.id} entering={reduced ? undefined : ZoomIn.springify()} exiting={reduced ? undefined : FadeOut.duration(400)} layout={reduced ? undefined : LinearTransition.springify().damping(14)} style={{ position: 'absolute', left: 10 + m.step * stepW + stepW / 2 - 22, top: 34 }}>
+          <Animated.View key={m.id} entering={reduced ? undefined : ZoomIn.springify()} exiting={reduced ? undefined : FadeOut.duration(400)} layout={reduced ? undefined : LinearTransition.springify().damping(14).stiffness(220).mass(1)} style={{ position: 'absolute', left: 10 + m.step * stepW + stepW / 2 - 22, top: 34 }}>
             <SlimeArt color={SLIME_COLORS[m.color]!} size={44} happy={s.phase === 'right'} />
           </Animated.View>
         ))}
@@ -93,7 +93,7 @@ function Scene({ props }: { props: GameProps }) {
         <View style={{ position: 'absolute', left: 10, right: 70, bottom: 6, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end' }}>
           {Array.from({ length: 5 }, (_, k) =>
             k < t.towers ? (
-              <Animated.View key={k} entering={reduced ? undefined : ZoomIn.springify().damping(8)}>
+              <Animated.View key={k} entering={reduced ? undefined : ZoomIn.springify().damping(8).stiffness(220).mass(1)}>
                 <TowerArt color={TOWER_COLORS[k]!} size={40} level={t.towers >= 5 ? 2 : 1} />
               </Animated.View>
             ) : (

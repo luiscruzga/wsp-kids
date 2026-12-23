@@ -269,7 +269,7 @@ export function Player(params: PlayerParams) {
   } else if (finished) {
     const o = finished.outcome;
     body = (
-      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15)} style={{ alignItems: 'center', gap: 14, paddingTop: 8 }}>
+      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 14, paddingTop: 8 }}>
         {finished.stars >= 2 && <Sunburst size={340} color={finished.stars === 3 ? palette.sunshine : palette.mint} style={{ position: 'absolute', top: -60 }} />}
         {meta?.character && <Critter id={meta.character} mood={finished.stars >= 2 ? 'party' : finished.stars === 1 ? 'happy' : 'think'} size={96} react={round + 1} />}
         <BigStars value={finished.stars} />

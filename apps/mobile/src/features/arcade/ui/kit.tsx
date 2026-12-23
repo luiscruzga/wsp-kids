@@ -84,7 +84,7 @@ export function TurnBanner({ player, text, active = true }: { player?: PlayerPro
   return (
     <Animated.View
       key={`${player?.name}-${text}`}
-      entering={ZoomIn.springify().damping(14)}
+      entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)}
       accessibilityLiveRegion="polite"
       style={{
         alignSelf: 'center',
@@ -241,3 +241,6 @@ export function useAfter(when: boolean, ms: number, fn: () => void, deps: unknow
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [when, ms, ...deps]);
 }
+
+/** Watching a race: the board to show is the leader's (each kid sees their own). */
+export const leaderOf = (progress: number[]) => progress.indexOf(Math.max(...progress));

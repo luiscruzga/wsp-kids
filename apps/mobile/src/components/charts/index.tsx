@@ -79,7 +79,7 @@ export function StackedBars({
               style={{ width: barW, height: '100%', justifyContent: 'flex-end' }}
             >
               <Animated.View
-                entering={FadeInDown.delay(i * 18).springify().damping(14)}
+                entering={FadeInDown.delay(i * 18).springify().damping(14).stiffness(220).mass(1)}
                 style={{
                   height: Math.max(h, d.a ? 4 : 2),
                   borderRadius: Math.min(8, barW / 2),
@@ -356,7 +356,7 @@ export function StatTile({ label, value, emoji, tint }: { label: string; value: 
   const { theme } = useTheme();
   return (
     <Animated.View
-      entering={FadeInDown.springify().damping(15)}
+      entering={FadeInDown.springify().damping(15).stiffness(220).mass(1)}
       style={{
         flexGrow: 1,
         flexBasis: 150,

@@ -114,7 +114,7 @@ function TrendingRow({ source, title, subtitle, onImport }: { source: TrendingSo
         {q.isLoading
           ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} width={200} height={200} radius={radius.lg} />)
           : q.data!.map((g, i) => (
-              <Animated.View key={g.id} entering={FadeInRight.delay(Math.min(i, 8) * 50).springify().damping(16)}>
+              <Animated.View key={g.id} entering={FadeInRight.delay(Math.min(i, 8) * 50).springify().damping(16).stiffness(220).mass(1)}>
                 <GameTile game={g} width={200} rank={i < 3 ? i + 1 : undefined} action={!g.inCatalog ? <AddToPandi onPress={() => onImport(g)} /> : undefined} />
               </Animated.View>
             ))}

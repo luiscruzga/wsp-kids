@@ -38,7 +38,7 @@ function Popup({ item, onDone }: { item: PopupItem; onDone: (id: number) => void
   const t = useSharedValue(0);
   const s = useSharedValue(0.2);
   useEffect(() => {
-    s.value = withSpring(1, { damping: 7, stiffness: 260 });
+    s.value = withSpring(1, { damping: 7, stiffness: 260, mass: 1 });
     t.value = withTiming(1, { duration: item.big ? 1300 : 950, easing: Easing.out(Easing.quad) });
     const h = setTimeout(() => onDone(item.id), item.big ? 1350 : 1000);
     return () => clearTimeout(h);
@@ -77,17 +77,17 @@ function ComboMeter({ n }: { n: number }) {
   const fill = useSharedValue(1);
   useEffect(() => {
     if (n < 2) return;
-    s.value = withSequence(withTiming(1.35, { duration: 70 }), withSpring(1, { damping: 6, stiffness: 300 }));
+    s.value = withSequence(withTiming(1.35, { duration: 70 }), withSpring(1, { damping: 6, stiffness: 300, mass: 1 }));
     fill.value = 1;
     fill.value = withTiming(0, { duration: 3200, easing: Easing.linear });
   }, [n, s, fill]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: s.value }, { rotate: `${(s.value - 1) * 25}deg` }] }));
-  const bar = useAnimatedStyle(() => ({ width: `${fill.value * 100}%` }));
+  const bar = useAnimatedStyle(() => ({ transform: [{ translateX: `${(fill.value - 1) * 100}%` }] }));
   if (n < 2) return null;
   const color = comboColor(n);
   return (
     <Animated.View
-      entering={ZoomIn.springify().damping(10)}
+      entering={ZoomIn.springify().damping(10).stiffness(220).mass(1)}
       exiting={FadeOut.duration(200)}
       pointerEvents="none"
       style={[{ position: 'absolute', right: 10, top: 8, minWidth: 74, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: color, boxShadow: `3px 3px 0px ${palette.ink}`, overflow: 'hidden' }, style]}
@@ -99,7 +99,7 @@ function ComboMeter({ n }: { n: number }) {
         x{n}
         {n >= 10 ? '🔥' : ''}
       </Text>
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(30,27,46,0.2)', marginTop: 2 }}>
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(30,27,46,0.2)', marginTop: 2, overflow: 'hidden' }}>
         <Animated.View style={[{ height: 4, borderRadius: 2, backgroundColor: palette.ink }, bar]} />
       </View>
     </Animated.View>
@@ -111,7 +111,7 @@ function ComboMeter({ n }: { n: number }) {
 function Banner({ text, color, emoji, id, at }: { text: string; color: string; emoji?: string; id: number; at: 'top' | 'center' }) {
   const s = useSharedValue(0);
   useEffect(() => {
-    s.value = withSequence(withSpring(1, { damping: 9, stiffness: 240 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 220 }));
+    s.value = withSequence(withSpring(1, { damping: 9, stiffness: 240, mass: 1 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 220 }));
   }, [id, s]);
   const center = at === 'center';
   const centerStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, s.value * 2), transform: [{ scale: 0.4 + s.value * 0.6 }, { rotate: `${(1 - s.value) * -12 - 3}deg` }] }));
@@ -220,7 +220,7 @@ export function FxLayer({ children, reducedMotion }: { children: ReactNode; redu
           setFlashColor(e.color);
           flashA.value = withSequence(withTiming(e.alpha, { duration: 40 }), withTiming(0, { duration: 260 }));
         } else if (e.type === 'zoom') {
-          zoom.value = withSequence(withTiming(1 + e.amount, { duration: 60 }), withSpring(1, { damping: 9, stiffness: 240 }));
+          zoom.value = withSequence(withTiming(1 + e.amount, { duration: 60 }), withSpring(1, { damping: 9, stiffness: 240, mass: 1 }));
         }
       }),
     [shakeAmp, shakeT, flashA, zoom],

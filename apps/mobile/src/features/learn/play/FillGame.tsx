@@ -128,7 +128,7 @@ export default function FillGame({ pack, seed, missed, onFinish, pace }: GamePro
           </Text>
         </Pill>
       </View>
-      <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={{ gap: 14 }}>
+      <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={{ gap: 14 }}>
         <QuestionCard>
           <Text variant="tiny" muted>
             ARMA LA RESPUESTA

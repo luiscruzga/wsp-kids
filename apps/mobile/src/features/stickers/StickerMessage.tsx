@@ -84,7 +84,7 @@ export const StickerMessage = memo(function StickerMessage({ message: m, mine, p
 
   const play = (force: boolean) => {
     if (!hasSound) return;
-    bump.set(withSequence(withSpring(1.15, { damping: 5, stiffness: 300 }), withSpring(1)));
+    bump.set(withSequence(withSpring(1.15, { damping: 5, stiffness: 300, mass: 1 }), withSpring(1)));
     playStickerSound({ soundId: meta.soundId, url: meta.audioUrl, effect: meta.voiceEffect }, { force });
   };
 

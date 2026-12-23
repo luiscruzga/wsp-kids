@@ -84,7 +84,7 @@ function MobileFilters({ children }: { children: ReactNode }) {
         <ChevronDown size={18} color={c.textMuted} style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} />
       </Pressable>
       {open && (
-        <Animated.View entering={FadeInDown.springify().damping(18)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 12, alignItems: 'flex-end' }}>
+        <Animated.View entering={FadeInDown.springify().damping(18).stiffness(220).mass(1)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 12, alignItems: 'flex-end' }}>
           {fields.map((el, i) => {
             // search boxes and width-less wrappers (e.g. a Switch) take the whole row
             const full = el.props.type === 'search' || (el.type === View && !el.props.style?.width);

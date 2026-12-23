@@ -11,7 +11,7 @@
  *
  * Faces blink on a slow JS timer (only re-renders the face, every few seconds).
  */
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 
@@ -21,8 +21,12 @@ export type Mood = 'happy' | 'sad' | 'wow' | 'silly' | 'sleepy' | 'brave' | 'lov
 
 const INK = palette.ink;
 
+/** `true` = characters below don't blink (the Arcade hub: dozens of them, still mounted under every open game). */
+export const StillCharacters = createContext(false);
+
 /** Blinks every 2.5–4.5 s. */
-export function useBlink(enabled = true): boolean {
+export function useBlink(wanted = true): boolean {
+  const enabled = !useContext(StillCharacters) && wanted;
   const [closed, setClosed] = useState(false);
   useEffect(() => {
     if (!enabled) return;

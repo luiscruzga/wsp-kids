@@ -8,7 +8,7 @@
  * all spikes of a floor go in one path).
  */
 import { memo } from 'react';
-import { View } from 'react-native';
+import { PixelRatio, Platform, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { palette } from '@/theme/tokens';
@@ -249,7 +249,7 @@ function starPath(cx: number, cy: number, r: number) {
 const KINDS: SegKind[] = [K.SOLID, K.SPIKE, K.GLASS, K.TRAMP];
 
 /** Gradients shared by the whole tower (ids prefixed: web shares one DOM). */
-function TowerDefs({ theme, id }: { theme: LevelTheme; id: string }) {
+const TowerDefs = memo(function TowerDefs({ theme, id }: { theme: LevelTheme; id: string }) {
   return (
     <Defs>
       {KINDS.map((k) => {
@@ -286,7 +286,7 @@ function TowerDefs({ theme, id }: { theme: LevelTheme; id: string }) {
       </RadialGradient>
     </Defs>
   );
-}
+});
 
 const fillTop = (p: Piece, theme: LevelTheme, id: string) => (p.kind === K.FINISH ? mix(baseColor(p.kind, theme, p.idx), LIGHT, 0.15) : `url(#${id}-top${p.kind})`);
 const fillSide = (p: Piece, theme: LevelTheme, id: string) => (p.kind === K.FINISH ? mix(baseColor(p.kind, theme, p.idx), INK, 0.35) : `url(#${id}-side${p.kind})`);
@@ -294,7 +294,7 @@ const fillSide = (p: Piece, theme: LevelTheme, id: string) => (p.kind === K.FINI
 function Star({ x, y, id }: { x: number; y: number; id: string }) {
   return (
     <G>
-      <Ellipse cx={x} cy={y + STAR_LIFT - 0.5} rx={3} ry={1} fill={INK} opacity={0.18} />
+      <Ellipse cx={x} cy={y + STAR_LIFT - 0.5} rx={3} ry={1} fill={INK} fillOpacity={0.18} />
       <Path d={starPath(x, y, 3.8)} fill={`url(#${id}-star)`} stroke={INK} strokeWidth={0.7} strokeLinejoin="round" />
     </G>
   );
@@ -351,7 +351,7 @@ function FrontFloor({ f, theme, id }: { f: FloorView; theme: LevelTheme; id: str
         );
       })}
       {spikes ? <Path d={spikes} fill={`url(#${id}-spike)`} stroke={INK} strokeWidth={0.55} strokeLinejoin="round" /> : null}
-      {lit ? <Path d={lit} fill={LIGHT} opacity={0.55} /> : null}
+      {lit ? <Path d={lit} fill={LIGHT} fillOpacity={0.55} /> : null}
       {f.star && f.star.front && <Star x={f.star.x} y={f.star.y} id={id} />}
     </G>
   );
@@ -366,9 +366,11 @@ function Pole({ top, bottom, y0, h, floors, theme, id }: { top: number; bottom: 
       <Rect x={CX - R_IN} y={a} width={R_IN * 2} height={b - a} fill={`url(#${id}-pole)`} />
       <Path d={`M${CX - R_IN} ${a}V${b}M${CX + R_IN} ${a}V${b}`} stroke={INK} strokeWidth={0.7} />
       {/* soft shadow each ring casts on the pole */}
-      {floors.map((f) => (
-        <Path key={f.i} d={`M${CX - R_IN} ${P(f.y + THICK)}A${R_IN} ${P(R_IN * TILT)} 0 0 0 ${CX + R_IN} ${P(f.y + THICK)}L${CX + R_IN} ${P(f.y + THICK + 5)}A${R_IN} ${P(R_IN * TILT)} 0 0 1 ${CX - R_IN} ${P(f.y + THICK + 5)}Z`} fill={INK} opacity={0.16} />
-      ))}
+      <Path
+        d={floors.map((f) => `M${CX - R_IN} ${P(f.y + THICK)}A${R_IN} ${P(R_IN * TILT)} 0 0 0 ${CX + R_IN} ${P(f.y + THICK)}L${CX + R_IN} ${P(f.y + THICK + 5)}A${R_IN} ${P(R_IN * TILT)} 0 0 1 ${CX - R_IN} ${P(f.y + THICK + 5)}Z`).join('') || 'M0 0'}
+        fill={INK}
+        fillOpacity={0.16}
+      />
       {top >= y0 - 4 && (
         <G>
           <Ellipse cx={CX} cy={top} rx={R_IN} ry={R_IN * TILT} fill={mix(theme.pole, LIGHT, 0.45)} stroke={INK} strokeWidth={0.7} />
@@ -380,18 +382,118 @@ function Pole({ top, bottom, y0, h, floors, theme, id }: { top: number; bottom: 
   );
 }
 
+/** Kinds in drawing order (the raised spike blocks go over the ring they slide on). */
+const ORDER: SegKind[] = [K.SOLID, K.GLASS, K.TRAMP, K.SPIKE];
+const hasFinish = (f: FloorView) => f.back.some((p) => p.kind === K.FINISH) || f.front.some((p) => p.kind === K.FINISH);
+/** An empty path keeps the element mounted: the tree has the same shape in every frame. */
+const orNone = (d: string) => d || 'M0 0';
+
+/**
+ * All the plain floors, one path per kind and part. Floors never overlap inside a half, so they can share paths:
+ * ~25 elements whatever is on screen, instead of one set per ring piece (this redraws ~30 times per second).
+ * Never `opacity` here: on Android each element that has it is painted into its own full-size bitmap. Use
+ * `fillOpacity` / `strokeOpacity`.
+ */
+function BackFloors({ floors, theme, id }: { floors: FloorView[]; theme: LevelTheme; id: string }) {
+  let spikes = '';
+  for (const f of floors) spikes += spikesPath(f.back, f.y, false);
+  return (
+    <G>
+      {ORDER.map((kind) => {
+        let walls = '';
+        let tops = '';
+        for (const f of floors)
+          for (const p of f.back) {
+            if (p.kind !== kind) continue;
+            const y = f.y - p.lift;
+            if (p.cap0 && Math.cos(p.t0) < 0) walls += wallPath(p.t0, y, THICK + p.lift);
+            if (p.cap1 && Math.cos(p.t1) > 0) walls += wallPath(p.t1, y, THICK + p.lift);
+            tops += topPath(p.t0, p.t1, y);
+          }
+        const c = mix(baseColor(kind, theme, 0), INK, 0.32);
+        const o = kind === K.GLASS ? 0.5 : 1;
+        return (
+          <G key={kind}>
+            <Path d={orNone(walls)} fillOpacity={o} strokeOpacity={o} fill={mix(c, INK, 0.3)} stroke={INK} strokeWidth={0.5} />
+            <Path d={orNone(tops)} fillOpacity={o} strokeOpacity={o} fill={c} stroke={INK} strokeWidth={0.55} strokeLinejoin="round" />
+          </G>
+        );
+      })}
+      <Path d={orNone(spikes)} fill={mix(palette.moon, INK, 0.35)} stroke={INK} strokeWidth={0.45} strokeLinejoin="round" />
+      {floors.map((f) => (f.star && !f.star.front ? <Star key={f.i} x={f.star.x} y={f.star.y} id={id} /> : null))}
+    </G>
+  );
+}
+
+function FrontFloors({ floors, theme, id }: { floors: FloorView[]; theme: LevelTheme; id: string }) {
+  let spikes = '';
+  let lit = '';
+  for (const f of floors) {
+    spikes += spikesPath(f.front, f.y, false);
+    lit += spikesPath(f.front, f.y, true);
+  }
+  return (
+    <G>
+      {ORDER.map((kind) => {
+        const glass = kind === K.GLASS;
+        const o = glass ? 0.62 : 1;
+        let sides = '';
+        let walls = '';
+        let tops = '';
+        let rims = '';
+        let mid = '';
+        for (const f of floors)
+          for (const p of f.front) {
+            if (p.kind !== kind) continue;
+            const y = f.y - p.lift;
+            const h = THICK + p.lift;
+            sides += sidePath(p.t0, p.t1, y, h);
+            if (p.cap0 && Math.cos(p.t0) < 0) walls += wallPath(p.t0, y, h);
+            if (p.cap1 && Math.cos(p.t1) > 0) walls += wallPath(p.t1, y, h);
+            tops += topPath(p.t0, p.t1, y);
+            rims += arcPath(p.t0 + 0.04, p.t1 - 0.04, R_OUT - 1.4, y);
+            if (glass && p.t1 - p.t0 > 0.3) mid += arcPath(p.t0 + 0.12, Math.min(p.t1 - 0.1, p.t0 + 0.4), R_IN + 7, y);
+            if (kind === K.TRAMP) mid += arcPath(p.t0 + 0.06, p.t1 - 0.06, R_BALL_PATH, y);
+          }
+        return (
+          <G key={kind}>
+            <Path d={orNone(sides)} fillOpacity={o} strokeOpacity={o} fill={`url(#${id}-side${kind})`} stroke={INK} strokeWidth={0.6} strokeLinejoin="round" />
+            <Path d={orNone(walls)} fillOpacity={o} strokeOpacity={o} fill={mix(baseColor(kind, theme, 0), INK, 0.45)} stroke={INK} strokeWidth={0.6} strokeLinejoin="round" />
+            <Path d={orNone(tops)} fillOpacity={o} strokeOpacity={o} fill={`url(#${id}-top${kind})`} stroke={INK} strokeWidth={0.6} strokeLinejoin="round" />
+            {/* rim light along the outer edge */}
+            {rims ? <Path d={rims} stroke={LIGHT} strokeOpacity={glass ? 0.95 : 0.45} strokeWidth={glass ? 1.3 : 0.8} fill="none" strokeLinecap="round" /> : null}
+            {mid && glass ? <Path d={mid} stroke={LIGHT} strokeOpacity={0.9} strokeWidth={1.6} fill="none" strokeLinecap="round" /> : null}
+            {mid && !glass ? <Path d={mid} stroke={palette.bubblegum} strokeWidth={4.2} fill="none" strokeLinecap="round" /> : null}
+            {mid && !glass ? <Path d={mid} stroke={LIGHT} strokeOpacity={0.6} strokeWidth={1} fill="none" strokeLinecap="round" /> : null}
+          </G>
+        );
+      })}
+      {spikes ? <Path d={spikes} fill={`url(#${id}-spike)`} stroke={INK} strokeWidth={0.55} strokeLinejoin="round" /> : null}
+      {lit ? <Path d={lit} fill={LIGHT} fillOpacity={0.55} /> : null}
+      {floors.map((f) => (f.star && f.star.front ? <Star key={f.i} x={f.star.x} y={f.star.y} id={id} /> : null))}
+    </G>
+  );
+}
+
+/** On phones an SVG is painted by the CPU into a bitmap: ~1.6 px per dp looks the same here and costs a third of 2.75. */
+const DETAIL = Platform.OS === 'web' ? 1 : Math.min(1, 1.6 / PixelRatio.get());
+
 /** The visible part of the tower, in tower-space units. */
 export const TowerSvg = memo(function TowerSvg({ view, scale }: { view: TowerView; scale: number }) {
   const theme = THEMES[view.theme];
   const id = 'trb';
+  const plain = view.floors.filter((f) => !hasFinish(f));
+  const finish = view.floors.filter(hasFinish);
   return (
-    <Svg width={W * scale} height={view.h * scale} viewBox={`0 ${P(view.y0)} ${W} ${P(view.h)}`} style={{ position: 'absolute', left: 0, top: view.y0 * scale }} pointerEvents="none">
+    <Svg width={W * scale * DETAIL} height={view.h * scale * DETAIL} viewBox={`0 ${P(view.y0)} ${W} ${P(view.h)}`} style={{ position: 'absolute', left: 0, top: view.y0 * scale, transformOrigin: 'top left', transform: [{ scale: 1 / DETAIL }] }} pointerEvents="none">
       <TowerDefs theme={theme} id={id} />
-      {view.floors.map((f) => (
+      <BackFloors floors={plain} theme={theme} id={id} />
+      {finish.map((f) => (
         <BackFloor key={`b${f.i}`} f={f} theme={theme} id={id} />
       ))}
       <Pole top={view.poleTop} bottom={view.poleBottom} y0={view.y0} h={view.h} floors={view.floors} theme={theme} id={id} />
-      {view.floors.map((f) => (
+      <FrontFloors floors={plain} theme={theme} id={id} />
+      {finish.map((f) => (
         <FrontFloor key={`f${f.i}`} f={f} theme={theme} id={id} />
       ))}
     </Svg>

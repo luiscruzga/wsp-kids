@@ -143,7 +143,7 @@ function League({ myClubId }: { myClubId: string | null }) {
         <EmptyState emoji="🏟️" title="Todavía no hay clubes en tu liga" message="Crea el tuyo y sé el primero." />
       ) : (
         items.map((it, i) => (
-          <Animated.View key={it.club.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(15)}>
+          <Animated.View key={it.club.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(15).stiffness(220).mass(1)}>
             <View
               style={{
                 flexDirection: 'row',
@@ -265,7 +265,7 @@ export default function ClubScreen() {
       ) : (
         <>
           {lastWeek?.rewarded && (
-            <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(12)}>
+            <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)}>
               <Card tint={palette.mint} lift={5}>
                 <Text variant="h3" color={palette.ink}>
                   🎁 ¡Tu club ganó la semana pasada!
@@ -277,7 +277,7 @@ export default function ClubScreen() {
 
           {club ? (
             <>
-              <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15)}>
+              <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(15).stiffness(220).mass(1)}>
                 <Card lift={5}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
                     <ClubCrest emoji={club.emoji} color={club.color} size={84} />
@@ -307,7 +307,7 @@ export default function ClubScreen() {
               <View style={{ gap: 12 }}>
                 <SectionTitle title="Integrantes" subtitle="Lo que cada uno sumó esta semana" />
                 {club.members.map((x, i) => (
-                  <Animated.View key={x.user.id} entering={reduced ? undefined : FadeInDown.delay(60 + i * 60).springify().damping(15)}>
+                  <Animated.View key={x.user.id} entering={reduced ? undefined : FadeInDown.delay(60 + i * 60).springify().damping(15).stiffness(220).mass(1)}>
                     <MemberRow m={x} top={topMember} index={i} color={color} canKick={club.isOwner && !x.me} onKick={() => kick(x)} />
                   </Animated.View>
                 ))}
@@ -338,7 +338,7 @@ export default function ClubScreen() {
           ) : (
             <>
               {(q.data?.invites ?? []).map((inv, i) => (
-                <Animated.View key={inv.club.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(14)}>
+                <Animated.View key={inv.club.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(14).stiffness(220).mass(1)}>
                   <InviteCard invite={inv} busy={m.accept.isPending || m.decline.isPending} onAccept={() => run(() => m.accept.mutateAsync(inv.club.id), `¡Bienvenido a ${inv.club.name}! 🎉`)} onDecline={() => run(() => m.decline.mutateAsync(inv.club.id))} />
                 </Animated.View>
               ))}

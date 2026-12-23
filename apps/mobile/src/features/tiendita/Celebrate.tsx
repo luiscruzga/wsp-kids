@@ -43,7 +43,7 @@ export function CelebrationLayer({ item, reducedMotion, onDone }: { item: Celebr
     fx.play(item.big ? 'levelup' : 'coin');
     fx.haptic(item.big ? 'success' : 'medium');
     s.set(0);
-    s.set(withSequence(withSpring(1, { damping: 7, stiffness: 200 }), withDelay(item.big ? 1500 : 800, withTiming(0, { duration: 220 }))));
+    s.set(withSequence(withSpring(1, { damping: 7, stiffness: 200, mass: 1 }), withDelay(item.big ? 1500 : 800, withTiming(0, { duration: 220 }))));
     emitter.ring(cx, cy, palette.sunshine, Math.min(w, h) * (item.big ? 0.9 : 0.5));
     emitter.burst(cx, cy, { kind: 'star', count: item.big ? 14 : 7, speed: item.big ? 420 : 300, colors: [palette.sunshine, palette.cream], gravity: 240, life: 1 });
     const timers = reducedMotion ? [] : confettiRounds(emitter, item.big, w, h, cx, cy);

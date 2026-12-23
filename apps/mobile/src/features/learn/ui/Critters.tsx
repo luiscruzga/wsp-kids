@@ -189,7 +189,7 @@ export function Critter({ id, look, mood = 'idle', size = 96, react, style }: { 
     if (mood === 'happy' || mood === 'party') {
       jump.value = withSequence(withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 220, easing: Easing.in(Easing.quad) }), withTiming(0.35, { duration: 110 }), withTiming(0, { duration: 130 }));
     } else if (mood === 'oops' || mood === 'think') {
-      tilt.value = withSequence(withTiming(1, { duration: 120 }), withTiming(-1, { duration: 160 }), withSpring(0, { damping: 7 }));
+      tilt.value = withSequence(withTiming(1, { duration: 120 }), withTiming(-1, { duration: 160 }), withSpring(0, { damping: 7, stiffness: 200, mass: 1 }));
     }
   }, [jump, mood, react, reduced, tilt]);
   const anim = useAnimatedStyle(() => ({

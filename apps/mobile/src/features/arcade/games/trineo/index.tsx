@@ -119,7 +119,7 @@ function StormMeter({ frame, flag }: { frame: SharedValue<number[]>; flag: Store
   const h = useStore(flag);
   const bar = useAnimatedStyle(() => {
     const r = Math.max(0, Math.min(1, frame.value[CAM_K + 4] ?? 1));
-    return { width: `${Math.max(4, r * 100)}%`, backgroundColor: r < 0.22 ? palette.danger : r < 0.45 ? palette.sunshine : palette.mint };
+    return { transform: [{ translateX: `${Math.max(4, r * 100) - 100}%` }], backgroundColor: r < 0.22 ? palette.danger : r < 0.45 ? palette.sunshine : palette.mint };
   });
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, top: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

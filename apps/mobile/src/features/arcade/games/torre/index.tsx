@@ -27,7 +27,7 @@ function BlockView({ b, k, scale, land }: { b: Block; k: number; scale: number; 
   // the newest block lands with a little squash (mounts once per floor)
   const t = useSharedValue(land ? 0 : 1);
   useEffect(() => {
-    if (land) t.set(withSpring(1, { damping: 9, stiffness: 320 }));
+    if (land) t.set(withSpring(1, { damping: 9, stiffness: 320, mass: 1 }));
   }, [land, t]);
   const landing = useAnimatedStyle(() => ({ transform: [{ translateY: (t.value - 1) * BH * scale * 0.5 }, { scaleX: 1 + (1 - t.value) * 0.12 }, { scaleY: 0.7 + t.value * 0.3 }] }));
   return (
@@ -161,7 +161,6 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
   const mspeed = useSharedValue(slideSpeed(init));
   const mlo = useSharedValue(init.mw / 2 - SLIDE_PAST);
   const mhi = useSharedValue(TW - init.mw / 2 + SLIDE_PAST);
-  const sliding = useSharedValue(0);
   const cam = useSharedValue(0);
   const pieceId = useRef(0);
   const landed = useRef('');
@@ -183,20 +182,15 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
 
   const camTarget = camFor(top);
   useEffect(() => {
-    cam.set(reducedMotion ? camTarget : withSpring(camTarget, { damping: 16, stiffness: 120 }));
+    cam.set(reducedMotion ? camTarget : withSpring(camTarget, { damping: 16, stiffness: 120, mass: 1 }));
   }, [camTarget, view, reducedMotion, cam]);
 
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateY: cam.value * scale }] }));
   const moving = useAnimatedStyle(() => ({ transform: [{ translateX: mx.value * scale }] }));
 
   const slideOn = started && !paused && !view.over && !ending;
-  useEffect(() => {
-    sliding.set(slideOn ? 1 : 0);
-  }, [slideOn, sliding]);
-
-  useFrameCallback((info) => {
+  const slide = useFrameCallback((info) => {
     'worklet';
-    if (!sliding.get()) return;
     const dt = Math.min(0.05, (info.timeSincePreviousFrame ?? 16) / 1000);
     const x = mx.get() + mdir.get() * mspeed.get() * dt;
     if (x > mhi.get()) {
@@ -206,7 +200,12 @@ function TorreGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) {
       mx.set(mlo.get());
       mdir.set(1);
     } else mx.set(x);
-  });
+  }, false);
+  // only while the block slides: a frame callback left on redraws the screen forever
+  useEffect(() => {
+    slide.setActive(slideOn);
+    return () => slide.setActive(false);
+  }, [slideOn, slide]);
 
   /** Hands the new sliding block (after a drop or a turn change) to the UI thread. */
   const syncSlide = (s: TowerState) => {

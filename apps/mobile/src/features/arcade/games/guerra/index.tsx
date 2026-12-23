@@ -78,7 +78,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
           return (
             <View key={i} style={{ alignItems: 'center', gap: 4 }}>
               {card !== null ? (
-                <Animated.View key={`${card}-${state.battles}`} entering={reducedMotion || !fresh ? undefined : FlipInEasyX.springify().damping(14)}>
+                <Animated.View key={`${card}-${state.battles}`} entering={reducedMotion || !fresh ? undefined : FlipInEasyX.springify().damping(14).stiffness(220).mass(1)}>
                   <FxSpot when={winner} effect="sparkle" color={players[i].color} anim="jump" reducedMotion={reducedMotion}>
                     <CardView card={card} width={cw} selected={winner} dim={fresh === null && !winner} />
                   </FxSpot>
@@ -93,7 +93,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
           );
         })}
       </View>
-      <Animated.View key={`${state.battles}-${state.phase}`} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14)}>
+      <Animated.View key={`${state.battles}-${state.phase}`} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14).stiffness(220).mass(1)}>
         <Text variant="h3" center>
           {msg}
         </Text>

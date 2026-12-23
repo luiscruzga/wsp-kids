@@ -2,15 +2,15 @@
  * The "Batalla de Bichos" stage: plays back each shot's animation script (`state.show`), the camera,
  * explosions, bubbles and the world drawing.
  *
- * Performance: everything that changes with time lives in a mutable `Memory` that only the loop and
- * effects touch. Each tick (~40 fps while something moves, ~4 fps otherwise) the loop builds an
- * immutable `ArenaView` snapshot and puts it in state, so only this component re-renders; the heavy
- * pieces (terrain, buildings, decos, critter art) are memoized and skip unless what they draw changed.
+ * Performance: what moves every frame (camera, critters, shots, crates, plane, waves) is written by the loop to one
+ * shared value (`WorldFrame`) and applied as transforms on the UI thread. React only renders when something appears,
+ * disappears or changes its look (`ArenaView`, compared by `key`), explosions and pops are one-shot animations, and
+ * the loop stops when nothing moves: thinking about a shot costs no battery.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, ZoomIn, type SharedValue } from 'react-native-reanimated';
 
 import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -21,7 +21,7 @@ import type { SfxName } from '../../fx/recipes';
 import type { Fx, PlayerProfile } from '../../types';
 import { BichoArt } from './bicho-art';
 import { carve, FPS, groundAt, H, muzzle, OBJ_DEF, planeAltitude, teamHat, W, WEAPONS, type BatallaState, type Bicho, type BoomKind, type MapTheme, type Obj, type WeaponId } from './logic';
-import { Backdrop, Deco, ObjSprite, Terrain, Water } from './scenery';
+import { Backdrop, Deco, ObjSprite, Terrain, Water, WAVE_PX, type WorldFrame } from './scenery';
 import { sayFunny } from './voice';
 
 type S = BatallaState;
@@ -88,7 +88,10 @@ interface Fxs {
   hops: Record<number, number>;
 }
 type Pos = { b: Bicho; x: number; y: number; air: boolean };
-type Shot = { e: string; f: number; pts: number[] };
+/** A shot on screen: `i` is its index in the script. */
+type Shot = { i: number; e: string; left: boolean; high: boolean };
+/** How a critter looks right now. */
+type Look = { hidden: boolean; napping: boolean; mood: Mood };
 
 /** Mutable playback memory: touched only by effects and the loop, never read while rendering. */
 interface Memory {
@@ -100,11 +103,15 @@ interface Memory {
   /** Immutable copy of `top` handed to rendering (a new array whenever it changes). */
   topSnap: number[];
   topDirty: boolean;
+  /** Grows with every new `topSnap`. */
+  topVer: number;
   fx: Fxs;
   plane: { key: number; at: number } | null;
   disp: Record<number, { x: number; y: number }>;
   camX: number;
   moving: boolean;
+  /** Last computed frame (smoothing depends on the elapsed time). */
+  at: number;
 }
 
 /** Inputs from the latest render that the loop needs. */
@@ -119,24 +126,23 @@ interface Live {
   canAct: boolean;
 }
 
-/** What one frame draws. */
+/** What is on stage. Positions are not here: they travel in `WorldFrame`. */
 interface ArenaView {
-  now: number;
-  frame: number;
+  /** Changes only when React has something new to draw. */
+  key: string;
   playing: boolean;
   state: S;
   top: number[];
-  positions: Pos[];
+  looks: Look[];
   objs: Obj[];
   shots: Shot[];
-  camX: number;
+  /** Per crate: not dropped yet, falling with its parachute, or on the ground. */
+  crates: ('hidden' | 'air' | 'ground')[];
+  plane: boolean;
   booms: Fxs['booms'];
   pops: Fxs['pops'];
   bubbles: Fxs['bubbles'];
   splashes: Fxs['splashes'];
-  hurtAt: Record<number, number>;
-  hops: Record<number, number>;
-  plane: { key: number; at: number } | null;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -154,7 +160,7 @@ function pathPoint(pts: number[], f: number): [number, number] {
 
 function makeMemory(state: S): Memory {
   const top = state.top.slice();
-  return { state, stateKey: null, play: null, top, topSnap: top.slice(), topDirty: false, fx: { booms: [], pops: [], bubbles: [], splashes: [], hurtAt: {}, hops: {} }, plane: null, disp: {}, camX: 0, moving: false };
+  return { state, stateKey: null, play: null, top, topSnap: top.slice(), topDirty: false, topVer: 0, fx: { booms: [], pops: [], bubbles: [], splashes: [], hurtAt: {}, hops: {} }, plane: null, disp: {}, camX: 0, moving: false, at: 0 };
 }
 
 /** A new state arrived: start its shot playback, bubbles, plane, banners and sounds. */
@@ -250,7 +256,7 @@ function step(m: Memory, t: number, live: Live) {
   }
 }
 
-/** Should the loop run fast (~40 fps)? */
+/** Is there anything to animate? */
 function busy(m: Memory, t: number) {
   const F = m.fx;
   const playing = !!m.play && !m.play.done;
@@ -260,11 +266,16 @@ function busy(m: Memory, t: number) {
 }
 
 /** Where everything is at time `t` (advances the walking and camera smoothing). */
-function computeView(m: Memory, live: Live, t: number): ArenaView {
+function computeView(m: Memory, live: Live, t: number): { view: ArenaView; world: WorldFrame } {
   const state = m.state;
   const show = state.show;
   const play = m.play && !m.play.done && show?.key === m.play.key ? m.play : null;
   const frame = play ? ((t - play.start) / 1000) * FPS : 0;
+  // same smoothing at any frame rate (the factors are per 25 ms)
+  const steps = Math.min(4, Math.max(0, t - m.at) / 25);
+  m.at = t;
+  const walk = 1 - 0.6 ** steps;
+  const follow = 1 - 0.82 ** steps;
   const posOf = (b: Bicho): Pos => {
     if (play && show) {
       const path = show.paths.find((x) => x.id === b.id);
@@ -279,54 +290,101 @@ function computeView(m: Memory, live: Live, t: number): ArenaView {
       d = { x: b.x, y: b.y };
       m.disp[b.id] = d;
     }
-    d.x = Math.abs(d.x - b.x) > 60 ? b.x : lerp(d.x, b.x, 0.4);
-    d.y = Math.abs(d.y - b.y) > 60 ? b.y : lerp(d.y, b.y, 0.4);
-    // settle exactly so idle critters stop redrawing
-    if (Math.abs(d.x - b.x) < 0.01) d.x = b.x;
-    if (Math.abs(d.y - b.y) < 0.01) d.y = b.y;
+    d.x = Math.abs(d.x - b.x) > 60 ? b.x : lerp(d.x, b.x, walk);
+    d.y = Math.abs(d.y - b.y) > 60 ? b.y : lerp(d.y, b.y, walk);
+    // settle exactly so the loop can stop
+    if (Math.abs(d.x - b.x) < 0.1) d.x = b.x;
+    if (Math.abs(d.y - b.y) < 0.1) d.y = b.y;
     return { b, x: d.x, y: d.y, air: false };
   };
   const positions = state.bichos.map(posOf);
   if (play) for (const p of positions) m.disp[p.b.id] = { x: p.x, y: p.y };
-  let moving = positions.some((p) => Math.abs(p.x - p.b.x) > 0.5 || Math.abs(p.y - p.b.y) > 0.5);
+  let moving = positions.some((p) => p.x !== p.b.x || p.y !== p.b.y);
   // buildings: while a shot plays, the old ones until each is knocked down
   const objs = play && show ? play.prevObjs.filter((o) => !show.gone.some((g) => g.id === o.id && g.t <= frame)) : state.objs;
-  const shots = play && show ? show.shots.map((s) => ({ e: s.e, f: frame - s.t0, pts: s.pts })).filter((s) => s.f >= 0 && s.f < s.pts.length / 2) : [];
+  const camY = H + 30 - live.viewH;
+  const shots: Shot[] = [];
+  const shotPos: number[] = [];
+  let lastShot: number | null = null;
+  if (play && show)
+    show.shots.forEach((s, i) => {
+      const f = frame - s.t0;
+      const [x, y] = pathPoint(s.pts, f);
+      shotPos.push(x, y, UPRIGHT.has(s.e) ? (WALKERS.has(s.e) ? (Math.round(f) % 2) * 2 : 0) : f * 25);
+      if (f < 0 || f >= s.pts.length / 2) return;
+      lastShot = x;
+      shots.push({ i, e: s.e, left: s.pts.length > 2 && s.pts[s.pts.length - 2] < s.pts[0], high: y <= camY });
+    });
   // camera
   const active = positions[state.active];
   let focus: number;
-  if (shots.length) focus = pathPoint(shots[shots.length - 1].pts, shots[shots.length - 1].f)[0];
+  if (lastShot !== null) focus = lastShot;
   else if (play && show?.paths.length) {
     const pth = show.paths[show.paths.length - 1];
     focus = pathPoint(pth.pts, frame - pth.t0)[0];
   } else focus = live.panX ?? active?.x ?? W / 2;
   const viewW = live.viewW;
   const wantX = viewW >= W ? (W - viewW) / 2 : clamp(focus - viewW / 2, 0, W - viewW);
-  m.camX = Math.abs(m.camX - wantX) > viewW ? wantX : lerp(m.camX, wantX, 0.18);
-  if (Math.abs(m.camX - wantX) > 1) moving = true;
+  m.camX = Math.abs(m.camX - wantX) > viewW ? wantX : lerp(m.camX, wantX, follow);
+  if (Math.abs(m.camX - wantX) < 0.3) m.camX = wantX;
+  if (m.camX !== wantX) moving = true;
   m.moving = moving;
   if (m.topDirty) {
     m.topSnap = m.top.slice();
     m.topDirty = false;
+    m.topVer++;
   }
   const F = m.fx;
+  const looks = positions.map(({ b, y, air }): Look => {
+    const napping = b.st === 'nap' && (!play || frame > (show?.len ?? 0) - FPS);
+    const hurt = t - (F.hurtAt[b.id] ?? 0) < 1100;
+    const isActive = b.id === state.active && (state.phase === 'aim' || state.phase === 'retreat');
+    return {
+      hidden: b.st === 'swim' && (!play || y >= state.water - 2),
+      napping,
+      mood: napping ? 'sleepy' : state.phase === 'over' && b.team === state.winner ? 'love' : hurt ? 'dizzy' : air ? 'wow' : isActive ? 'brave' : 'happy',
+    };
+  });
+  const bichos: number[] = [];
+  for (const { b, x, y } of positions) {
+    const hopT = (t - (F.hops[b.id] ?? 0)) / 900;
+    bichos.push(x, y - (hopT < 1 && !live.reducedMotion ? Math.abs(Math.sin(hopT * Math.PI * 2)) * 10 : 0));
+  }
+  // crates: released when the plane passes over them, then they float down with a parachute
+  const pl = m.plane;
+  const sp = state.plane;
+  const crateY: number[] = [];
+  const crates = state.crates.map((cr): ArenaView['crates'][number] => {
+    crateY.push(cr.y);
+    if (!cr.air || !pl || pl.key !== cr.air || !sp) return 'ground';
+    const relT = ((sp.dir > 0 ? cr.x + 60 : W + 60 - cr.x) / (W + 120)) * PLANE_MS;
+    const fall = t - pl.at - relT;
+    if (fall < 0) return 'hidden';
+    const y = planeAltitude(state.top) + 20 + (fall / 1000) * 150;
+    if (y >= cr.y) return 'ground';
+    m.moving = true;
+    crateY[crateY.length - 1] = y;
+    return 'air';
+  });
+  const planeT = pl ? (t - pl.at) / PLANE_MS : 1;
+  const plane = !!sp && pl?.key === sp.key && planeT < 1;
+  const key = [
+    state.key,
+    m.topVer,
+    play ? 1 : 0,
+    looks.map((l) => `${l.hidden ? 'h' : ''}${l.napping ? 'n' : ''}${l.mood}`).join(),
+    objs.map((o) => o.id).join(),
+    shots.map((s) => `${s.i}${s.high ? 'h' : ''}`).join(),
+    crates.join(),
+    plane ? 1 : 0,
+    F.booms.map((b) => `${b.at}:${b.x}`).join(),
+    F.pops.map((b) => `${b.at}:${b.id}`).join(),
+    F.bubbles.map((b) => `${b.at}:${b.id}`).join(),
+    F.splashes.map((b) => `${b.at}:${b.x}`).join(),
+  ].join('|');
   return {
-    now: t,
-    frame,
-    playing: !!play,
-    state,
-    top: m.topSnap,
-    positions,
-    objs,
-    shots,
-    camX: m.camX,
-    booms: F.booms.slice(),
-    pops: F.pops.slice(),
-    bubbles: F.bubbles.slice(),
-    splashes: F.splashes.slice(),
-    hurtAt: { ...F.hurtAt },
-    hops: { ...F.hops },
-    plane: m.plane,
+    view: { key, playing: !!play, state, top: m.topSnap, looks, objs, shots, crates, plane, booms: F.booms, pops: F.pops, bubbles: F.bubbles, splashes: F.splashes },
+    world: { camX: m.camX, wave: ((t * 0.057) % WAVE_PX), bichos, shots: shotPos, crates: crateY, plane: sp && sp.dir < 0 ? W + 60 - planeT * (W + 120) : -60 + planeT * (W + 120) },
   };
 }
 
@@ -369,43 +427,45 @@ const Decos = memo(function Decos({ props, top, water, k, map }: { props: S['pro
 
 /** One critter (memoized: idle critters don't redraw while others move). */
 const BichoSprite = memo(function BichoSprite({
+  world,
+  index,
   id,
   name,
   hp,
   team,
   face,
-  x,
-  y,
   k,
   color,
   labelColor,
   mood,
-  hop,
   napping,
   arrow,
   held,
   heldFlip,
 }: {
+  world: SharedValue<WorldFrame>;
+  index: number;
   id: number;
   name: string;
   hp: number;
   team: number;
   face: 1 | -1;
-  x: number;
-  y: number;
   k: number;
   color: string;
   labelColor: string;
   mood: Mood;
-  hop: number;
   napping: boolean;
   arrow: boolean;
   held: string | undefined;
   heldFlip: number;
 }) {
   const size = SIZE * k;
+  const place = useAnimatedStyle(() => {
+    const b = world.value.bichos;
+    return { transform: [{ translateX: (b[index * 2] ?? 0) * k - size / 2 }, { translateY: (b[index * 2 + 1] ?? 0) * k - size * 0.98 }] };
+  });
   return (
-    <View style={{ position: 'absolute', left: x * k - size / 2, top: y * k - size * 0.98 - hop, width: size, alignItems: 'center', opacity: napping ? 0.75 : 1 }}>
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: size, alignItems: 'center', opacity: napping ? 0.75 : 1 }, place]}>
       {!napping && (
         <View style={{ position: 'absolute', top: -14 * Math.max(1, k), flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 4, borderRadius: 6, borderWidth: 1.5, borderColor: palette.ink, backgroundColor: labelColor, minWidth: 36 }}>
           <Text style={{ fontSize: 9, lineHeight: 12, fontWeight: '800', color: palette.ink }} numberOfLines={1}>
@@ -419,9 +479,146 @@ const BichoSprite = memo(function BichoSprite({
       </View>
       {napping && <Text style={{ position: 'absolute', top: -10, right: -6, fontSize: 14, lineHeight: 18 }}>💤</Text>}
       {!!held && <Text style={{ position: 'absolute', top: size * 0.3, left: face > 0 ? size * 0.85 : -size * 0.35, fontSize: 18, lineHeight: 22, transform: [{ scaleX: heldFlip }] }}>{held}</Text>}
+    </Animated.View>
+  );
+});
+
+/** The ground and everything on it: slides with the camera. */
+function World({ world, k, camY, children }: { world: SharedValue<WorldFrame>; k: number; camY: number; children: ReactNode }) {
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: -world.value.camX * k }] }));
+  return (
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: -camY * k, width: W * k, height: (H + 40) * k }, slide]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+const ShotSprite = memo(function ShotSprite({ world, shot, k }: { world: SharedValue<WorldFrame>; shot: Shot; k: number }) {
+  const { i, e } = shot;
+  const up = UPRIGHT.has(e);
+  const lift = WALKERS.has(e) ? 0.35 : 0;
+  const fs = (up ? 26 : 22) * k + 4;
+  // emoji animals look left; the plane looks right
+  const dir = e === '✈️' ? (shot.left ? -1 : 1) : shot.left ? 1 : -1;
+  const place = useAnimatedStyle(() => {
+    const s = world.value.shots;
+    const x = (s[i * 3] ?? 0) * k - fs / 2;
+    const y = (s[i * 3 + 1] ?? 0) * k - fs / 2;
+    const a = s[i * 3 + 2] ?? 0;
+    return { transform: up ? [{ translateX: x }, { translateY: y - fs * lift + a }, { scaleX: dir }] : [{ translateX: x }, { translateY: y }, { rotate: `${a}deg` }] };
+  });
+  return (
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0 }, place]}>
+      <Text style={{ fontSize: fs, lineHeight: fs * 1.15 }}>{e}</Text>
+    </Animated.View>
+  );
+});
+
+/** Points at a shot that left through the top. */
+function HighMark({ world, i, k, stageW }: { world: SharedValue<WorldFrame>; i: number; k: number; stageW: number }) {
+  const place = useAnimatedStyle(() => {
+    const w = world.value;
+    return { transform: [{ translateX: Math.max(2, Math.min(stageW - 24, ((w.shots[i * 3] ?? 0) - w.camX) * k - 10)) }] };
+  });
+  return (
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 2, left: 0 }, place]}>
+      <Text style={{ fontSize: 18, lineHeight: 22 }}>⬆️</Text>
+    </Animated.View>
+  );
+}
+
+function FallingCrate({ world, i, x, k }: { world: SharedValue<WorldFrame>; i: number; x: number; k: number }) {
+  const fs = 20 * k;
+  const place = useAnimatedStyle(() => ({ transform: [{ translateY: (world.value.crates[i] ?? 0) * k - fs * 2.2 }] }));
+  return (
+    <Animated.View style={[{ position: 'absolute', left: x * k - fs / 2, top: 0, alignItems: 'center' }, place]}>
+      <Text style={{ fontSize: fs, lineHeight: fs * 1.1 }}>🪂</Text>
+      <Text style={{ fontSize: fs * 0.9, lineHeight: fs * 1.1, marginTop: -fs * 0.2 }}>📦</Text>
+    </Animated.View>
+  );
+}
+
+/** 0 → 1 once, on the UI thread. */
+function useOnce(ms: number) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withTiming(1, { duration: ms, easing: Easing.linear });
+  }, [t, ms]);
+  return t;
+}
+
+function BoomBit({ t, e, ang, reach, fall }: { t: SharedValue<number>; e: string; ang: number; reach: number; fall: number }) {
+  const style = useAnimatedStyle(() => {
+    const d = reach * (0.3 + t.value * 1.6);
+    return { opacity: 1 - t.value, transform: [{ translateX: Math.cos(ang) * d - 8 }, { translateY: Math.sin(ang) * d - 8 + t.value * t.value * fall }] };
+  });
+  return (
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0 }, style]}>
+      <Text style={{ fontSize: 15, lineHeight: 18 }}>{e}</Text>
+    </Animated.View>
+  );
+}
+
+const Boom = memo(function Boom({ x, y, r, kind, k, reducedMotion }: { x: number; y: number; r: number; kind: BoomKind; k: number; reducedMotion: boolean }) {
+  const t = useOnce(900);
+  const bs = BOOM_STYLE[kind];
+  const rr = (r + 10) * k * 1.3;
+  const ring = useAnimatedStyle(() => ({ opacity: Math.max(0, 0.85 - t.value), transform: [{ scale: (0.4 + t.value * 0.9) / 1.3 }] }));
+  const toc = useAnimatedStyle(() => ({ opacity: t.value < 0.7 ? 1 : 0 }));
+  const bits = reducedMotion ? [] : bs.bits.concat(bs.bits);
+  return (
+    <View style={{ position: 'absolute', left: x * k, top: y * k }}>
+      <Animated.View style={[{ position: 'absolute', left: -rr, top: -rr, width: rr * 2, height: rr * 2, borderRadius: rr, borderWidth: 3, borderColor: palette.ink, backgroundColor: bs.color }, ring]} />
+      {bits.map((e, j) => (
+        <BoomBit key={j} t={t} e={e} ang={(j / bits.length) * Math.PI * 2 + x} reach={(r + 6) * k} fall={40 * k} />
+      ))}
+      {kind === 'martillo' && (
+        <Animated.View style={[{ position: 'absolute', left: -20, top: -34, width: 70 }, toc]}>
+          <Text style={{ fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.ink }}>¡TOC!</Text>
+        </Animated.View>
+      )}
     </View>
   );
 });
+
+const Splash = memo(function Splash({ x, y }: { x: number; y: number }) {
+  const t = useOnce(900);
+  const style = useAnimatedStyle(() => ({ opacity: 1 - t.value, transform: [{ translateY: -t.value * 20 }] }));
+  return (
+    <Animated.View style={[{ position: 'absolute', left: x - 16, top: y - 30 }, style]}>
+      <Text style={{ fontSize: 28, lineHeight: 32 }}>💦</Text>
+    </Animated.View>
+  );
+});
+
+/** "-25" floating up from a critter. */
+const DamagePop = memo(function DamagePop({ world, index, v, k }: { world: SharedValue<WorldFrame>; index: number; v: number; k: number }) {
+  const t = useOnce(1300);
+  const style = useAnimatedStyle(() => {
+    const b = world.value.bichos;
+    return { opacity: 1 - t.value * t.value, transform: [{ translateX: (b[index * 2] ?? 0) * k - 14 }, { translateY: ((b[index * 2 + 1] ?? 0) - 46) * k - t.value * 40 }] };
+  });
+  return (
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: 60 }, style]}>
+      <Text style={{ fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.danger }}>-{v}</Text>
+    </Animated.View>
+  );
+});
+
+/** A speech bubble that follows its critter without leaving the screen. */
+function FollowBubble({ world, index, k, camY, stageW, stageH, children }: { world: SharedValue<WorldFrame>; index: number; k: number; camY: number; stageW: number; stageH: number; children: ReactNode }) {
+  const place = useAnimatedStyle(() => {
+    const w = world.value;
+    const x = ((w.bichos[index * 2] ?? 0) - w.camX) * k - 20;
+    const y = ((w.bichos[index * 2 + 1] ?? 0) - 52 - camY) * k - 30;
+    return { transform: [{ translateX: Math.max(4, Math.min(stageW - 174, x)) }, { translateY: Math.max(4, Math.min(stageH - 40, y)) }] };
+  });
+  return (
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0 }, place]}>
+      {children}
+    </Animated.View>
+  );
+}
 
 /** Aim preview dots, the 🎯 and the target markers (world coords). */
 function AimMarks({ k, me, canThrow, aimA, aimP, target, weapon, preview }: { k: number; me: Bicho | undefined; canThrow: boolean; aimA: number; aimP: number; target: { x: number; y: number } | null; weapon: WeaponId; preview: { x: number; y: number }[] }) {
@@ -518,11 +715,22 @@ export function Arena({
   const { theme } = useTheme();
   const [init] = useState(() => {
     const m = makeMemory(state);
-    return { m, view: computeView(m, { k, viewW, viewH, panX, fx, reducedMotion, voices, canAct }, Date.now()) };
+    return { m, ...computeView(m, { k, viewW, viewH, panX, fx, reducedMotion, voices, canAct }, Date.now()) };
   });
   const mem = useRef(init.m);
   const live = useRef<Live>({ k, viewW, viewH, panX, fx, reducedMotion, voices, canAct });
   const [view, setView] = useState<ArenaView>(init.view);
+  const world = useSharedValue<WorldFrame>(init.world);
+  const drawn = useRef(init.view.key);
+
+  /** Moves everything to time `t`; React only hears about it when there is something new to draw. */
+  const draw = (t: number, force: boolean) => {
+    const next = computeView(mem.current, live.current, t);
+    world.value = next.world;
+    if (!force && next.view.key === drawn.current) return;
+    drawn.current = next.view.key;
+    setView(next.view);
+  };
 
   useLayoutEffect(() => {
     live.current = { k, viewW, viewH, panX, fx, reducedMotion, voices, canAct };
@@ -531,43 +739,34 @@ export function Arena({
   // a new state: start its playback and redraw right away (before paint)
   useLayoutEffect(() => {
     onState(mem.current, state, live.current);
-    setView(computeView(mem.current, live.current, Date.now()));
+    draw(Date.now(), true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
-
-  // the camera reacts at once to "look around" and to size changes
-  useLayoutEffect(() => {
-    setView(computeView(mem.current, live.current, Date.now()));
-  }, [k, viewW, viewH, panX]);
 
   useLayoutEffect(() => {
     onPlaying(view.playing);
   }, [onPlaying, view.playing]);
 
-  // animation loop (~40 fps while something moves, ~4 fps otherwise)
+  // animation loop: runs while something moves and stops by itself. A new state, "look around" or a new size wake it up.
   useEffect(() => {
     if (paused) return;
     let raf = 0;
-    let last = 0;
     const loop = () => {
       const t = Date.now();
       const m = mem.current;
-      const gap = busy(m, t) ? 25 : 250;
-      if (t - last >= gap) {
-        last = t;
-        step(m, t, live.current);
-        setView(computeView(m, live.current, t));
-      }
-      raf = requestAnimationFrame(loop);
+      step(m, t, live.current);
+      draw(t, false);
+      if (busy(m, t)) raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(loop);
+    loop();
     return () => cancelAnimationFrame(raf);
-  }, [paused]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused, state, k, viewW, viewH, panX]);
 
-  const { now, frame, positions, shots, camX } = view;
+  const { looks, shots } = view;
   const st = view.state;
   const play = view.playing;
   const camY = H + 30 - viewH;
-  const sx = (x: number) => (x - camX) * k;
   const sy = (y: number) => (y - camY) * k;
   const retreat = st.phase === 'retreat';
 
@@ -576,17 +775,17 @@ export function Arena({
     runOnJS: true,
     minDistance: 0,
     enabled: canThrow,
-    onBegin: (e) => onAimAt({ x: e.x / k + camX, y: e.y / k + camY }),
-    onUpdate: (e) => onAimAt({ x: e.x / k + camX, y: e.y / k + camY }),
+    onBegin: (e) => onAimAt({ x: e.x / k + mem.current.camX, y: e.y / k + camY }),
+    onUpdate: (e) => onAimAt({ x: e.x / k + mem.current.camX, y: e.y / k + camY }),
   });
 
   return (
     <View onLayout={onStageLayout} style={[{ flex: 1, minHeight: 220, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, overflow: 'hidden' }, NO_SELECT]}>
       <GestureDetector gesture={pan}>
         <View collapsable={false} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
-          {stageReady && <Backdrop map={map} seed={st.seed % 9973} camX={Math.round(camX)} k={k} width={stageW} height={stageH} />}
+          {stageReady && <Backdrop map={map} seed={st.seed % 9973} world={world} k={k} width={stageW} height={stageH} />}
           {stageReady && (
-            <View pointerEvents="none" style={{ position: 'absolute', left: -camX * k, top: -camY * k, width: W * k, height: (H + 40) * k }}>
+            <World world={world} k={k} camY={camY}>
               {/* little props behind */}
               <Decos props={st.props} top={view.top} water={st.water} k={k} map={map} />
               <Terrain top={view.top} k={k} map={map} water={st.water} ver={0} />
@@ -594,26 +793,10 @@ export function Arena({
                 <ObjSprite key={o.id} o={o} k={k} map={map} />
               ))}
               {/* crates */}
-              {st.crates.map((cr) => {
+              {st.crates.map((cr, i) => {
                 const fs = 20 * k;
-                const pl = view.plane;
-                if (cr.air && pl && pl.key === cr.air && st.plane) {
-                  // released when the plane passes over it, then floats down with a parachute
-                  const t = (now - pl.at) / PLANE_MS;
-                  const px = st.plane.dir > 0 ? -60 + t * (W + 120) : W + 60 - t * (W + 120);
-                  const passed = st.plane.dir > 0 ? px >= cr.x : px <= cr.x;
-                  if (!passed) return null;
-                  const relT = ((st.plane.dir > 0 ? cr.x + 60 : W + 60 - cr.x) / (W + 120)) * PLANE_MS;
-                  const y = Math.min(cr.y, planeAltitude(st.top) + 20 + ((now - pl.at - relT) / 1000) * 150);
-                  if (y < cr.y) {
-                    return (
-                      <View key={cr.id} style={{ position: 'absolute', left: cr.x * k - fs / 2, top: y * k - fs * 2.2, alignItems: 'center' }}>
-                        <Text style={{ fontSize: fs, lineHeight: fs * 1.1 }}>🪂</Text>
-                        <Text style={{ fontSize: fs * 0.9, lineHeight: fs * 1.1, marginTop: -fs * 0.2 }}>📦</Text>
-                      </View>
-                    );
-                  }
-                }
+                if (view.crates[i] === 'hidden') return null;
+                if (view.crates[i] === 'air') return <FallingCrate key={`${cr.id}-air`} world={world} i={i} x={cr.x} k={k} />;
                 return (
                   <Animated.View key={cr.id} entering={reducedMotion ? undefined : ZoomIn} style={{ position: 'absolute', left: cr.x * k - fs / 2, top: cr.y * k - fs * 1.15 }}>
                     <Text style={{ fontSize: fs, lineHeight: fs * 1.2 }}>{cr.kind === 'vida' ? '💖' : cr.air ? '📦' : '🎁'}</Text>
@@ -621,37 +804,31 @@ export function Arena({
                 );
               })}
               {/* supply plane */}
-              {st.plane && view.plane?.key === st.plane.key && now - view.plane.at < PLANE_MS && <Plane t={(now - view.plane.at) / PLANE_MS} dir={st.plane.dir} alt={planeAltitude(st.top)} k={k} />}
+              {st.plane && view.plane && <Plane world={world} dir={st.plane.dir} alt={planeAltitude(st.top)} k={k} />}
               {/* aim preview */}
               <AimMarks k={k} me={me} canThrow={canThrow} aimA={aimA} aimP={aimP} target={target} weapon={weapon} preview={preview} />
               {/* critters */}
-              {positions.map(({ b, x, y, air }) => {
-                if (b.st === 'swim' && !play) return null;
-                if (b.st === 'swim' && play && y >= st.water - 2) return null;
-                const napping = b.st === 'nap' && (!play || frame > (st.show?.len ?? 0) - FPS);
-                const hurt = now - (view.hurtAt[b.id] ?? 0) < 1100;
+              {st.bichos.map((b, i) => {
+                const look = looks[i];
+                if (!look || look.hidden) return null;
                 const isActive = b.id === st.active && (st.phase === 'aim' || retreat);
-                const mood: Mood = napping ? 'sleepy' : st.phase === 'over' && b.team === st.winner ? 'love' : hurt ? 'dizzy' : air ? 'wow' : isActive ? 'brave' : 'happy';
                 const p = players[b.team];
-                const hopT = (now - (view.hops[b.id] ?? 0)) / 900;
-                const hop = hopT < 1 && !reducedMotion ? Math.abs(Math.sin(hopT * Math.PI * 2)) * 10 * k : 0;
                 const held = isActive && canThrow ? HELD[weapon] : undefined;
                 return (
                   <BichoSprite
                     key={b.id}
+                    world={world}
+                    index={i}
                     id={b.id}
                     name={b.name}
                     hp={b.hp}
                     team={b.team}
                     face={b.face}
-                    x={x}
-                    y={y}
                     k={k}
                     color={p?.color ?? palette.tangerine}
                     labelColor={p?.color ?? palette.cream}
-                    mood={mood}
-                    hop={hop}
-                    napping={napping}
+                    mood={look.mood}
+                    napping={look.napping}
                     arrow={isActive && !play}
                     held={held}
                     heldFlip={weapon === 'vaca' ? -b.face : 1}
@@ -659,89 +836,40 @@ export function Arena({
                 );
               })}
               {/* shots */}
-              {shots.map((s, i) => {
-                const [x, y] = pathPoint(s.pts, s.f);
-                const up = UPRIGHT.has(s.e);
-                const walker = WALKERS.has(s.e);
-                const fs = (up ? 26 : 22) * k + 4;
-                const goesLeft = s.pts.length > 2 && s.pts[s.pts.length - 2] < s.pts[0];
-                // emoji animals look left; the plane looks right
-                const dir = s.e === '✈️' ? (goesLeft ? -1 : 1) : goesLeft ? 1 : -1;
-                const tr = up ? [{ scaleX: dir }, { translateY: walker ? -fs * 0.35 + (Math.round(s.f) % 2) * 2 : 0 }] : [{ rotate: `${Math.round(s.f * 25)}deg` }];
-                return (
-                  <Text key={i} style={{ position: 'absolute', left: x * k - fs / 2, top: y * k - fs / 2, fontSize: fs, lineHeight: fs * 1.15, transform: tr }}>
-                    {s.e}
-                  </Text>
-                );
-              })}
+              {shots.map((s) => (
+                <ShotSprite key={s.i} world={world} shot={s} k={k} />
+              ))}
               {/* booms */}
-              {view.booms.map((b, i) => {
-                const t = (now - b.at) / 900;
-                const bs = BOOM_STYLE[b.k];
-                const rr = (b.r + 10) * k * (0.4 + t * 0.9);
-                return (
-                  <View key={`b${i}`} style={{ position: 'absolute', left: b.x * k, top: b.y * k }}>
-                    <View style={{ position: 'absolute', left: -rr, top: -rr, width: rr * 2, height: rr * 2, borderRadius: rr, borderWidth: 3, borderColor: palette.ink, backgroundColor: bs.color, opacity: Math.max(0, 0.85 - t) }} />
-                    {!reducedMotion &&
-                      bs.bits.concat(bs.bits).map((e, j, all) => {
-                        const ang = (j / all.length) * Math.PI * 2 + b.x;
-                        const d = (b.r + 6) * k * (0.3 + t * 1.6);
-                        return (
-                          <Text key={j} style={{ position: 'absolute', left: Math.cos(ang) * d - 8, top: Math.sin(ang) * d - 8 + t * t * 40 * k, fontSize: 15, lineHeight: 18, opacity: Math.max(0, 1 - t) }}>
-                            {e}
-                          </Text>
-                        );
-                      })}
-                    {b.k === 'martillo' && t < 0.7 && <Text style={{ position: 'absolute', left: -20, top: -34, fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.ink }}>¡TOC!</Text>}
-                  </View>
-                );
-              })}
-              {view.splashes.map((s, i) => {
-                const t = (now - s.at) / 900;
-                return (
-                  <Text key={`s${i}`} style={{ position: 'absolute', left: s.x * k - 16, top: st.water * k - 30 - t * 20, fontSize: 28, lineHeight: 32, opacity: 1 - t }}>
-                    💦
-                  </Text>
-                );
-              })}
+              {view.booms.map((b) => (
+                <Boom key={`b${b.at}-${b.x}-${b.y}`} x={b.x} y={b.y} r={b.r} kind={b.k} k={k} reducedMotion={reducedMotion} />
+              ))}
+              {view.splashes.map((s) => (
+                <Splash key={`s${s.at}-${s.x}`} x={s.x * k} y={st.water * k} />
+              ))}
               {/* damage pops */}
               {view.pops.map((d, i) => {
-                const pos = positions.find((p) => p.b.id === d.id);
-                if (!pos) return null;
-                const t = (now - d.at) / 1300;
-                return (
-                  <Text key={`d${i}`} style={{ position: 'absolute', left: pos.x * k - 14, top: (pos.y - 46) * k - t * 40, fontSize: 18, lineHeight: 22, fontWeight: '900', color: palette.danger, opacity: 1 - t * t }}>
-                    -{d.v}
-                  </Text>
-                );
+                const index = st.bichos.findIndex((b) => b.id === d.id);
+                return index < 0 ? null : <DamagePop key={`d${d.at}-${d.id}-${i}`} world={world} index={index} v={d.v} k={k} />;
               })}
-            </View>
+            </World>
           )}
           {/* water (screen-wide, in front) */}
-          {stageReady && <Water y={sy(st.water)} width={stageW} height={stageH} color={map.water} lava={st.map === 'volcan'} t={now} camX={camX} k={k} />}
+          {stageReady && <Water y={sy(st.water)} width={stageW} height={stageH} color={map.water} lava={st.map === 'volcan'} world={world} k={k} />}
           {/* speech bubbles (screen space, on top of the water) */}
           {stageReady &&
-            view.bubbles.map((b, i) => {
-              const pos = positions.find((p) => p.b.id === b.id);
-              if (!pos) return null;
-              const left = clamp(sx(pos.x) - 20, 4, stageW - 174);
-              const top = clamp(sy(pos.y - 52) - 30, 4, stageH - 40);
+            view.bubbles.map((b) => {
+              const index = st.bichos.findIndex((x) => x.id === b.id);
+              if (index < 0) return null;
               return (
-                <Animated.View key={`${b.at}-${i}`} entering={reducedMotion ? undefined : ZoomIn.duration(160)} pointerEvents="none" style={{ position: 'absolute', left, top }}>
-                  <Bubble text={b.s} color={players[pos.b.team]?.color ?? palette.sunshine} />
-                </Animated.View>
+                <FollowBubble key={`${b.at}-${b.id}`} world={world} index={index} k={k} camY={camY} stageW={stageW} stageH={stageH}>
+                  <Animated.View entering={reducedMotion ? undefined : ZoomIn.duration(160)}>
+                    <Bubble text={b.s} color={players[st.bichos[index].team]?.color ?? palette.sunshine} />
+                  </Animated.View>
+                </FollowBubble>
               );
             })}
           {/* off-screen shot indicator */}
-          {shots.map((s, i) => {
-            const [x, y] = pathPoint(s.pts, s.f);
-            if (y > camY) return null;
-            return (
-              <Text key={`o${i}`} pointerEvents="none" style={{ position: 'absolute', top: 2, left: clamp(sx(x) - 10, 2, stageW - 24), fontSize: 18, lineHeight: 22 }}>
-                ⬆️
-              </Text>
-            );
-          })}
+          {shots.map((s) => (s.high ? <HighMark key={`o${s.i}`} world={world} i={s.i} k={k} stageW={stageW} /> : null))}
         </View>
       </GestureDetector>
       {children}
@@ -749,13 +877,13 @@ export function Arena({
   );
 }
 
-function Plane({ t, dir, alt, k }: { t: number; dir: number; alt: number; k: number }) {
-  const px = dir > 0 ? -60 + t * (W + 120) : W + 60 - t * (W + 120);
+function Plane({ world, dir, alt, k }: { world: SharedValue<WorldFrame>; dir: number; alt: number; k: number }) {
   const fs = 34 * k + 6;
+  const fly = useAnimatedStyle(() => ({ transform: [{ translateX: world.value.plane * k - fs / 2 }, { scaleX: dir }] }));
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: px * k - fs / 2, top: (alt - 20) * k, flexDirection: 'row', alignItems: 'center', transform: [{ scaleX: dir }] }}>
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: (alt - 20) * k, flexDirection: 'row', alignItems: 'center' }, fly]}>
       <Text style={{ fontSize: fs * 0.45, lineHeight: fs * 0.6, opacity: 0.7 }}>💨</Text>
       <Text style={{ fontSize: fs, lineHeight: fs * 1.15 }}>✈️</Text>
-    </View>
+    </Animated.View>
   );
 }

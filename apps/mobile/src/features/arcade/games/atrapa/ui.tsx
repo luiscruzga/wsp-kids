@@ -10,14 +10,14 @@ import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { BUFFER_HEADER, SPRITE_STRIDE } from '../../engine/arena';
+import { pushTrack, type Track } from '../../engine/pacing';
 
 /** Render buffer + shared value for `Sprite`s. */
 export function useFrameBuffer(slots: number) {
   const [buf] = useState(() => new Array<number>(BUFFER_HEADER + slots * SPRITE_STRIDE).fill(0));
   const frame = useSharedValue<number[]>(new Array(BUFFER_HEADER + slots * SPRITE_STRIDE).fill(0));
-  const push = () => {
-    frame.set(buf.slice());
-  };
+  const [track] = useState<Track>(() => ({ prev: buf.slice(), cur: buf.slice(), fresh: false, show: (b) => frame.set(b) }));
+  const push = () => pushTrack(track, buf);
   return { buf, frame, push };
 }
 
@@ -67,7 +67,7 @@ export function StartOverlay({ emoji, title, hint, onStart, button = '¡Toca par
       style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(30,27,46,0.35)', padding: 16 }}
     >
       <Animated.View
-        entering={ZoomIn.springify().damping(14)}
+        entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)}
         style={{
           alignItems: 'center',
           gap: 8,

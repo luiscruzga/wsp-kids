@@ -47,7 +47,7 @@ function CustomerCard({ c, width }: { c: Customer; width: number }) {
   const bar = f > 0.6 ? palette.mint : f > 0.3 ? palette.sunshine : palette.danger;
   const crit = Math.min(width * 0.7, 84);
   return (
-    <Animated.View entering={ZoomIn.springify().damping(11)} exiting={ZoomOut.duration(180)} style={{ alignItems: 'center', gap: 4, width }}>
+    <Animated.View entering={ZoomIn.springify().damping(11).stiffness(220).mass(1)} exiting={ZoomOut.duration(180)} style={{ alignItems: 'center', gap: 4, width }}>
       <View style={{ minWidth: width * 0.62, paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.cream, boxShadow: `2px 2px 0px ${theme.colors.shadow}`, alignItems: 'center' }}>
         <OrderStack order={c.order} size={Math.min(26, width * 0.24)} />
       </View>

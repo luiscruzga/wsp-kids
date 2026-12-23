@@ -113,7 +113,7 @@ export function HatchModal({ result, onClose, onAgain, canAgain }: { result: Egg
               </Animated.View>
             </Pressable>
           ) : (
-            <Animated.View key={key} entering={reduced ? FadeIn : ZoomIn.springify().damping(big ? 7 : 9).stiffness(160)} style={{ alignItems: 'center' }}>
+            <Animated.View key={key} entering={reduced ? FadeIn : ZoomIn.springify().damping(big ? 7 : 9).mass(1).stiffness(160)} style={{ alignItems: 'center' }}>
               <View style={{ width: 190, height: 190, borderRadius: 95, borderWidth: 3, borderColor: palette.ink, backgroundColor: palette.cream, alignItems: 'center', justifyContent: 'center', boxShadow: `6px 6px 0px ${palette.ink}` }}>
                 <PetView species={result.pet.species} size={150} mood={result.isNew ? 'love' : 'wow'} />
               </View>
@@ -127,7 +127,7 @@ export function HatchModal({ result, onClose, onAgain, canAgain }: { result: Egg
             ¡Algo se mueve adentro! Toca el huevo 👆
           </Text>
         ) : (
-          <Animated.View entering={reduced ? FadeIn : FadeInDown.delay(250).springify().damping(14)} style={{ alignItems: 'center', gap: 8, width: '100%', maxWidth: 360 }}>
+          <Animated.View entering={reduced ? FadeIn : FadeInDown.delay(250).springify().damping(14).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 8, width: '100%', maxWidth: 360 }}>
             <RarityTag rarity={result.pet.rarity} />
             <Text variant="h1" color={palette.cream} center>
               {title}

@@ -120,7 +120,7 @@ function Scene({ props }: { props: GameProps }) {
         </View>
       </View>
       {levelUp && (
-        <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(9)} exiting={reduced ? undefined : FadeOut}>
+        <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(9).stiffness(220).mass(1)} exiting={reduced ? undefined : FadeOut}>
           <YayBanner text={levelUp} sub="¡Sigue respondiendo para que aprenda más!" />
         </Animated.View>
       )}

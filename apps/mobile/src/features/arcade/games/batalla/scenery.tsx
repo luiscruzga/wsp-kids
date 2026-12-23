@@ -4,6 +4,8 @@
  * Everything is SVG with gradients (no emoji), tinted from each map's palette.
  */
 import { memo, type ReactNode } from 'react';
+import { View } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { COLS, CW, H, OBJ_DEF, W, type MapId, type MapTheme, type Obj } from './logic';
@@ -65,8 +67,31 @@ function ridge(range: Range, u: number, seed: number, layer: number): number {
   }
 }
 
-/** Sky gradient, sun or moon, clouds or stars, and two mountain ranges that move slower than the ground. */
-export const Backdrop = memo(function Backdrop({ map, seed, camX, k, width, height }: { map: MapTheme; seed: number; camX: number; k: number; width: number; height: number }) {
+/** What moves on the stage, written by the loop and read on the UI thread (world units). */
+export interface WorldFrame {
+  camX: number;
+  /** Horizontal travel of the waves, in px. */
+  wave: number;
+  /** x, y per critter, by index in the state. */
+  bichos: number[];
+  /** x, y, turn (deg) or step (px) per shot of the script. */
+  shots: number[];
+  /** y per crate. */
+  crates: number[];
+  /** x of the supply plane. */
+  plane: number;
+}
+
+/** A still drawing that slides `depth` times as much as the ground. */
+function Parallax({ world, depth, k, children }: { world: SharedValue<WorldFrame>; depth: number; k: number; children: ReactNode }) {
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: -world.value.camX * k * depth }] }));
+  return <Animated.View style={[{ position: 'absolute', left: 0, top: 0 }, style]}>{children}</Animated.View>;
+}
+
+/** Sky gradient, sun or moon, clouds or stars, and two mountain ranges that move slower than the ground (drawn once; only their position changes). */
+export const Backdrop = memo(function Backdrop({ map, seed, world, k, width, height }: { map: MapTheme; seed: number; world: SharedValue<WorldFrame>; k: number; width: number; height: number }) {
+  // how far the camera can go, in px: the drawings are that much wider
+  const travel = Math.max(0, W * k - width);
   const range = RANGE[map.id];
   const night = NIGHT(map.id);
   const horizon = map.sky[1];
@@ -80,22 +105,25 @@ export const Backdrop = memo(function Backdrop({ map, seed, camX, k, width, heig
     let d = `M0 ${height}`;
     let snow = '';
     const step = 10;
-    for (let x = 0; x <= width + step; x += step) {
-      const u = (x / k + camX * L.d) / 160;
+    const wide = Math.ceil(width + travel * L.d);
+    for (let x = 0; x <= wide + step; x += step) {
+      const u = x / k / 160;
       const y = L.base - ridge(range, u, seed, li) * L.amp;
       d += ` L${x} ${y.toFixed(1)}`;
       if (L.snow && y < L.base - L.amp * 0.55) snow += `${snow ? ' L' : 'M'}${x} ${y.toFixed(1)}`;
     }
-    d += ` L${width + step} ${height} Z`;
-    return { d, snow };
+    d += ` L${wide + step} ${height} Z`;
+    return { d, snow, wide };
   });
-  const sunX = width * 0.78 - camX * k * 0.04;
+  const sunX = width * 0.78;
+  const cloudW = Math.ceil(width + travel * 0.08);
   const sunY = height * (night ? 0.16 : 0.18);
   const sunColor = map.id === 'volcan' ? '#FF8A4C' : map.id === 'desierto' ? '#FFE08A' : '#FFF4C2';
   const clouds = night ? [] : Array.from({ length: 6 }, (_, i) => ({ x: hash(seed + i * 31) * 1.6 - 0.3, y: 0.08 + hash(seed + i * 7) * 0.3, s: 0.7 + hash(seed + i * 13) * 0.8 }));
   const stars = night ? Array.from({ length: 60 }, (_, i) => ({ x: hash(seed + i * 17) * width, y: hash(seed + i * 29) * height * 0.6, r: 0.6 + hash(i * 3) * 1.3 })) : [];
   return (
-    <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }} pointerEvents="none">
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
+    <Svg width={width} height={height}>
       <Defs>
         <LinearGradient id="bb-sky" x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={map.sky[0]} />
@@ -106,10 +134,6 @@ export const Backdrop = memo(function Backdrop({ map, seed, camX, k, width, heig
           <Stop offset="0.35" stopColor={sunColor} stopOpacity={0.35} />
           <Stop offset="1" stopColor={sunColor} stopOpacity={0} />
         </RadialGradient>
-        <LinearGradient id="bb-haze" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={horizon} stopOpacity={0} />
-          <Stop offset="1" stopColor={horizon} stopOpacity={0.55} />
-        </LinearGradient>
       </Defs>
       <Rect x={0} y={0} width={width} height={height} fill="url(#bb-sky)" />
       {stars.map((s, i) => (
@@ -125,28 +149,43 @@ export const Backdrop = memo(function Backdrop({ map, seed, camX, k, width, heig
       ) : (
         <Circle cx={sunX} cy={sunY} r={24} fill={sunColor} />
       )}
-      {clouds.map((c, i) => {
-        const x = ((c.x * width - camX * k * 0.08) % (width * 1.6) + width * 1.6) % (width * 1.6) - width * 0.3;
-        const y = c.y * height;
-        const s = c.s * 22;
-        return (
-          <G key={i} opacity={0.88}>
-            <Ellipse cx={x} cy={y + s * 0.35} rx={s * 2.4} ry={s * 0.55} fill={shade(horizon, -0.06)} />
-            <Circle cx={x - s * 1.2} cy={y} r={s * 0.8} fill="#FFFFFF" />
-            <Circle cx={x} cy={y - s * 0.35} r={s * 1.05} fill="#FFFFFF" />
-            <Circle cx={x + s * 1.15} cy={y + s * 0.05} r={s * 0.75} fill="#FFFFFF" />
-            <Ellipse cx={x} cy={y + s * 0.3} rx={s * 2.1} ry={s * 0.5} fill="#FFFFFF" />
-          </G>
-        );
-      })}
-      {paths.map((p, i) => (
-        <G key={i}>
-          <Path d={p.d} fill={layers[i]!.color} />
-          {!!p.snow && <Path d={p.snow} stroke="#FFFFFF" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.85} />}
-          <Rect x={0} y={height * 0.45} width={width} height={height * 0.55} fill="url(#bb-haze)" opacity={i === 0 ? 0.9 : 0.5} />
-        </G>
-      ))}
     </Svg>
+      {clouds.length > 0 && (
+        <Parallax world={world} depth={0.08} k={k}>
+          <Svg width={cloudW} height={height * 0.55}>
+            {clouds.map((c, i) => {
+              const x = (((c.x * width) % (width * 1.6)) + width * 1.6) % (width * 1.6) - width * 0.3;
+              const y = c.y * height;
+              const s = c.s * 22;
+              return (
+                <G key={i} opacity={0.88}>
+                  <Ellipse cx={x} cy={y + s * 0.35} rx={s * 2.4} ry={s * 0.55} fill={shade(horizon, -0.06)} />
+                  <Circle cx={x - s * 1.2} cy={y} r={s * 0.8} fill="#FFFFFF" />
+                  <Circle cx={x} cy={y - s * 0.35} r={s * 1.05} fill="#FFFFFF" />
+                  <Circle cx={x + s * 1.15} cy={y + s * 0.05} r={s * 0.75} fill="#FFFFFF" />
+                  <Ellipse cx={x} cy={y + s * 0.3} rx={s * 2.1} ry={s * 0.5} fill="#FFFFFF" />
+                </G>
+              );
+            })}
+          </Svg>
+        </Parallax>
+      )}
+      {paths.map((p, i) => (
+        <Parallax key={i} world={world} depth={layers[i]!.d} k={k}>
+          <Svg width={p.wide} height={height}>
+            <Defs>
+              <LinearGradient id={`bb-haze${i}`} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={horizon} stopOpacity={0} />
+                <Stop offset="1" stopColor={horizon} stopOpacity={0.55} />
+              </LinearGradient>
+            </Defs>
+            <Path d={p.d} fill={layers[i]!.color} />
+            {!!p.snow && <Path d={p.snow} stroke="#FFFFFF" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.85} />}
+            <Rect x={0} y={height * 0.45} width={p.wide} height={height * 0.55} fill={`url(#bb-haze${i})`} opacity={i === 0 ? 0.9 : 0.5} />
+          </Svg>
+        </Parallax>
+      ))}
+    </View>
   );
 });
 
@@ -232,36 +271,46 @@ export const Terrain = memo(function Terrain({ top, k, map, water, ver }: { top:
 
 // ───────────────────────── water ─────────────────────────
 
-/** Water (or lava) with a gradient, moving waves and a foam line. Screen space. */
-export function Water({ y, width, height, color, lava, t, camX, k }: { y: number; width: number; height: number; color: string; lava: boolean; t: number; camX: number; k: number }) {
+/** The waves repeat every this many px. */
+export const WAVE_PX = 216;
+
+/** Water (or lava) with a gradient, waves and a foam line. Drawn once; it slides with the camera and the loop. Screen space. */
+export const Water = memo(function Water({ y, width, height, color, lava, world, k }: { y: number; width: number; height: number; color: string; lava: boolean; world: SharedValue<WorldFrame>; k: number }) {
   const h = Math.max(0, height - y);
+  const style = useAnimatedStyle(() => {
+    const w = world.value;
+    return { transform: [{ translateX: -((((w.camX * k + w.wave) % WAVE_PX) + WAVE_PX) % WAVE_PX) }] };
+  });
   if (h <= 0) return null;
-  const ph = t / 600;
+  const wide = Math.ceil(width + WAVE_PX);
+  const a = (Math.PI * 2) / WAVE_PX;
   let wave = `M0 ${h + 2} L0 6`;
   let foam = '';
-  for (let x = 0; x <= width + 12; x += 12) {
-    const wx = x + camX * k;
-    const yy = 6 + 3.2 * Math.sin(wx / 34 + ph) + 1.6 * Math.sin(wx / 13 - ph * 1.6);
+  for (let x = 0; x <= wide + 12; x += 12) {
+    const yy = 6 + 3.2 * Math.sin(x * a) + 1.6 * Math.sin(x * a * 3);
     wave += ` L${x} ${yy.toFixed(1)}`;
     foam += `${foam ? ' L' : 'M'}${x} ${yy.toFixed(1)}`;
   }
-  wave += ` L${width + 12} ${h + 2} Z`;
+  wave += ` L${wide + 12} ${h + 2} Z`;
+  // little highlights, repeated with the waves
+  let shine = '';
+  for (let i = 0; i < 4; i++) for (let x = ((i * 173) % WAVE_PX) - WAVE_PX; x < wide; x += WAVE_PX) shine += `M${x} ${18 + i * 11}h40`;
   return (
-    <Svg width={width} height={h + 2} style={{ position: 'absolute', left: 0, top: y - 6 }} pointerEvents="none">
-      <Defs>
-        <LinearGradient id="bb-water" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={lava ? shade(color, 0.25) : shade(color, 0.15)} stopOpacity={0.88} />
-          <Stop offset="1" stopColor={shade(color, -0.45)} stopOpacity={0.97} />
-        </LinearGradient>
-      </Defs>
-      <Path d={wave} fill="url(#bb-water)" />
-      {[0, 1, 2, 3].map((i) => (
-        <Line key={i} x1={((i * 173 + t / 40) % (width + 60)) - 30} y1={18 + i * 11} x2={((i * 173 + t / 40) % (width + 60)) + 10} y2={18 + i * 11} stroke="#FFFFFF" strokeWidth={2} strokeLinecap="round" opacity={0.25} />
-      ))}
-      <Path d={foam} fill="none" stroke={lava ? '#FFE08A' : '#FFFFFF'} strokeWidth={2.5} strokeLinejoin="round" opacity={0.75} />
-    </Svg>
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: y - 6 }, style]}>
+      <Svg width={wide} height={h + 2}>
+        <Defs>
+          <LinearGradient id="bb-water" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={lava ? shade(color, 0.25) : shade(color, 0.15)} stopOpacity={0.88} />
+            <Stop offset="1" stopColor={shade(color, -0.45)} stopOpacity={0.97} />
+          </LinearGradient>
+        </Defs>
+        <Path d={wave} fill="url(#bb-water)" />
+        <Path d={shine} stroke="#FFFFFF" strokeWidth={2} strokeLinecap="round" opacity={0.25} />
+        <Path d={foam} fill="none" stroke={lava ? '#FFE08A' : '#FFFFFF'} strokeWidth={2.5} strokeLinejoin="round" opacity={0.75} />
+      </Svg>
+    </Animated.View>
   );
-}
+});
 
 // ───────────────────────── buildings & obstacles ─────────────────────────
 
@@ -486,7 +535,7 @@ const DECOS: Record<MapId, DecoKind[]> = {
 };
 
 /** Little props sitting on the ground (bushes, stones, mushrooms…), world coords. */
-export function Deco({ i, x, y, k, map }: { i: number; x: number; y: number; k: number; map: MapTheme }) {
+export const Deco = memo(function Deco({ i, x, y, k, map }: { i: number; x: number; y: number; k: number; map: MapTheme }) {
   const kind = DECOS[map.id][i % 3]!;
   const s = 18;
   let el: ReactNode;
@@ -546,4 +595,4 @@ export function Deco({ i, x, y, k, map }: { i: number; x: number; y: number; k: 
       {el}
     </Svg>
   );
-}
+});

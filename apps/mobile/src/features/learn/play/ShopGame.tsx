@@ -150,7 +150,7 @@ function Scene({ props }: { props: GameProps }) {
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 14 }}>
           <Critter id="queque" mood={phase === 'right' ? (streak >= 3 ? 'party' : 'happy') : phase === 'wrong' || phase === 'retry' ? 'oops' : 'idle'} size={76} react={`${index}-${phase}`} />
           <View style={{ flex: 1 }}>
-            <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
+            <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)}>
               <Shelf round={r} />
             </Animated.View>
           </View>

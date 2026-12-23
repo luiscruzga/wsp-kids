@@ -25,7 +25,7 @@ function Lane({ pos, goal, shell, name, w, mood, active }: { pos: number; goal: 
   const reduced = useReducedMotion();
   const snailW = 70;
   const track = Math.max(0, w - snailW - 44);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateX: reduced ? (pos / goal) * track : withSpring((pos / goal) * track, { damping: 12, stiffness: 90 }) }] }));
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: reduced ? (pos / goal) * track : withSpring((pos / goal) * track, { damping: 12, stiffness: 90, mass: 1 }) }] }));
   return (
     <View style={{ height: 76, borderBottomWidth: 2, borderColor: theme.colors.border, borderStyle: 'dashed', justifyContent: 'center', backgroundColor: active ? 'rgba(255,200,61,0.25)' : undefined }}>
       <Text variant="tiny" color={palette.ink} style={{ position: 'absolute', left: 8, top: 4 }}>

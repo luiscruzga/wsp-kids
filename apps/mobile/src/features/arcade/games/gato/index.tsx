@@ -57,7 +57,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
                     label={`Casilla ${Math.floor(i / 3) + 1}-${(i % 3) + 1}${p ? `, de ${p.name}` : ', libre'}`}
                   >
                     {p && (
-                      <Animated.View entering={reducedMotion ? undefined : ZoomIn.springify().damping(11)}>
+                      <Animated.View entering={reducedMotion ? undefined : ZoomIn.springify().damping(11).stiffness(220).mass(1)}>
                         <FxSpot trigger={win ? 'win' : 'placed'} effect={win ? 'sparkle' : 'burst'} color={p.color} anim={win ? 'jump' : 'squash'} reducedMotion={reducedMotion}>
                           <Text style={{ fontSize: cell * 0.55, lineHeight: cell * 0.7 }}>{p.emoji}</Text>
                         </FxSpot>

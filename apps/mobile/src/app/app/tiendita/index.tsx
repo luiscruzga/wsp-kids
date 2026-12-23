@@ -1,4 +1,4 @@
-import { router, type Href } from 'expo-router';
+import { router, type Href, useIsFocused } from 'expo-router';
 import { GraduationCap, ListChecks, Pencil } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -24,6 +24,8 @@ const NAME_MAX = 30;
 export default function TienditaScreen() {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
+  // the street stops when another screen covers it
+  const focused = useIsFocused();
   const me = useMe();
   const catalogQ = useTycoonCatalog();
   const q = useTycoon();
@@ -122,7 +124,7 @@ export default function TienditaScreen() {
         onRefresh={() => q.refetch()}
         actions={<IconButton icon={Pencil} label="Cambiar nombre o tipo de negocio" onPress={() => setEditing({ name: state.name ?? '', shop: state.shop })} />}
       >
-        <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
+        <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)}>
           <Card tint={palette.sunshine} lift={5}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, justifyContent: 'space-between' }}>
               <View style={{ gap: 2 }}>
@@ -143,8 +145,8 @@ export default function TienditaScreen() {
           </Card>
         </Animated.View>
 
-        <Animated.View entering={reduced ? undefined : FadeInDown.delay(70).springify().damping(16)} style={{ gap: 8 }}>
-          <ShopScene catalog={catalog} state={state} reducedMotion={!!reduced} />
+        <Animated.View entering={reduced ? undefined : FadeInDown.delay(70).springify().damping(16).stiffness(220).mass(1)} style={{ gap: 8 }}>
+          <ShopScene catalog={catalog} state={state} reducedMotion={!!reduced || !focused} />
           <StageSteps catalog={catalog} stage={state.stage} />
         </Animated.View>
 
@@ -201,7 +203,7 @@ export default function TienditaScreen() {
             {list.map((item, i) => {
               const status = itemStatus(catalog, state, item);
               return (
-                <Animated.View key={item.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 45).springify().damping(16)} style={{ flexGrow: 1, flexBasis: 140, maxWidth: 220 }}>
+                <Animated.View key={item.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 45).springify().damping(16).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 140, maxWidth: 220 }}>
                   <ItemTile item={item} status={status} hidden={state.hidden.includes(item.id)} busy={buying === item.id} onBuy={() => purchase(item)} onToggle={status.kind === 'owned' ? () => toggleHidden(item.id) : undefined} />
                 </Animated.View>
               );

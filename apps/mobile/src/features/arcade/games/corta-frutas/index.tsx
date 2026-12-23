@@ -39,10 +39,11 @@ function Slot({ frame, slot, size, scale, children }: { frame: SharedValue<numbe
     const b = frame.value;
     const k = BUFFER_HEADER + slot * SPRITE_STRIDE;
     const s = b[k + 2] ?? 0;
+    if (s <= 0) return { opacity: 0 };
     const a = b[k + 4] ?? 1;
     return {
-      opacity: s > 0 ? (a < 0 ? 1 : Math.min(1, a)) : 0,
-      transform: [{ translateX: (b[k] ?? 0) * scale - pxs / 2 }, { translateY: (b[k + 1] ?? 0) * scale - pxs / 2 }, { scale: s > 0 ? s : 0.001 }, { rotate: `${b[k + 3] ?? 0}rad` }],
+      opacity: a < 0 ? 1 : Math.min(1, a),
+      transform: [{ translateX: (b[k] ?? 0) * scale - pxs / 2 }, { translateY: (b[k + 1] ?? 0) * scale - pxs / 2 }, { scale: s }, { rotate: `${b[k + 3] ?? 0}rad` }],
     };
   });
   return (
@@ -470,7 +471,7 @@ function CortaFrutasGame({ setup, paused, fx, onFinish, reducedMotion }: GamePro
                   ))}
                   <View pointerEvents="none" style={{ position: 'absolute', left: px(3), bottom: px(1), alignItems: 'flex-start' }}>
                     {say && (
-                      <Animated.View entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12)} exiting={FadeOut.duration(150)} style={{ marginLeft: px(10), marginBottom: 2 }}>
+                      <Animated.View entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12).stiffness(220).mass(1)} exiting={FadeOut.duration(150)} style={{ marginLeft: px(10), marginBottom: 2 }}>
                         <Bubble>
                           <Text variant="tiny" color={palette.ink}>
                             {say}

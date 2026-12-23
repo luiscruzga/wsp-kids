@@ -354,7 +354,7 @@ function Live({ api, session, people, profiles, mySeat }: { api: CallGameApi; se
           <Text variant="h3" color={palette.cream} center>
             {d.replay ? 'Se fue quien organizaba: ¡la ronda parte de nuevo!' : d.rounds > 1 ? `Ronda ${session.round} de ${d.rounds}` : '¿Listos?'}
           </Text>
-          <Animated.View key={count} entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(10)} exiting={FadeOut.duration(120)}>
+          <Animated.View key={count} entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(10).stiffness(220).mass(1)} exiting={FadeOut.duration(120)}>
             <Text style={{ fontSize: Math.min(100, side * 0.28), lineHeight: Math.min(118, side * 0.34), fontFamily: 'BricolageGrotesque_800ExtraBold', color: palette.sunshine }}>{count > 0 ? count : '¡YA!'}</Text>
           </Animated.View>
           {canPlay && (

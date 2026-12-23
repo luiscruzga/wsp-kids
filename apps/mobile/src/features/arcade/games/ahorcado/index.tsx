@@ -164,7 +164,7 @@ export function Board({ state, dispatch, players, canAct, fx }: TurnBoardProps<A
               return (
                 <View key={i} style={{ width: slot, height: slot * 1.25, borderBottomWidth: 4, borderColor: c.border, alignItems: 'center', justifyContent: 'flex-end' }}>
                   {(shown || reveal) && l !== '?' && (
-                    <Animated.View entering={ZoomIn.springify().damping(12)}>
+                    <Animated.View entering={ZoomIn.springify().damping(12).stiffness(220).mass(1)}>
                       <Text style={{ fontFamily: 'BricolageGrotesque_800ExtraBold', fontSize: slot * 0.8, lineHeight: slot, color: missed ? palette.danger : c.text }}>{l}</Text>
                     </Animated.View>
                   )}
@@ -174,7 +174,7 @@ export function Board({ state, dispatch, players, canAct, fx }: TurnBoardProps<A
           </View>
 
           {reveal ? (
-            <Animated.View entering={ZoomIn.springify().damping(14)} style={{ alignItems: 'center', gap: 4 }}>
+            <Animated.View entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 4 }}>
               <Text variant="h2" center>
                 {solved ? `¡${state.solo ? 'Lo lograste' : `${players[state.solvedBy!].name} adivinó`}! 🎉` : '¡La flor se quedó sin pétalos! 🥀'}
               </Text>

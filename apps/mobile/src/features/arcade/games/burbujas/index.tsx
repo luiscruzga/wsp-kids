@@ -98,7 +98,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
   const toLayer = (wx: number, wy: number) => ({ x: origin.current.x + 2 + wx * scale, y: origin.current.y + 2 + wy * scale });
 
   useEffect(() => {
-    ceiling.value = reducedMotion ? state.drop : withSpring(state.drop, { damping: 9, stiffness: 140 });
+    ceiling.value = reducedMotion ? state.drop : withSpring(state.drop, { damping: 9, stiffness: 140, mass: 1 });
   }, [state.drop, reducedMotion, ceiling]);
 
   const packAim = () => {
@@ -302,7 +302,7 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
 
   const px = (u: number) => u * scale;
   const bubble = px(2) - 1;
-  const ceilingStyle = useAnimatedStyle(() => ({ height: ceiling.value * ROW_H * scale }));
+  const ceilingStyle = useAnimatedStyle(() => ({ transform: [{ translateY: (ceiling.value * ROW_H - H) * scale }] }));
   const gridStyle = useAnimatedStyle(() => ({ transform: [{ translateY: (ceiling.value - state.drop) * ROW_H * scale }] }));
   const cfg = DIFF[setup.difficulty];
 
@@ -321,14 +321,14 @@ function GotitasGame({ setup, paused, fx, onFinish, reducedMotion }: GameProps) 
                   {/* danger line */}
                   <View style={{ position: 'absolute', left: 0, right: 0, top: px(1 + DANGER_ROW * ROW_H - 1), borderTopWidth: 2, borderStyle: 'dashed', borderColor: palette.danger, opacity: 0.5 }} />
                   {/* ceiling */}
-                  <Animated.View style={[{ position: 'absolute', left: 0, right: 0, top: 0, backgroundColor: palette.grape, borderBottomWidth: 2, borderColor: palette.ink }, ceilingStyle]} />
+                  <Animated.View style={[{ position: 'absolute', left: 0, right: 0, top: 0, height: px(H), backgroundColor: palette.grape, borderBottomWidth: 2, borderColor: palette.ink }, ceilingStyle]} />
                   <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: px(W), height: px(H) }, gridStyle]}>
                     {state.grid.map((row, r) =>
                       row.map((v, c) => {
                         if (v < 0 || c >= rowLen(r)) return null;
                         const p = cellCenter(r, c, state.drop);
                         return (
-                          <Animated.View key={`${r}-${c}-${v}`} entering={reducedMotion ? undefined : ZoomIn.springify().damping(9)} style={{ position: 'absolute', left: px(p.x) - bubble / 2, top: px(p.y) - bubble / 2 }}>
+                          <Animated.View key={`${r}-${c}-${v}`} entering={reducedMotion ? undefined : ZoomIn.springify().damping(9).stiffness(220).mass(1)} style={{ position: 'absolute', left: px(p.x) - bubble / 2, top: px(p.y) - bubble / 2 }}>
                             <Droplet color={COLORS[v]} size={bubble} />
                           </Animated.View>
                         );

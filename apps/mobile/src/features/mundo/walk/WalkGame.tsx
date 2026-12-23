@@ -402,7 +402,7 @@ export function WalkGame({
           pointerEvents="none"
           style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.grape }}
         >
-          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(10)} style={{ alignItems: 'center', gap: 8 }}>
+          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(10).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 8 }}>
             <Text style={{ fontSize: 72, lineHeight: 84 }}>🌀</Text>
             <Text variant="h2" color={palette.cream} center>
               Viajando a {travel}…
@@ -427,7 +427,7 @@ export function WalkGame({
           }}
         >
           <Animated.View
-            entering={reduced ? undefined : ZoomIn.springify().damping(12)}
+            entering={reduced ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)}
             style={{
               width: '100%',
               maxWidth: 360,

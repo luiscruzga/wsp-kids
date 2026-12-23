@@ -98,7 +98,7 @@ export function TallerPlayer({ spec, gameId, onExit, onEdit, onResult }: { spec:
 
         {userPaused && !result && (
           <Animated.View entering={FadeIn.duration(150)} style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
-            <Animated.View entering={ZoomIn.springify().damping(15)} style={{ width: '100%', maxWidth: 340, gap: 12, padding: 22, borderRadius: radius.xl, borderWidth: 2, borderColor: c.border, backgroundColor: c.surface, boxShadow: `6px 6px 0px ${c.shadow}` }}>
+            <Animated.View entering={ZoomIn.springify().damping(15).stiffness(220).mass(1)} style={{ width: '100%', maxWidth: 340, gap: 12, padding: 22, borderRadius: radius.xl, borderWidth: 2, borderColor: c.border, backgroundColor: c.surface, boxShadow: `6px 6px 0px ${c.shadow}` }}>
               <Text style={{ fontSize: 48, lineHeight: 56 }} center>
                 ⏸️
               </Text>
@@ -116,7 +116,7 @@ export function TallerPlayer({ spec, gameId, onExit, onEdit, onResult }: { spec:
         {result && (
           <Animated.View entering={FadeIn.duration(180)} style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
             <Animated.View
-              entering={reducedMotion ? undefined : ZoomIn.springify().damping(13)}
+              entering={reducedMotion ? undefined : ZoomIn.springify().damping(13).stiffness(220).mass(1)}
               style={{ width: '100%', maxWidth: 360, gap: 10, padding: 22, borderRadius: radius.xl, borderWidth: 2, borderColor: c.border, backgroundColor: result.r.won ? palette.sunshine : c.surface, boxShadow: `6px 6px 0px ${c.shadow}` }}
             >
               <Text style={{ fontSize: 54, lineHeight: 64 }} center>

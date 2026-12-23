@@ -180,7 +180,7 @@ function Scene({ props }: { props: GameProps }) {
           const off = (k % 2) * (cell * 0.42);
           const offY = Math.floor(k / 2) * (cell * 0.42);
           return (
-            <Animated.View key={p.id} layout={reduced ? undefined : LinearTransition.springify().damping(14)} style={{ position: 'absolute', left: 4 + c * (cell + 4) + off, top: 4 + r * (cell + 4) + offY, zIndex: k === b.turn ? 2 : 1 }}>
+            <Animated.View key={p.id} layout={reduced ? undefined : LinearTransition.springify().damping(14).stiffness(220).mass(1)} style={{ position: 'absolute', left: 4 + c * (cell + 4) + off, top: 4 + r * (cell + 4) + offY, zIndex: k === b.turn ? 2 : 1 }}>
               <CritterArt look={CAST[p.id].look} mood={b.winner === k ? 'party' : k === b.turn ? 'happy' : 'idle'} size={cell * 0.58} />
             </Animated.View>
           );
@@ -189,7 +189,7 @@ function Scene({ props }: { props: GameProps }) {
 
       {b.phase === 'done' || b.winner !== null ? (
         <View style={{ alignItems: 'center', gap: 8 }}>
-          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(8)}>
+          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(8).stiffness(220).mass(1)}>
             <CritterArt look={CAST[PAWNS[b.winner ?? 0]!.id].look} mood="party" size={110} />
           </Animated.View>
           <Text variant="h2" center>

@@ -89,7 +89,7 @@ function Recipe({ r, idx, seed, pace, onDone }: { r: OrderItem; idx: number; see
   };
 
   return (
-    <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={{ gap: 12 }}>
+    <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={{ gap: 12 }}>
       <QuestionCard>
         <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -105,7 +105,7 @@ function Recipe({ r, idx, seed, pace, onDone }: { r: OrderItem; idx: number; see
         {done && <Sunburst size={300} style={{ position: 'absolute', top: -60, alignSelf: 'center' }} />}
         <Critter id="pompon" mood={done ? 'party' : c.lastWrong ? 'oops' : c.done ? 'happy' : 'idle'} size={80} react={`${c.done}-${c.mistakes}`} />
         {done ? (
-          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(8)}>
+          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(8).stiffness(220).mass(1)}>
             <Text style={{ fontSize: 80, lineHeight: 96 }}>{DISHES[idx % DISHES.length]}</Text>
           </Animated.View>
         ) : (

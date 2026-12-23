@@ -72,7 +72,7 @@ export default function TallerHub() {
 
   return (
     <Screen title="Taller de juegos" subtitle="Inventa, edita y juega tus propios juegos 🛠️" maxWidth={1000} back="/app/arcade">
-      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         <Card tint={palette.grape} lift={5} onPress={() => setIdeaOpen(true)} accessibilityLabel="Crear un juego con IA" style={{ flexGrow: 1, flexBasis: 280 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text style={{ fontSize: 44, lineHeight: 52 }}>🤖</Text>
@@ -132,7 +132,7 @@ export default function TallerHub() {
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
           {store.games.map((g, i) => (
-            <Animated.View key={g.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 50).springify().damping(16)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
+            <Animated.View key={g.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 50).springify().damping(16).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
               <Card lift={4}>
                 <View style={{ flexDirection: 'row', gap: 12 }}>
                   <GamePreview spec={g.spec} />
@@ -177,7 +177,7 @@ export default function TallerHub() {
       {tab === 'mine' && <SectionTitle title="Plantillas" subtitle="Juégalas o úsalas para partir tu propio juego" />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingBottom: 8, display: tab === 'mine' ? 'flex' : 'none' }}>
         {TEMPLATES.map((t, i) => (
-          <Animated.View key={t.title} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 45).springify().damping(16)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
+          <Animated.View key={t.title} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 45).springify().damping(16).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
             <Card lift={3}>
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <GamePreview spec={t} size={84} />

@@ -4,12 +4,13 @@
  * sliding walls, windmill) and small looping animations (waving flag, ripples, tunnel swirl).
  * All colors derive from `palette`.
  */
-import { memo, useEffect, type ReactNode } from 'react';
+import { memo, useContext, useEffect, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { palette } from '@/theme/tokens';
+import { IdlePaused } from '../../fx/anim';
 import { BALL_R, CUP_R, pointInPoly, type HoleDef, type Slider, type Spinner, type V } from './logic';
 
 /* ───────────────────────── colors ───────────────────────── */
@@ -554,7 +555,9 @@ export function SpinnerArt({ sp, px }: { sp: Spinner; px: number }) {
 /** One shared 0→1 clock for every looping decoration (flag, ripples, swirls). */
 export function useLoopClock(reducedMotion: boolean, ms = 2400) {
   const clock = useSharedValue(0);
+  const resting = useContext(IdlePaused);
   useEffect(() => {
+    if (resting) return;
     if (reducedMotion) {
       clock.value = 0.25;
       return;
@@ -562,7 +565,7 @@ export function useLoopClock(reducedMotion: boolean, ms = 2400) {
     clock.value = 0;
     clock.value = withRepeat(withTiming(1, { duration: ms, easing: Easing.linear }), -1, false);
     return () => cancelAnimation(clock);
-  }, [reducedMotion, ms, clock]);
+  }, [resting, reducedMotion, ms, clock]);
   return clock;
 }
 

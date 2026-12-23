@@ -269,7 +269,7 @@ export function Runner({ spec, seed, paused, reducedMotion, onFinish }: { spec: 
   });
 
   const px = (u: number) => u * scale;
-  const barStyle = useAnimatedStyle(() => ({ width: `${bar.value * 100}%` }));
+  const barStyle = useAnimatedStyle(() => ({ transform: [{ translateX: `${(bar.value - 1) * 100}%` }] }));
   const goal = spec.goal;
   const left = goal.type === 'tiempo' ? Math.max(0, goal.value - hud.sec) : 0;
 

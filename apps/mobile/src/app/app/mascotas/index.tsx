@@ -99,7 +99,7 @@ export default function Mascotas() {
                         list.map((s, i) => {
                           const pet = mine.get(s.id);
                           return (
-                            <Animated.View key={s.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 40).springify().damping(16)}>
+                            <Animated.View key={s.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 40).springify().damping(16).stiffness(220).mass(1)}>
                               <PetTile species={s} pet={pet} width={tileW} onPress={pet ? () => setDetail(pet.id) : undefined} />
                             </Animated.View>
                           );
@@ -133,7 +133,7 @@ export default function Mascotas() {
               </Card>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
                 {summary.data.eggs.map((egg, i) => (
-                  <Animated.View key={egg.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(15)} style={{ flexGrow: 1, flexBasis: 240 }}>
+                  <Animated.View key={egg.id} entering={reduced ? undefined : FadeInDown.delay(i * 70).springify().damping(15).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 240 }}>
                     <EggCard egg={egg} balance={balance} left={left} busy={open.isPending} onOpen={() => openEgg(egg.id)} />
                   </Animated.View>
                 ))}

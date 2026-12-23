@@ -21,7 +21,7 @@ export function QuickFinish({ onFinish, reducedMotion }: { onFinish: () => void;
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 8, alignItems: 'center', zIndex: 20, paddingHorizontal: 10 }}>
       <Animated.View
-        entering={reducedMotion ? undefined : FadeInDown.springify().damping(14)}
+        entering={reducedMotion ? undefined : FadeInDown.springify().damping(14).stiffness(220).mass(1)}
         style={{
           width: '100%',
           maxWidth: 440,

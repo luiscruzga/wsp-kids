@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useIsFocused } from 'expo-router';
 import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -13,6 +13,8 @@ import { palette } from '@/theme/tokens';
 export default function FriendTienditaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const reduced = useReducedMotion();
+  // the street stops when another screen covers it
+  const focused = useIsFocused();
   const catalog = useTycoonCatalog().data;
   const q = useUserTycoon(id);
   const state = q.data;
@@ -42,7 +44,7 @@ export default function FriendTienditaScreen() {
               </View>
             </View>
           </Card>
-          <ShopScene catalog={catalog} state={state} reducedMotion={!!reduced} />
+          <ShopScene catalog={catalog} state={state} reducedMotion={!!reduced || !focused} />
           <StageSteps catalog={catalog} stage={state.stage} />
           {!state.owned.length && <EmptyState emoji="🛒" title={`${first ?? 'Tu amigo'} recién parte con su carrito`} message="¡Vuelve pronto a ver cómo crece!" />}
         </>

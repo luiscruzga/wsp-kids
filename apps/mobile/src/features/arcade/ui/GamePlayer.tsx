@@ -14,7 +14,7 @@ import { trackPlay } from '@/features/progress/track';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { fx, makeGameFx, preloadSfx } from '../fx';
-import { Backdrop } from '../fx/anim';
+import { Backdrop, IdlePaused } from '../fx/anim';
 import { FxLayer } from '../fx/FxLayer';
 import { juice } from '../fx/juice';
 import { newSeed } from '../rng';
@@ -181,7 +181,9 @@ export function GamePlayer({ def, continueSaved }: { def: GameDef; continueSaved
         ) : setup ? (
           <FxLayer reducedMotion={reducedMotion}>
             {!def.arena && <Backdrop reducedMotion={reducedMotion} colors={[def.color, palette.sunshine, palette.sky, palette.bubblegum]} />}
-            <Game key={runKey} setup={setup} resume={resume} onSave={onSave} onFinish={onFinish} paused={paused} fx={gameFx} reducedMotion={reducedMotion} />
+            <IdlePaused.Provider value={paused}>
+              <Game key={runKey} setup={setup} resume={resume} onSave={onSave} onFinish={onFinish} paused={paused} fx={gameFx} reducedMotion={reducedMotion} />
+            </IdlePaused.Provider>
           </FxLayer>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }}>
@@ -199,7 +201,7 @@ export function GamePlayer({ def, continueSaved }: { def: GameDef; continueSaved
         {userPaused && !result && (
           <Animated.View entering={FadeIn.duration(150)} style={[StyleSheet.absoluteFill, { backgroundColor: c.overlay, alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
             <Animated.View
-              entering={ZoomIn.springify().damping(15)}
+              entering={ZoomIn.springify().damping(15).stiffness(220).mass(1)}
               style={{ width: '100%', maxWidth: 340, gap: 12, padding: 22, borderRadius: radius.xl, borderWidth: 2, borderColor: c.border, backgroundColor: c.surface, boxShadow: `6px 6px 0px ${c.shadow}` }}
             >
               <Text style={{ fontSize: 48, lineHeight: 56 }} center>

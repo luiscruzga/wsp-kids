@@ -106,7 +106,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
               return (
                 <Animated.View
                   key={`b${b}`}
-                  entering={reducedMotion ? undefined : ZoomIn.springify().damping(12)}
+                  entering={reducedMotion ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)}
                   accessibilityLabel={`Cuadrito de ${players[o].name}`}
                   style={{
                     position: 'absolute',

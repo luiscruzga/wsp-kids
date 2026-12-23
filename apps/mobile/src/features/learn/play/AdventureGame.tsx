@@ -125,7 +125,7 @@ export default function AdventureGame({ pack, seed, paused, missed, onFinish, me
           </Pill>
         </View>
         {s.phase === 'stageClear' && (
-          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(12)}>
+          <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)}>
             <Feedback ok text={`¡Venciste a ${monster.name}! +20 🪙`} sub="¡Sigue así, la próxima zona te espera!" />
           </Animated.View>
         )}

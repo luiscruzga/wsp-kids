@@ -112,7 +112,7 @@ function TimeUp() {
   return (
     <Animated.View entering={FadeIn.duration(400)} style={[StyleSheet.absoluteFill, { backgroundColor: c.bg, zIndex: 2000 }]}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 32, paddingHorizontal: 18, gap: 16, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
-        <Animated.View entering={ZoomIn.springify().damping(12)} style={{ alignItems: 'center', gap: 6 }}>
+        <Animated.View entering={ZoomIn.springify().damping(12).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 6 }}>
           <Text style={{ fontSize: 76, lineHeight: 90 }}>😴</Text>
           <Text variant="h1" center>
             ¡Se acabó el tiempo de hoy!

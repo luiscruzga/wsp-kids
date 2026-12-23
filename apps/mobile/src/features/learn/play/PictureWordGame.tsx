@@ -58,7 +58,7 @@ function Scene({ props }: { props: GameProps }) {
   return (
     <View style={{ gap: 12 }} onLayout={onLayout}>
       <GameHud index={s.index} total={s.items.length} streak={s.streak} coins={s.coins} />
-      <Animated.View key={s.index} entering={reduced ? undefined : FadeInDown.springify().damping(15)} style={{ borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.mint, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Animated.View key={s.index} entering={reduced ? undefined : FadeInDown.springify().damping(15).stiffness(220).mass(1)} style={{ borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.mint, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Critter id="teacher" mood={mood} size={78} react={`${s.index}-${s.phase}-${s.tries}`} />
         <View style={{ flex: 1, alignItems: 'center', gap: 6 }}>
           {item.mode === 'listen' ? (

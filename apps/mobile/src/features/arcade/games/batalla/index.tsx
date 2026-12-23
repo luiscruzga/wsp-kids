@@ -210,8 +210,8 @@ export function Board({ state, dispatch, chat, players, canAct, fx, reducedMotio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.key]);
 
-  const aimAt = (w: { x: number; y: number }) => {
-    if (!me) return;
+  const aimNow = (w: { x: number; y: number }) => {
+    if (!me || !canThrow) return;
     if (wdef.aim === 'target') {
       setTarget({ x: clamp(w.x, 10, W - 10), y: clamp(w.y, 0, H) });
       return;
@@ -221,9 +221,37 @@ export function Board({ state, dispatch, chat, players, canAct, fx, reducedMotio
     const dy = me.y - BR - w.y;
     const a = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
     const p = Math.round(clamp(Math.hypot(dx, dy) / 2.2, 5, 100));
-    setAim({ a, p });
+    setAim((x) => (x.a === a && x.p === p ? x : { a, p }));
     if ((dx >= 0 ? 1 : -1) !== me.face) dispatch({ t: 'face', dir: dx >= 0 ? 1 : -1 });
   };
+
+  // A finger sends 60–240 moves per second and each one recalculates the flight: 30 per second look the same.
+  const aiming = useRef<{ next: { x: number; y: number } | null; timer: ReturnType<typeof setTimeout> | null }>({ next: null, timer: null });
+  const latestAim = useRef(aimNow);
+  useEffect(() => {
+    latestAim.current = aimNow;
+  });
+  const aimAt = (w: { x: number; y: number }) => {
+    const q = aiming.current;
+    if (q.timer) {
+      q.next = w;
+      return;
+    }
+    latestAim.current(w);
+    const tick = () => {
+      const next = q.next;
+      q.next = null;
+      q.timer = next ? setTimeout(tick, 33) : null;
+      if (next) latestAim.current(next);
+    };
+    q.timer = setTimeout(tick, 33);
+  };
+  useEffect(() => {
+    const q = aiming.current;
+    return () => {
+      if (q.timer) clearTimeout(q.timer);
+    };
+  }, []);
 
   const fire = () => {
     if (!canThrow || !usable(weapon)) return;

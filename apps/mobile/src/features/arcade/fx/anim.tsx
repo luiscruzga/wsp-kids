@@ -3,8 +3,8 @@
  * count-up numbers. All driven by Reanimated on the UI thread; everything respects reduced
  * motion.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -31,6 +31,9 @@ import { juice } from './juice';
  * squash: impact; stretch: launch; jump: hop with stretch/squash; wobble: shake no-no; pop: grow
  * and settle; hit: knockback + flash-like shrink.
  */
+/** `true` while the game is paused: endless animations stop, so a paused game costs no battery. */
+export const IdlePaused = createContext(false);
+
 export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotion?: boolean } = {}) {
   const sysReduced = useReducedMotion();
   const reduced = opts.reducedMotion ?? sysReduced;
@@ -40,12 +43,13 @@ export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotio
   const tx = useSharedValue(0);
   const rot = useSharedValue(0);
   const idle = useSharedValue(0);
+  const resting = useContext(IdlePaused);
 
   useEffect(() => {
-    if (reduced || !opts.idle || opts.idle === 'none') return;
+    if (resting || reduced || !opts.idle || opts.idle === 'none') return;
     idle.set(withRepeat(withTiming(1, { duration: opts.idle === 'bob' ? 900 : 1600, easing: Easing.inOut(Easing.sin) }), -1, true));
     return () => cancelAnimation(idle);
-  }, [reduced, opts.idle, idle]);
+  }, [resting, reduced, opts.idle, idle]);
 
   const idleKind = opts.idle ?? 'none';
   const style = useAnimatedStyle(() => {
@@ -56,7 +60,8 @@ export function useJuicy(opts: { idle?: 'bob' | 'breathe' | 'none'; reducedMotio
     };
   });
 
-  const spring = { damping: 6, stiffness: 320 };
+  // `mass` is explicit: Reanimated 4 changed the default from 1 to 4, which makes the same spring ring 4 times longer
+  const spring = { damping: 6, stiffness: 320, mass: 1, energyThreshold: 1e-5 };
   return {
     style,
     squash(k = 0.28) {
@@ -146,7 +151,7 @@ export function JuicyPressable({
   const { theme } = useTheme();
   const p = useSharedValue(0);
   const s = useSharedValue(1);
-  const anim = useAnimatedStyle(() => ({ transform: [{ translateX: p.value * lift }, { translateY: p.value * lift }, { scale: s.value }], boxShadow: `${lift * (1 - p.value)}px ${lift * (1 - p.value)}px 0px ${theme.colors.shadow}` }));
+  const anim = useAnimatedStyle(() => ({ transform: [{ translateX: p.value * lift }, { translateY: p.value * lift }, { scale: s.value }] }));
   return (
     <Pressable
       onPress={() => {
@@ -158,14 +163,16 @@ export function JuicyPressable({
         s.set(withTiming(0.94, { duration: 60 }));
       }}
       onPressOut={() => {
-        p.set(withSpring(0, { damping: 8, stiffness: 300 }));
-        s.set(withSequence(withTiming(1.06, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 300 })));
+        p.set(withSpring(0, { damping: 8, stiffness: 300, mass: 1 }));
+        s.set(withSequence(withTiming(1.06, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 300, mass: 1 })));
       }}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
     >
+      {/* the hard shadow is its own still view: animating `boxShadow` forces a full tree commit per frame */}
+      {!disabled && <View pointerEvents="none" style={{ position: 'absolute', left: lift, top: lift, right: -lift, bottom: -lift, borderRadius: r, backgroundColor: theme.colors.shadow }} />}
       <Animated.View style={[{ borderRadius: r, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: bg ?? theme.colors.surface, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1 }, style, anim]}>{children}</Animated.View>
     </Pressable>
   );
@@ -176,8 +183,8 @@ export function JuicyPressable({
 const SHAPES = ['●', '★', '▲', '◆', '✦', '●', '★', '♥'];
 
 function Floater({ i, w, h, color, reduced }: { i: number; w: number; h: number; color: string; reduced: boolean }) {
-  const t = useSharedValue(0);
   const seed = (i * 7919) % 97;
+  const t = useSharedValue(reduced ? (seed % 10) / 10 : 0);
   useEffect(() => {
     if (reduced) return;
     t.set(withDelay((seed * 61) % 2000, withRepeat(withTiming(1, { duration: 7000 + seed * 90, easing: Easing.inOut(Easing.sin) }), -1, true)));
@@ -194,13 +201,17 @@ function Floater({ i, w, h, color, reduced }: { i: number; w: number; h: number;
   );
 }
 
-/** Slow drifting candy shapes behind a game. Cheap: ~12 views, UI-thread loops. */
+/**
+ * Candy shapes behind a game. They drift on web; on phones they stay still: an endless animation keeps the
+ * screen redrawing at 60 fps (battery and heat) even while the kid is just thinking.
+ */
 export function Backdrop({ count = 12, colors, reducedMotion }: { count?: number; colors?: string[]; reducedMotion?: boolean }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const still = Platform.OS !== 'web' || !!reducedMotion;
   const list = colors ?? [palette.tangerine, palette.sky, palette.mint, palette.bubblegum, palette.grape, palette.sunshine];
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      {size.w > 0 && Array.from({ length: count }, (_, i) => <Floater key={i} i={i} w={size.w} h={size.h} color={list[i % list.length]} reduced={!!reducedMotion} />)}
+      {size.w > 0 && Array.from({ length: count }, (_, i) => <Floater key={i} i={i} w={size.w} h={size.h} color={list[i % list.length]} reduced={still} />)}
     </View>
   );
 }
@@ -211,7 +222,7 @@ export function StarBurst({ color = palette.sunshine, size = 260, reducedMotion 
   const spin = useSharedValue(0);
   const grow = useSharedValue(0);
   useEffect(() => {
-    grow.set(withSpring(1, { damping: 10, stiffness: 120 }));
+    grow.set(withSpring(1, { damping: 10, stiffness: 120, mass: 1 }));
     if (!reducedMotion) spin.set(withRepeat(withTiming(1, { duration: 9000, easing: Easing.linear }), -1, false));
     return () => cancelAnimation(spin);
   }, [reducedMotion, spin, grow]);

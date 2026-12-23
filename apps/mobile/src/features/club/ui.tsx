@@ -55,7 +55,7 @@ export function XpBar({ value, max, color, delay = 0, height = 12 }: { value: nu
   const share = max > 0 ? Math.max(value > 0 ? 0.04 : 0, Math.min(1, value / max)) : 0;
   const t = useSharedValue(reduced ? share : 0);
   useEffect(() => {
-    t.value = reduced ? share : withDelay(delay, withSpring(share, { damping: 14, stiffness: 90 }));
+    t.value = reduced ? share : withDelay(delay, withSpring(share, { damping: 14, stiffness: 90, mass: 1 }));
   }, [share, delay, reduced, t]);
   const fill = useAnimatedStyle(() => ({ width: `${t.value * 100}%` }));
   return (

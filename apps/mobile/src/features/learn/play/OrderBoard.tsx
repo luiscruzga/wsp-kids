@@ -98,7 +98,7 @@ export function OrderBoard({ items, seed, letters, onDone, explanation, advanceM
           </Text>
         )}
         {shown.map((t, i) => (
-          <Animated.View key={`${t}-${i}`} layout={reduced ? undefined : LinearTransition.springify().damping(18)}>
+          <Animated.View key={`${t}-${i}`} layout={reduced ? undefined : LinearTransition.springify().damping(18).stiffness(220).mass(1)}>
             {chip(t, status === 'reveal' ? palette.mint : slotColor(i), status === 'reveal' ? undefined : () => unplace(placed[i]!), i + 1)}
           </Animated.View>
         ))}

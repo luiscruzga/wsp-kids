@@ -20,7 +20,7 @@ const ROUNDS = 4;
 function Balloon({ wrong, popped }: { wrong: number; popped: boolean }) {
   const reduced = useReducedMotion();
   const scale = popped ? 0.35 : 1 - (wrong / HANGMAN_LIVES) * 0.5;
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: reduced ? scale : withSpring(scale, { damping: 10 }) }] }));
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: reduced ? scale : withSpring(scale, { damping: 10, stiffness: 200, mass: 1 }) }] }));
   const color = popped ? palette.sand : wrong >= 4 ? palette.danger : wrong >= 2 ? palette.sunshine : palette.bubblegum;
   return (
     <View style={{ height: 170, alignItems: 'center', justifyContent: 'flex-end' }} accessibilityLabel={`Globo: quedan ${HANGMAN_LIVES - wrong} intentos`}>

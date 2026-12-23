@@ -100,7 +100,7 @@ export function QuickShareFab() {
     })
     .onEnd((e) => {
       const toLeft = x.value + SIZE / 2 + e.velocityX * 0.1 < width / 2;
-      x.set(withSpring(toLeft ? MARGIN : width - SIZE - MARGIN, { damping: 16, stiffness: 180 }));
+      x.set(withSpring(toLeft ? MARGIN : width - SIZE - MARGIN, { damping: 16, stiffness: 180, mass: 1 }));
       scale.set(withSpring(1));
       scheduleOnRN(save, toLeft ? 'l' : 'r', y.value / height);
     });

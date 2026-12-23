@@ -52,7 +52,7 @@ function Question({ api, session, people, d }: { api: CallGameApi; session: Game
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 10, paddingBottom: 6, flexGrow: 1, justifyContent: 'center' }}>
-      <Animated.View key={d.idx} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14)} style={{ alignSelf: 'center', width: '100%', maxWidth: 640, padding: 16, gap: 6, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, boxShadow: `4px 4px 0px ${palette.ink}` }}>
+      <Animated.View key={d.idx} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14).stiffness(220).mass(1)} style={{ alignSelf: 'center', width: '100%', maxWidth: 640, padding: 16, gap: 6, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.cream, boxShadow: `4px 4px 0px ${palette.ink}` }}>
         <Text variant="tiny" color={palette.ink2}>
           {d.pack.emoji} {d.pack.title.toUpperCase()} · {d.q.topic ?? d.pack.grade}
         </Text>

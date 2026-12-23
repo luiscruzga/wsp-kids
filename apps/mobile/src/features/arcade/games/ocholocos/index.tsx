@@ -129,7 +129,7 @@ export function Board({ state, dispatch, players, myPlayerIndex, canAct, reduced
             </Text>
           </View>
           <View style={{ alignItems: 'center', gap: 4 }}>
-            <Animated.View key={topCard} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14)}>
+            <Animated.View key={topCard} entering={reducedMotion ? undefined : ZoomIn.springify().damping(14).stiffness(220).mass(1)}>
               <FxSpot immediate when={state.last?.kind === 'play'} effect={topCard % 13 === 7 ? 'confetti' : 'ring'} color={players[state.last?.by ?? 0]?.color} anim="squash" reducedMotion={reducedMotion}>
                 <CardView card={topCard} width={pileW} />
               </FxSpot>

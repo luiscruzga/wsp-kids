@@ -85,7 +85,7 @@ export default function MundoHub() {
           <Button label="Nuevo mundo" icon={Plus} size="sm" onPress={startNew} />
         </View>
       }>
-      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
+      <Animated.View entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)}>
         <Card tint={palette.sunshine} lift={5}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={{ width: 64, height: 64, borderRadius: radius.lg, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.mint, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-5deg' }] }}>
@@ -126,7 +126,7 @@ export default function MundoHub() {
         {store.loaded &&
           cardW > 0 &&
           store.worlds.map((w, i) => (
-            <Animated.View key={w.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 55).springify().damping(16)} style={{ width: cardW }}>
+            <Animated.View key={w.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 10) * 55).springify().damping(16).stiffness(220).mass(1)} style={{ width: cardW }}>
               <Card padded={false}>
                 <Pressable onPress={() => open(w.id)} accessibilityRole="button" accessibilityLabel={`Abrir el mundo ${w.name}`} style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
                   <View style={{ height: cardW * 0.72, borderTopLeftRadius: radius.lg - 2, borderTopRightRadius: radius.lg - 2, overflow: 'hidden', backgroundColor: candy[i % candy.length], alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderColor: theme.colors.border }}>

@@ -72,9 +72,10 @@ function FlipSprite({ frame, slot, size, scale, children }: { frame: SharedValue
     const b = frame.value;
     const k = BUFFER_HEADER + slot * SPRITE_STRIDE;
     const s = b[k + 2] ?? 0;
+    if (s <= 0) return { opacity: 0 };
     return {
-      opacity: s > 0 ? 1 : 0,
-      transform: [{ translateX: (b[k] ?? 0) * scale - px / 2 }, { translateY: (b[k + 1] ?? 0) * scale - px / 2 }, { rotate: `${b[k + 3] ?? 0}rad` }, { scaleX: s > 0 ? (b[k + 4] === 1 ? -s : s) : 0.001 }, { scaleY: s > 0 ? s : 0.001 }],
+      opacity: 1,
+      transform: [{ translateX: (b[k] ?? 0) * scale - px / 2 }, { translateY: (b[k + 1] ?? 0) * scale - px / 2 }, { rotate: `${b[k + 3] ?? 0}rad` }, { scaleX: b[k + 4] === 1 ? -s : s }, { scaleY: s }],
     };
   });
   return <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: px, height: px, alignItems: 'center', justifyContent: 'center' }, style]}>{children}</Animated.View>;
@@ -82,14 +83,16 @@ function FlipSprite({ frame, slot, size, scale, children }: { frame: SharedValue
 
 /** Fishing line from the boat to the hook (reads the hook slot). */
 function Line({ frame, scale }: { frame: SharedValue<number[]>; scale: number }) {
+  const full = H * scale;
   const style = useAnimatedStyle(() => {
     const b = frame.value;
     const k = BUFFER_HEADER + SLOT_HOOK * SPRITE_STRIDE;
     const top = BOAT_Y * scale;
     const h = Math.max(0, (b[k + 1] ?? 0) * scale - top - 1.5 * scale);
-    return { height: h, transform: [{ translateX: (b[k] ?? 0) * scale - 1 }, { translateY: top }] };
+    // stretched with scaleY (from its center): animating `height` would relayout the tree every frame
+    return { transform: [{ translateX: (b[k] ?? 0) * scale - 1 }, { translateY: top + (h - full) / 2 }, { scaleY: Math.max(0.001, h / full) }] };
   });
-  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: 2, backgroundColor: palette.ink }, style]} />;
+  return <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width: 2, height: full, backgroundColor: palette.ink }, style]} />;
 }
 
 /* ───────────── one round ───────────── */

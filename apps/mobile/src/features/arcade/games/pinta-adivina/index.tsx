@@ -189,7 +189,7 @@ function PintaGame({ setup, paused, fx, onFinish }: GameProps) {
   if (phase === 'peek') {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <Animated.View entering={ZoomIn.springify().damping(12)} style={{ alignItems: 'center', gap: 12, padding: 24, width: '100%', maxWidth: 380, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sunshine, boxShadow: `6px 6px 0px ${theme.colors.shadow}` }}>
+        <Animated.View entering={ZoomIn.springify().damping(12).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 12, padding: 24, width: '100%', maxWidth: 380, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sunshine, boxShadow: `6px 6px 0px ${theme.colors.shadow}` }}>
           <Text variant="small" color={palette.ink}>
             🤫 SOLO TÚ, {players[drawer].name.toUpperCase()}
           </Text>
@@ -241,7 +241,7 @@ function PintaGame({ setup, paused, fx, onFinish }: GameProps) {
         )}
         {(phase === 'guess' || phase === 'reveal') && (
           <Animated.View entering={FadeIn.duration(180)} style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(30,27,46,0.45)', borderRadius: radius.lg, padding: 14 }}>
-            <Animated.View entering={ZoomIn.springify().damping(13)} style={{ width: '100%', maxWidth: 380, gap: 10, padding: 18, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, boxShadow: `5px 5px 0px ${theme.colors.shadow}`, alignItems: 'center' }}>
+            <Animated.View entering={ZoomIn.springify().damping(13).stiffness(220).mass(1)} style={{ width: '100%', maxWidth: 380, gap: 10, padding: 18, borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, boxShadow: `5px 5px 0px ${theme.colors.shadow}`, alignItems: 'center' }}>
               {phase === 'guess' ? (
                 <>
                   <Text variant="h2" center>

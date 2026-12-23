@@ -35,7 +35,7 @@ export function FriendsCreations({ kind, onOpen, onRemix, remixing }: { kind: Cr
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {items.map((c, i) => (
-          <Animated.View key={c.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 50).springify().damping(16)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
+          <Animated.View key={c.id} entering={reduced ? undefined : FadeInDown.delay(Math.min(i, 8) * 50).springify().damping(16).stiffness(220).mass(1)} style={{ flexGrow: 1, flexBasis: 300, maxWidth: 494 }}>
             <Card lift={4}>
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <View style={{ width: 92, height: 92, borderRadius: radius.md, borderWidth: 2, borderColor: palette.ink, backgroundColor: candy[i % candy.length], overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>

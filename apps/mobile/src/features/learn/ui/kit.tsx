@@ -25,7 +25,7 @@ export function BigStars({ value }: { value: number }) {
   return (
     <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end' }} accessibilityLabel={`${value} de 3 estrellas`}>
       {[0, 1, 2].map((i) => (
-        <Animated.View key={i} entering={reduced ? undefined : ZoomIn.delay(250 + i * 220).springify().damping(9)} style={{ transform: [{ translateY: i === 1 ? -10 : 0 }] }}>
+        <Animated.View key={i} entering={reduced ? undefined : ZoomIn.delay(250 + i * 220).springify().damping(9).stiffness(220).mass(1)} style={{ transform: [{ translateY: i === 1 ? -10 : 0 }] }}>
           <Star size={i === 1 ? 64 : 50} color={palette.ink} fill={i < value ? palette.sunshine : palette.sand} strokeWidth={2} />
         </Animated.View>
       ))}
@@ -103,7 +103,7 @@ export function OptionButton({ label, index, state = 'idle', onPress, disabled, 
 export function Feedback({ ok, text, sub }: { ok: boolean; text: string; sub?: string | null }) {
   const { theme } = useTheme();
   return (
-    <Animated.View entering={ok ? ZoomIn.springify().damping(11) : FadeIn.duration(160)} style={[styles.feedback, { backgroundColor: ok ? palette.mint : theme.colors.notice, borderColor: theme.colors.border, boxShadow: ok ? `3px 3px 0px ${theme.colors.shadow}` : undefined }]} accessibilityLiveRegion="polite">
+    <Animated.View entering={ok ? ZoomIn.springify().damping(11).stiffness(220).mass(1) : FadeIn.duration(160)} style={[styles.feedback, { backgroundColor: ok ? palette.mint : theme.colors.notice, borderColor: theme.colors.border, boxShadow: ok ? `3px 3px 0px ${theme.colors.shadow}` : undefined }]} accessibilityLiveRegion="polite">
       <Text variant="bodyBold" color={palette.ink}>
         {text}
       </Text>
@@ -176,7 +176,7 @@ export function useShake(trigger: unknown) {
   const x = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    x.value = withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.5, { duration: 110 }), withSpring(0, { damping: 8 }));
+    x.value = withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.5, { duration: 110 }), withSpring(0, { damping: 8, stiffness: 200, mass: 1 }));
   }, [reduced, trigger, x]);
   return useAnimatedStyle(() => ({ transform: [{ translateX: x.value * 5 }, { rotate: `${x.value * 1.5}deg` }] }));
 }

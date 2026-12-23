@@ -119,7 +119,7 @@ export default function DetectiveGame({ pack, seed, onFinish, me }: GameProps) {
       {!!clues.length && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {clues.map((c, i) => (
-            <Animated.View key={`${c}-${i}`} entering={reduced ? undefined : ZoomIn.springify().damping(12)} style={{ maxWidth: 180, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.cream, transform: [{ rotate: i % 2 ? '2deg' : '-2deg' }] }}>
+            <Animated.View key={`${c}-${i}`} entering={reduced ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)} style={{ maxWidth: 180, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.cream, transform: [{ rotate: i % 2 ? '2deg' : '-2deg' }] }}>
               <Text variant="tiny" color={palette.ink} numberOfLines={2}>
                 📌 {c}
               </Text>
@@ -127,7 +127,7 @@ export default function DetectiveGame({ pack, seed, onFinish, me }: GameProps) {
           ))}
         </ScrollView>
       )}
-      <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={{ gap: 12 }}>
+      <Animated.View key={index} entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={{ gap: 12 }}>
         {step.kind === 'quiz' ? (
           <>
             <QuestionCard color={palette.cream}>

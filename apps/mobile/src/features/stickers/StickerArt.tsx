@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { memo, useEffect } from 'react';
 import { Text as RNText, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -421,12 +422,13 @@ function EmojiBase({ spec }: { spec: Extract<StickerArtSpec, { t: 'emoji' }> }) 
 function useLoop(anim: StickerAnim | undefined, enabled: boolean) {
   const v = useSharedValue(0);
   const reduced = useReducedMotion();
-  const on = enabled && !!anim && !reduced;
+  // the chat stays mounted under a game or another screen: don't animate what nobody sees
+  const on = useIsFocused() && enabled && !!anim && !reduced;
   useEffect(() => {
     if (!on) return;
     const d = anim === 'spin' ? 2600 : anim === 'float' ? 1400 : anim === 'shake' ? 90 : 520;
     if (anim === 'spin') v.value = withRepeat(withTiming(1, { duration: d, easing: Easing.linear }), -1, false);
-    else if (anim === 'pop') v.value = withRepeat(withSequence(withSpring(1, { damping: 4, stiffness: 260 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 160 })), -1, false);
+    else if (anim === 'pop') v.value = withRepeat(withSequence(withSpring(1, { damping: 4, stiffness: 260, mass: 1 }), withTiming(1, { duration: 700 }), withTiming(0, { duration: 160 })), -1, false);
     else if (anim === 'shake') v.value = withRepeat(withSequence(withTiming(1, { duration: d }), withTiming(-1, { duration: d }), withTiming(1, { duration: d }), withTiming(0, { duration: d }), withTiming(0, { duration: 900 })), -1, false);
     else v.value = withRepeat(withTiming(1, { duration: d, easing: Easing.inOut(Easing.quad) }), -1, true);
     return () => cancelAnimation(v);

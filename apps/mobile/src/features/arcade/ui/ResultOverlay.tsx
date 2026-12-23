@@ -25,7 +25,7 @@ function Podium({ players, ranking, reducedMotion }: { players: PlayerProfile[];
           idx === undefined ? (
             <View key={place} style={{ width: 92 }} />
           ) : (
-            <Animated.View key={place} entering={reducedMotion ? FadeIn : FadeInUp.delay((3 - place) * 180).springify().damping(14)} style={{ width: 92, alignItems: 'center', gap: 4 }}>
+            <Animated.View key={place} entering={reducedMotion ? FadeIn : FadeInUp.delay((3 - place) * 180).springify().damping(14).stiffness(220).mass(1)} style={{ width: 92, alignItems: 'center', gap: 4 }}>
               {place === 1 && <Text style={{ fontSize: 26, lineHeight: 30 }}>👑</Text>}
               <Text style={{ fontSize: 38, lineHeight: 44 }}>{players[idx].emoji}</Text>
               <Text variant="small" numberOfLines={1} center style={{ maxWidth: 90 }}>
@@ -73,7 +73,7 @@ function Stars({ n }: { n: number }) {
   return (
     <View style={{ flexDirection: 'row', gap: 6, justifyContent: 'center' }} accessible accessibilityLabel={`${n} de 3 estrellas`}>
       {[0, 1, 2].map((i) => (
-        <Animated.View key={i} entering={ZoomIn.delay(250 + i * 180).springify().damping(10)}>
+        <Animated.View key={i} entering={ZoomIn.delay(250 + i * 180).springify().damping(10).stiffness(220).mass(1)}>
           <Text style={{ fontSize: 40, lineHeight: 48, opacity: i < n ? 1 : 0.25 }}>⭐</Text>
         </Animated.View>
       ))}
@@ -121,7 +121,7 @@ export function ResultOverlay({
     <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay, alignItems: 'center', justifyContent: 'center', padding: 16 }]}>
       {celebrate && <Confetti seed={setup.seed} reducedMotion={reducedMotion} />}
       <Animated.View
-        entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(15)}
+        entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(15).stiffness(220).mass(1)}
         style={{
           width: '100%',
           maxWidth: 440,

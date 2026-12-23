@@ -111,7 +111,7 @@ function Scorecard({ s, players, onDone }: { s: GolfState; players: PlayerProfil
   return (
     <Animated.View entering={FadeIn.duration(200)} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(30,27,46,0.5)', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
       <Animated.View
-        entering={ZoomIn.springify().damping(14)}
+        entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)}
         style={{ maxWidth: 520, width: '100%', maxHeight: '100%', borderRadius: radius.xl, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, boxShadow: `5px 5px 0px ${theme.colors.shadow}`, overflow: 'hidden' }}
       >
         <View style={{ backgroundColor: palette.sunshine, borderBottomWidth: 2, borderColor: palette.ink, paddingVertical: 10, alignItems: 'center' }}>
@@ -194,7 +194,7 @@ function Caddie({ x, y, size, mood, say, fieldW, fieldH, bodyStyle }: { x: numbe
       {say ? (
         <Animated.View
           key={say}
-          entering={ZoomIn.springify().damping(14)}
+          entering={ZoomIn.springify().damping(14).stiffness(220).mass(1)}
           pointerEvents="none"
           style={{ position: 'absolute', left, bottom: clamp(fieldH - (y - size / 2) + 2, 4, fieldH - 30), width: bw, alignItems: 'center' }}
         >
@@ -313,7 +313,7 @@ function HoleLabel({ emoji, name }: { emoji: string; name: string }) {
 
 function ResultCard({ result, players, multi }: { result: HoleResult; players: PlayerProfile[]; multi: boolean }) {
   return (
-    <Animated.View pointerEvents="none" entering={ZoomIn.springify().damping(12)} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+    <Animated.View pointerEvents="none" entering={ZoomIn.springify().damping(12).stiffness(220).mass(1)} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ alignItems: 'center', gap: 2, paddingHorizontal: 18, paddingVertical: 12, borderRadius: radius.xl, borderWidth: 2, borderColor: palette.ink, backgroundColor: result.good ? palette.sunshine : palette.cream, boxShadow: `4px 4px 0px ${palette.ink}` }}>
         <Text style={{ fontSize: 40, lineHeight: 48 }}>{result.emoji}</Text>
         <Text variant="h3" color={palette.ink} center>

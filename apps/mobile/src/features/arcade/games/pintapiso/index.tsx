@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 
 import { palette } from '@/theme/tokens';
@@ -7,6 +8,11 @@ import { CritterLayer, ParticleLayer } from '../fiesta-common/Scene';
 import * as sim from './sim';
 
 const ROUNDS = { label: 'Rondas', options: [{ value: '1', label: '1 ronda' }, { value: '3', label: 'Mejor de 3' }, { value: '5', label: '5 rondas' }], default: '3' };
+
+/** One floor tile: only the ones that change color render again. */
+const Tile = memo(function Tile({ size, color }: { size: number; color: string }) {
+  return <View style={{ width: size, height: size, backgroundColor: color, borderWidth: 0.5, borderColor: 'rgba(30,27,46,0.18)' }} />;
+});
 
 function Scene({ frame, players, scale, hud }: SceneProps) {
   const tiles = typeof hud.extra === 'string' ? hud.extra : '';
@@ -19,18 +25,7 @@ function Scene({ frame, players, scale, hud }: SceneProps) {
           const owner = ch && ch !== '.' ? Number(ch) : -1;
           const r = Math.floor(t / sim.GRID);
           const c = t % sim.GRID;
-          return (
-            <View
-              key={t}
-              style={{
-                width: cell,
-                height: cell,
-                backgroundColor: owner >= 0 ? players[owner]?.color : (r + c) % 2 ? palette.sand : palette.cream,
-                borderWidth: 0.5,
-                borderColor: 'rgba(30,27,46,0.18)',
-              }}
-            />
-          );
+          return <Tile key={t} size={cell} color={(owner >= 0 ? players[owner]?.color : undefined) ?? ((r + c) % 2 ? palette.sand : palette.cream)} />;
         })}
       </View>
       <CritterLayer frame={frame} players={players} scale={scale} critterFirst={sim.SLOT.critters} ringFirst={sim.SLOT.rings} diameter={8} />

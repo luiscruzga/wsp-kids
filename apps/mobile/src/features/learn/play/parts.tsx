@@ -46,7 +46,7 @@ export function SpeakButton({ text, lang = 'es-CL', size = 36 }: { text: string;
 export function AskCard({ item, color, compact, children }: { item: QuizItem; color?: string; compact?: boolean; children?: React.ReactNode }) {
   const reduced = useReducedMotion();
   return (
-    <Animated.View key={item.id + item.prompt} entering={reduced ? undefined : FadeInDown.springify().damping(16)}>
+    <Animated.View key={item.id + item.prompt} entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)}>
       <QuestionCard color={color} style={compact ? { padding: 12 } : undefined}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
           <View style={{ flex: 1, gap: 4 }}>
@@ -99,7 +99,7 @@ export function YayBanner({ text, sub }: { text: string; sub?: string | null }) 
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   return (
-    <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(10)} style={{ alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 8, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.mint, boxShadow: `3px 3px 0px ${theme.colors.shadow}`, alignItems: 'center' }} accessibilityLiveRegion="polite">
+    <Animated.View entering={reduced ? undefined : ZoomIn.springify().damping(10).stiffness(220).mass(1)} style={{ alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 8, borderRadius: radius.lg, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.mint, boxShadow: `3px 3px 0px ${theme.colors.shadow}`, alignItems: 'center' }} accessibilityLiveRegion="polite">
       <Text variant="h2" color={palette.ink}>
         {text}
       </Text>

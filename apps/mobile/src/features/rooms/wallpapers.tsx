@@ -4,9 +4,10 @@
  */
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from 'expo-router';
 import { memo, useEffect, useMemo } from 'react';
 import { StyleSheet, Text as RNText, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import type { Wallpaper } from '@/lib/api-types';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -130,13 +131,17 @@ function Particle({ index, kind, items, width, height }: { index: number; kind: 
   const r2 = rand(index + 101);
   const r3 = rand(index + 202);
   const p = useSharedValue(0);
+  // the chat stays mounted under a game or another screen: don't animate what nobody sees
+  const focused = useIsFocused();
   const rising = kind === 'bubbles' || kind === 'hearts' || kind === 'balloons';
   const twinkle = kind === 'stars' || kind === 'fireflies' || kind === 'galaxy';
   const duration = twinkle ? 1800 + r2 * 2600 : 6000 + r2 * 9000;
 
   useEffect(() => {
+    if (!focused) return;
     p.value = withDelay(r3 * duration, withRepeat(twinkle ? withSequence(withTiming(1, { duration: duration / 2 }), withTiming(0, { duration: duration / 2 })) : withTiming(1, { duration, easing: Easing.linear }), -1, false));
-  }, [p, duration, r3, twinkle]);
+    return () => cancelAnimation(p);
+  }, [p, duration, r3, twinkle, focused]);
 
   const x0 = r1 * width;
   const y0 = r3 * height;

@@ -89,7 +89,7 @@ export default function TriviaGame({ pack, seed, paused, missed, ids, challenge,
           🐢 Modo tranquilo: sin reloj, piensa con calma
         </Text>
       )}
-      <Animated.View key={s.index} entering={reduced ? undefined : FadeInDown.springify().damping(16)} style={[{ gap: 12 }, shake]}>
+      <Animated.View key={s.index} entering={reduced ? undefined : FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={[{ gap: 12 }, shake]}>
         <QuestionCard>
           <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
             <View style={{ flex: 1, gap: 4 }}>

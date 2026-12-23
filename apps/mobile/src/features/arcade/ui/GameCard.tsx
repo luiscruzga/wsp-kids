@@ -31,8 +31,8 @@ export function bestLabel(def: GameDef, stats?: GameStats): string | null {
 }
 
 /** Card art: the game's own animated character, or its emoji with a gentle wiggle. */
-function Thumb({ def, size, index }: { def: GameDef; size: number; index: number }) {
-  const reduced = useReducedMotion();
+function Thumb({ def, size, index, still }: { def: GameDef; size: number; index: number; still: boolean }) {
+  const reduced = useReducedMotion() || still;
   const t = useSharedValue(0);
   useEffect(() => {
     if (reduced || def.thumb) return;
@@ -47,7 +47,7 @@ function Thumb({ def, size, index }: { def: GameDef; size: number; index: number
   return <Animated.Text style={[{ fontSize: size, lineHeight: size * 1.2 }, style]}>{def.emoji}</Animated.Text>;
 }
 
-export function GameCard({ def, width, stats, saved, onPress, onContinue, index = 0 }: { def: GameDef; width: number; stats?: GameStats; saved?: boolean; onPress: () => void; onContinue?: () => void; index?: number }) {
+export function GameCard({ def, width, stats, saved, onPress, onContinue, index = 0, still = false }: { def: GameDef; width: number; stats?: GameStats; saved?: boolean; onPress: () => void; onContinue?: () => void; index?: number; /** No idle animation. */ still?: boolean }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const best = bestLabel(def, stats);
@@ -71,7 +71,7 @@ export function GameCard({ def, width, stats, saved, onPress, onContinue, index 
       <View style={{ backgroundColor: def.color, height: art + 34, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: c.border }}>
         <View pointerEvents="none" style={{ position: 'absolute', left: -10, bottom: -14, width: art * 0.9, height: art * 0.9, borderRadius: art, backgroundColor: 'rgba(255,255,255,0.22)' }} />
         <View pointerEvents="none" style={{ position: 'absolute', right: 14, top: 10, width: art * 0.35, height: art * 0.35, borderRadius: art, backgroundColor: 'rgba(255,255,255,0.28)' }} />
-        <Thumb def={def} size={art} index={index} />
+        <Thumb def={def} size={art} index={index} still={still} />
         {def.isNew && !saved && (
           <View style={{ position: 'absolute', top: 8, left: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 2, borderColor: palette.ink, backgroundColor: palette.danger, transform: [{ rotate: '-6deg' }], boxShadow: `2px 2px 0px ${palette.ink}` }}>
             <Text variant="tiny" color={palette.cream}>

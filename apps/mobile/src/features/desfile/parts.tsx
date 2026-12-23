@@ -50,7 +50,7 @@ export function Runway({ config, skinUrl, label, size, color = palette.bubblegum
 
   useEffect(() => {
     // a new model walks in: little pop + hello
-    if (!reduced) pop.set(withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 240 })));
+    if (!reduced) pop.set(withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, { damping: 7, stiffness: 240, mass: 1 })));
     let n = 0;
     const first = setTimeout(() => setEmote({ name: 'saludar', nonce: Date.now() }), 350);
     const loop = reduced
@@ -107,8 +107,8 @@ function Star({ on, index, nonce, size, onPress, disabled }: { on: boolean; inde
   const r = useSharedValue(0);
   useEffect(() => {
     if (!nonce || !on) return;
-    s.value = withDelay(index * 55, withSequence(withTiming(1.55, { duration: 110 }), withSpring(1, { damping: 5, stiffness: 260 })));
-    r.value = withDelay(index * 55, withSequence(withTiming(-18, { duration: 90 }), withSpring(0, { damping: 5, stiffness: 220 })));
+    s.value = withDelay(index * 55, withSequence(withTiming(1.55, { duration: 110 }), withSpring(1, { damping: 5, stiffness: 260, mass: 1 })));
+    r.value = withDelay(index * 55, withSequence(withTiming(-18, { duration: 90 }), withSpring(0, { damping: 5, stiffness: 220, mass: 1 })));
   }, [nonce, on, index, s, r]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: s.value }, { rotate: `${r.value}deg` }] }));
   return (
@@ -175,7 +175,7 @@ export function Podium({ data, reduced, onPick }: { data: ParadePodium; reduced:
       {order.map((p) => {
         const step = STEP[p.rank - 1]!;
         return (
-          <Animated.View key={p.entry.id} entering={reduced ? undefined : FadeInDown.delay((3 - p.rank) * 220).springify().damping(11)} style={{ alignItems: 'center', gap: 6, flex: 1, maxWidth: 130 }}>
+          <Animated.View key={p.entry.id} entering={reduced ? undefined : FadeInDown.delay((3 - p.rank) * 220).springify().damping(11).stiffness(220).mass(1)} style={{ alignItems: 'center', gap: 6, flex: 1, maxWidth: 130 }}>
             <Pressable onPress={onPick ? () => onPick(p.entry) : undefined} accessibilityRole="button" accessibilityLabel={`Puesto ${p.rank}: ${p.entry.user?.displayName ?? 'Peque'}`} style={{ alignItems: 'center', gap: 4 }}>
               <Text style={{ fontSize: p.rank === 1 ? 30 : 24, lineHeight: p.rank === 1 ? 36 : 30 }}>{step.medal}</Text>
               <Avatar uri={p.entry.user?.avatarUrl} name={p.entry.user?.displayName} size={p.rank === 1 ? 64 : 52} ring={p.entry.mine ? palette.tangerine : undefined} />

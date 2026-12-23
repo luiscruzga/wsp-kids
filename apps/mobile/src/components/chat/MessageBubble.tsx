@@ -145,7 +145,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
 
   if (m.kind === 'parent_notice') {
     return (
-      <Animated.View entering={FadeInUp.springify().damping(15)} style={{ alignSelf: 'center', maxWidth: 460, width: '92%', marginVertical: 8 }}>
+      <Animated.View entering={FadeInUp.springify().damping(15).stiffness(220).mass(1)} style={{ alignSelf: 'center', maxWidth: 460, width: '92%', marginVertical: 8 }}>
         <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: radius.lg, borderWidth: 2, borderStyle: 'dashed', borderColor: c.border, backgroundColor: c.notice }}>
           <Megaphone size={22} color={c.text} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -162,7 +162,7 @@ export const MessageBubble = memo(function MessageBubble({ message: m, mine, sho
     const who = m.sender?.displayName ?? 'Alguien';
     const bs = buzzStyleOf(m.meta?.buzzStyle);
     return (
-      <Animated.View entering={FadeInUp.springify().damping(12)} style={{ alignSelf: 'center', marginVertical: 6 }}>
+      <Animated.View entering={FadeInUp.springify().damping(12).stiffness(220).mass(1)} style={{ alignSelf: 'center', marginVertical: 6 }}>
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: bs.color, borderWidth: 2, borderColor: palette.ink, boxShadow: `2px 2px 0px ${palette.ink}`, transform: [{ rotate: '-1.5deg' }] }}>
           <Text variant="bodyBold" color={palette.ink}>
             {bs.emoji} {mine ? `¡${bs.mine}!` : `¡${who} ${parentView ? bs.verb.replace(/^te /, '') : bs.verb}!`}

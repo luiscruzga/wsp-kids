@@ -52,7 +52,7 @@ function RoomRow({ room, meId, index }: { room: Room; meId?: string; index: numb
   const friendPresence = room.kind === 'direct' ? presence.get(others[0]?.id) : undefined;
   const subLine = room.kind === 'direct' ? (activityText(friendPresence) ?? statusLine(others[0]?.statusMessage)) : null;
   return (
-    <Animated.View entering={FadeInDown.delay(Math.min(index, 10) * 40).springify().damping(16)}>
+    <Animated.View entering={FadeInDown.delay(Math.min(index, 10) * 40).springify().damping(16).stiffness(220).mass(1)}>
       <Pressable
         onPress={() => router.push(`/app/chats/${room.id}`)}
         accessibilityRole="button"

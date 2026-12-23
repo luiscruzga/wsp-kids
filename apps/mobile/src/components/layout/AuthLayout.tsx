@@ -26,7 +26,7 @@ function ArtPanel() {
         {BUBBLES.map((b, i) => (
           <Animated.View
             key={b.text}
-            entering={FadeInRight.delay(200 + i * 180).springify().damping(13)}
+            entering={FadeInRight.delay(200 + i * 180).springify().damping(13).stiffness(220).mass(1)}
             style={{
               position: 'absolute',
               top: b.top as any,
@@ -78,7 +78,7 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: insets.top + 56, paddingBottom: insets.bottom + 28, paddingHorizontal: 24 }}
         >
-          <Animated.View entering={FadeInDown.springify().damping(16)} style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: 20 }}>
+          <Animated.View entering={FadeInDown.springify().damping(16).stiffness(220).mass(1)} style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: 20 }}>
             {!wide && (
               <View style={{ alignItems: 'center', gap: 8 }}>
                 <Logo size={72} animated />

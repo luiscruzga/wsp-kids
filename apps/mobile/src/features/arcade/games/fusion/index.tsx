@@ -25,13 +25,13 @@ function TileView({ tile, r, c, cell, gap, reducedMotion }: { tile: FusionTile; 
     y.value = withTiming(r * (cell + gap), { duration: d });
   }, [r, c, cell, gap, reducedMotion, x, y]);
   useEffect(() => {
-    if (tile.merged && !reducedMotion) s.value = withSequence(withTiming(1, { duration: 90 }), withTiming(1.18, { duration: 90 }), withSpring(1, { damping: 12 }));
+    if (tile.merged && !reducedMotion) s.value = withSequence(withTiming(1, { duration: 90 }), withTiming(1.18, { duration: 90 }), withSpring(1, { damping: 12, stiffness: 200, mass: 1 }));
   }, [tile.v, tile.merged, reducedMotion, s]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }, { scale: s.value }] }));
   const info = creature(tile.v);
   return (
     <Animated.View
-      entering={tile.fresh && !reducedMotion ? ZoomIn.delay(90).springify().damping(14) : undefined}
+      entering={tile.fresh && !reducedMotion ? ZoomIn.delay(90).springify().damping(14).stiffness(220).mass(1) : undefined}
       accessible
       accessibilityLabel={`${info.name}, nivel ${tile.v}`}
       style={[

@@ -74,7 +74,7 @@ function Burst({ x, y, emoji, big }: { x: number; y: number; emoji: string; big:
   const pop = useSharedValue(0);
   useEffect(() => {
     ring.set(withTiming(1, { duration: 500, easing: Easing.out(Easing.quad) }));
-    pop.set(withSequence(withSpring(1, { damping: 7, stiffness: 260 }), withDelay(250, withTiming(0, { duration: 250 }))));
+    pop.set(withSequence(withSpring(1, { damping: 7, stiffness: 260, mass: 1 }), withDelay(250, withTiming(0, { duration: 250 }))));
   }, [pop, ring]);
   const ringStyle = useAnimatedStyle(() => ({ opacity: 1 - ring.value, transform: [{ scale: 0.2 + ring.value * (big ? 2.4 : 1.6) }] }));
   const popStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, pop.value * 1.5), transform: [{ scale: 0.3 + pop.value * (big ? 1.3 : 0.9) }, { translateY: -10 * pop.value }] }));
@@ -163,7 +163,7 @@ export function FxStage({ children, style }: { children: ReactNode; style?: Styl
     [remove],
   );
   const onArrive = useCallback(() => {
-    bump.set(withSequence(withTiming(1, { duration: 90 }), withSpring(0, { damping: 6 })));
+    bump.set(withSequence(withTiming(1, { duration: 90 }), withSpring(0, { damping: 6, stiffness: 200, mass: 1 })));
     learnFx.coin();
   }, [bump]);
 
@@ -221,7 +221,7 @@ export function StreakFlame({ streak }: { streak: number }) {
   const flick = useSharedValue(0);
   useEffect(() => {
     if (reduced || streak < 2) return;
-    pulse.set(withSequence(withTiming(1, { duration: 120 }), withSpring(0, { damping: 5 })));
+    pulse.set(withSequence(withTiming(1, { duration: 120 }), withSpring(0, { damping: 5, stiffness: 200, mass: 1 })));
   }, [pulse, reduced, streak]);
   useEffect(() => {
     if (reduced || streak < 3) return;
@@ -272,7 +272,7 @@ export function useWobble(trigger: unknown) {
   const r = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    r.set(withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.6, { duration: 110 }), withSpring(0, { damping: 8 })));
+    r.set(withSequence(withTiming(-1, { duration: 90 }), withTiming(1, { duration: 120 }), withTiming(-0.6, { duration: 110 }), withSpring(0, { damping: 8, stiffness: 200, mass: 1 })));
   }, [reduced, trigger, r]);
   return useAnimatedStyle(() => ({ transform: [{ rotate: `${r.value * 3}deg` }, { translateX: r.value * 5 }] }));
 }
@@ -283,7 +283,7 @@ export function usePop(trigger: unknown, amount = 0.15) {
   const s = useSharedValue(0);
   useEffect(() => {
     if (reduced || !trigger) return;
-    s.set(withSequence(withTiming(1, { duration: 110 }), withSpring(0, { damping: 6 })));
+    s.set(withSequence(withTiming(1, { duration: 110 }), withSpring(0, { damping: 6, stiffness: 200, mass: 1 })));
   }, [reduced, trigger, s]);
   return useAnimatedStyle(() => ({ transform: [{ scale: 1 + s.value * amount }] }));
 }

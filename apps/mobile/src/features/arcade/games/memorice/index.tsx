@@ -20,7 +20,7 @@ function MemoCard({ emoji, up, matched, wrong, hinted, ownerColor, size, onPress
   const { ref: anchorRef, ...anchor } = useAnchor();
   const first = useRef(true);
   useEffect(() => {
-    flip.value = reducedMotion ? withTiming(up ? 1 : 0, { duration: 0 }) : withSpring(up ? 1 : 0, { damping: 16, stiffness: 200 });
+    flip.value = reducedMotion ? withTiming(up ? 1 : 0, { duration: 0 }) : withSpring(up ? 1 : 0, { damping: 16, stiffness: 200, mass: 1 });
   }, [up, reducedMotion, flip]);
   useEffect(() => {
     if (first.current) return;
@@ -80,9 +80,9 @@ function PreviewBar({ ms, reducedMotion }: { ms: number; reducedMotion: boolean 
   useEffect(() => {
     w.value = withTiming(0, { duration: ms, easing: Easing.linear });
   }, [ms, w]);
-  const bar = useAnimatedStyle(() => ({ width: `${w.value * 100}%` }));
+  const bar = useAnimatedStyle(() => ({ transform: [{ translateX: `${(w.value - 1) * 100}%` }] }));
   return (
-    <Animated.View entering={reducedMotion ? undefined : ZoomIn.springify().damping(12)} style={{ alignSelf: 'center', width: '100%', maxWidth: 360, gap: 4, padding: 8, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sunshine, boxShadow: `3px 3px 0px ${theme.colors.shadow}` }}>
+    <Animated.View entering={reducedMotion ? undefined : ZoomIn.springify().damping(12).stiffness(220).mass(1)} style={{ alignSelf: 'center', width: '100%', maxWidth: 360, gap: 4, padding: 8, borderRadius: radius.md, borderWidth: 2, borderColor: theme.colors.border, backgroundColor: palette.sunshine, boxShadow: `3px 3px 0px ${theme.colors.shadow}` }}>
       <Text variant="bodyBold" center color={palette.ink}>
         👀 ¡Mira bien y memoriza!
       </Text>

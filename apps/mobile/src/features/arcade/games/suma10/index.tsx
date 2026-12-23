@@ -191,7 +191,7 @@ function Suma10Game({ setup, resume, onSave, onFinish, paused, fx, reducedMotion
         {pop && (
           <Animated.View
             key={pop.key}
-            entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12)}
+            entering={reducedMotion ? FadeIn : ZoomIn.springify().damping(12).stiffness(220).mass(1)}
             exiting={FadeOut.duration(200)}
             pointerEvents="none"
             style={{ position: 'absolute', top: 12, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.lg, borderWidth: 2, borderColor: c.border, backgroundColor: palette.mint, boxShadow: `3px 3px 0px ${c.shadow}` }}

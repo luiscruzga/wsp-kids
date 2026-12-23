@@ -100,7 +100,7 @@ export function Board({ state, dispatch, players, canAct, reducedMotion, fx }: T
                     {who >= 0 && (
                       <Animated.View
                         key={`${i}-${p}-${state.moves}`}
-                        entering={state.last?.to === i && !reducedMotion ? ZoomIn.springify().damping(13) : undefined}
+                        entering={state.last?.to === i && !reducedMotion ? ZoomIn.springify().damping(13).stiffness(220).mass(1) : undefined}
                         style={{
                           width: cell * 0.8,
                           height: cell * 0.8,
