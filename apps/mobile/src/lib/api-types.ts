@@ -90,7 +90,16 @@ export interface ChildSettings {
   canBuzz?: boolean;
   /** true ⇒ the kid can share videos and links with preview (off until an adult turns it on) */
   canLinks?: boolean;
+  /** Blocks: chats and friends (messages and calls) closed for the kid, and chat / games / the whole app paused. */
+  blockedRoomIds?: string[];
+  blockedFriendIds?: string[];
+  chatBlocked?: boolean;
+  gamesBlocked?: boolean;
+  appBlocked?: boolean;
 }
+
+/** Why something is closed for the kid (`Room.blocked`, and `details.scope` of a 403 `blocked`). */
+export type BlockScope = 'app' | 'chat' | 'games' | 'room' | 'friend';
 
 export type LinkPlatform = 'youtube' | 'tiktok' | 'instagram' | 'spotify' | 'roblox';
 
@@ -389,6 +398,8 @@ export interface Room {
   members: User[];
   lastMessage: Message | null;
   unreadCount: number;
+  /** Paused by the kid's adults (then no last message, unread count or call); null = open. */
+  blocked?: BlockScope | null;
   /** where the "Mensajes no leídos" divider goes */
   myLastReadAt?: string | null;
   activeCall: Call | null;
@@ -495,6 +506,8 @@ export interface SyncState {
   incomingCalls: (Call & { roomName: string })[];
   /** comunicados from the last 15 min I haven't heard yet (played out loud by AnnouncementCenter) */
   announcements?: LiveAnnouncement[];
+  /** kids: what their adults paused right now */
+  blocks?: { app: boolean; chat: boolean; games: boolean; roomIds: string[]; friendIds: string[] } | null;
   serverTime: string;
 }
 

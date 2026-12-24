@@ -15,6 +15,7 @@ import { inQuietHours } from '../lib/time.js';
 import { deleteUserAccount, soleChildrenOf } from '../services/account.js';
 import { getSettings, settingsMap, usersMap } from '../services/access.js';
 import { latestPending, tickUsage, usageToday } from '../services/screen-time.js';
+import { blockedRooms } from '../services/blocks.js';
 import { reconcileCalls } from '../services/call-presence.js';
 import { CALL_MAX_AGE_MS } from '../services/rooms.js';
 import { applyProfilePatch, NAME_MAX_KID, pendingNameRequest, toProfileChange } from '../services/profile.js';
@@ -185,14 +186,16 @@ meRoutes.get('/sync', async (c) => {
   let incomingCalls: unknown[] = [];
   let unreadMessages = 0;
   if (roomIds.length) {
-    const roomRows = await db.select({ id: rooms.id, updatedAt: rooms.updatedAt }).from(rooms).where(inArray(rooms.id, roomIds));
+    const roomRows = await db.select().from(rooms).where(inArray(rooms.id, roomIds));
+    const closed = user.role === 'child' ? await blockedRooms(db, user.id, roomRows) : new Map();
+    const openIds = roomIds.filter((id) => !closed.has(id));
     const unread = await db
       .select({ roomId: messages.roomId, n: count() })
       .from(messages)
       .innerJoin(roomMembers, and(eq(roomMembers.roomId, messages.roomId), eq(roomMembers.userId, user.id)))
       .where(
         and(
-          inArray(messages.roomId, roomIds),
+          inArray(messages.roomId, openIds),
           sql`${messages.senderId} is distinct from ${user.id}`,
           sql`${messages.createdAt} > coalesce(${roomMembers.lastReadAt}, ${roomMembers.joinedAt})`,
         ),
@@ -204,7 +207,7 @@ meRoutes.get('/sync', async (c) => {
     const open = await db
       .select()
       .from(calls)
-      .where(and(inArray(calls.roomId, roomIds), isNull(calls.endedAt), gt(calls.startedAt, new Date(Date.now() - CALL_MAX_AGE_MS))));
+      .where(and(inArray(calls.roomId, openIds), isNull(calls.endedAt), gt(calls.startedAt, new Date(Date.now() - CALL_MAX_AGE_MS))));
     const endedNow = await reconcileCalls(db, open);
     const live = open.filter((o) => !endedNow.has(o.id));
     const liveParts = live.length
@@ -225,7 +228,7 @@ meRoutes.get('/sync', async (c) => {
       .select({ call: calls, roomName: rooms.name })
       .from(calls)
       .innerJoin(rooms, eq(rooms.id, calls.roomId))
-      .where(and(inArray(calls.roomId, roomIds), isNull(calls.endedAt), gt(calls.startedAt, recent), ne(calls.startedBy, user.id)));
+      .where(and(inArray(calls.roomId, openIds), isNull(calls.endedAt), gt(calls.startedAt, recent), ne(calls.startedBy, user.id)));
     if (active.length) {
       const parts = await db.select().from(callParticipants).where(inArray(callParticipants.callId, active.map((a) => a.call.id)));
       const starters = await usersMap(db, active.map((a) => a.call.startedBy ?? ''));
@@ -248,9 +251,11 @@ meRoutes.get('/sync', async (c) => {
     remainingSeconds: number | null;
     pendingRequest: boolean;
   } | null = null;
+  let blocks: { app: boolean; chat: boolean; games: boolean; roomIds: string[]; friendIds: string[] } | null = null;
   if (user.role === 'child') {
     const s = await getSettings(db, user.id);
-    await tickUsage(db, user.id); // the app polls /sync while in foreground: this is the usage tick
+    blocks = { app: s.appBlocked, chat: s.chatBlocked, games: s.gamesBlocked, roomIds: s.blockedRoomIds, friendIds: s.blockedFriendIds };
+    if (!s.appBlocked) await tickUsage(db, user.id); // the app polls /sync while in foreground: this is the usage tick
     const u = await usageToday(db, user.id);
     limits = {
       minutesToday: Math.floor(u.usedSeconds / 60),
@@ -281,6 +286,7 @@ meRoutes.get('/sync', async (c) => {
     incomingCalls,
     announcements: await pendingAnnouncements(db, user, roomIds, c.get('origin')),
     limits,
+    blocks,
     serverTime: new Date().toISOString(),
   });
 });

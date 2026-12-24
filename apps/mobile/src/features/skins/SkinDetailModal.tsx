@@ -70,7 +70,7 @@ export function SkinDetailModal({ skin, onClose }: { skin: Skin | null; onClose:
           <View style={{ gap: 8 }}>
             <Text variant="small">¿A qué chat la mandas?</Text>
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              {(rooms.data ?? []).map((r) => (
+              {(rooms.data ?? []).filter((r) => !r.blocked).map((r) => (
                 <Chip
                   key={r.id}
                   label={`${r.emoji} ${r.name}`}

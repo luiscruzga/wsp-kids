@@ -7,6 +7,7 @@ import { Avatar, Button, Card, EmptyState, Screen, SkeletonList, Text, TextField
 import { post, useFriends, useMe } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import type { Friend, Room } from '@/lib/api-types';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { FamilyGroupCard } from '@/features/family/FamilyGroupCard';
 import { IconPicker } from '@/features/rooms/IconPicker';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
@@ -22,9 +23,10 @@ export default function NewRoom() {
   const me = useMe();
   const isKid = me.data?.role === 'child';
   const kidFriends = useFriends();
+  const blocks = useKidBlocks();
   // adults: one-on-one chats with each of their kids (GET /v1/friends needs childId for them)
   const friends = isKid
-    ? kidFriends
+    ? { isLoading: kidFriends.isLoading, data: kidFriends.data?.filter((f) => f.family || !blocks.friend(f.user.id)) }
     : { isLoading: me.isLoading, data: (me.data?.children ?? []).map((k): Friend => ({ friendshipId: k.id, user: k, since: k.createdAt, family: true })) };
   const canGroup = isKid && me.data?.settings?.canCreateRooms !== false;
   const [selected, setSelected] = useState<string[]>([]);

@@ -34,6 +34,7 @@ export function Composer({
   onSendArcade,
   onPickImage,
   canImages,
+  canGames = true,
   disabledReason,
   onCreatePoll,
   onShareLink,
@@ -52,6 +53,8 @@ export function Composer({
   onSendArcade?: (g: ArcadeGame) => void;
   onPickImage: (camera: boolean) => void;
   canImages: boolean;
+  /** false when the kid's adults paused the games */
+  canGames?: boolean;
   disabledReason?: string | null;
   // ── chat extras ──
   onCreatePoll?: () => void;
@@ -136,7 +139,7 @@ export function Composer({
         <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 6, rowGap: 12, paddingVertical: 14, paddingHorizontal: 6, borderBottomWidth: 2, borderBottomColor: c.borderSoft }}>
           {canImages && action('Galería', ImagePlus, '#4DA8FF', () => onPickImage(false))}
           {canImages && Platform.OS !== 'web' && action('Cámara', Camera, '#2EC4A6', () => onPickImage(true))}
-          {action('Juego', Gamepad2, '#FFC83D', () => setGames(true))}
+          {canGames && action('Juego', Gamepad2, '#FFC83D', () => setGames(true))}
           {action('Sticker', Smile, '#FF7AA8', () => setStickers(true))}
           {onSendGif && action('GIF', ImagePlay, '#A6E22E', () => setGifs(true))}
           {onAnnounce && action('Comunicado', Megaphone, '#FFC83D', onAnnounce)}

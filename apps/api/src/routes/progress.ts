@@ -15,6 +15,7 @@ import { offsetOf, paged } from '../lib/pagination.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { addDays, isoDay } from '../lib/time.js';
 import { approvedFriendIds, childIdsOf, requireChildOf, usersMap } from '../services/access.js';
+import { assertFriendsOpen, assertRoomOpen } from '../services/blocks.js';
 import { assertKidCanUse } from '../services/messages.js';
 import {
   activeChallenges,
@@ -409,6 +410,7 @@ progressRoutes.post('/progress/dares', rateLimit('dares', 10, 60_000), async (c)
   const score = input.score ?? stat.best;
   if (score > stat.best) throw badRequest('Solo puedes retar con un puntaje que ya conseguiste');
   await assertKidCanUse(db, user);
+  await assertFriendsOpen(db, user, [input.friendId]);
   // direct room (created like POST /rooms does for 1 friend)
   const key = [user.id, input.friendId].sort().join(':');
   let [room] = await db.select().from(rooms).where(eq(rooms.directKey, key)).limit(1);
@@ -421,6 +423,7 @@ progressRoutes.post('/progress/dares', rateLimit('dares', 10, 60_000), async (c)
       .returning();
     if (!room) [room] = await db.select().from(rooms).where(eq(rooms.directKey, key)).limit(1);
   }
+  await assertRoomOpen(db, user, room!);
   await db.insert(roomMembers).values([user.id, input.friendId].map((userId) => ({ roomId: room!.id, userId }))).onConflictDoNothing();
   const [msg] = await db
     .insert(messages)

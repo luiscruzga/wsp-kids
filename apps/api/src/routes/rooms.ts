@@ -9,6 +9,7 @@ import { assertAllowedImageUrl, ownMediaIdFromUrl } from '../lib/image-url.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { markAnnouncementHeard, sendAnnouncement } from '../services/announcements.js';
 import { approvedFriendIds, getSettings, isParentOf, parentIdsOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { assertFriendsOpen } from '../services/blocks.js';
 import { ensureFamilyGroup, familyGroupOf, familyMembers } from '../services/family.js';
 import { sendMessage } from '../services/messages.js';
 import { buildRooms, listMessages, searchMessages } from '../services/rooms.js';
@@ -118,6 +119,7 @@ roomRoutes.post('/rooms', rateLimit('rooms-create', 20, 60_000), async (c) => {
     } else {
       const friends = new Set(await approvedFriendIds(db, user.id));
       if (memberIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+      await assertFriendsOpen(db, user, memberIds);
     }
   }
   const iconUrl = input.iconUrl ? assertAllowedImageUrl(input.iconUrl, c.get('origin'), 'del ícono') : null;
@@ -189,6 +191,7 @@ roomRoutes.post('/rooms/:id/members', async (c) => {
   const input = await body(c, z.object({ userIds: z.array(zId).min(1).max(30) }));
   const friends = new Set(await approvedFriendIds(db, user.id));
   if (input.userIds.some((id) => !friends.has(id))) throw forbidden('Solo puedes invitar a amigos aprobados por tus papás');
+  await assertFriendsOpen(db, user, input.userIds);
   const current = new Set(await roomMemberIds(db, room.id));
   const toAdd = input.userIds.filter((id) => !current.has(id));
   if (toAdd.length) {

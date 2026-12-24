@@ -6,6 +6,7 @@ import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar, Button, EmptyState, PandiLoader, Text, useToast } from '@/components/ui';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { FiltersPanel } from '@/features/call/filters/FiltersPanel';
 import { useVideoFilters } from '@/features/call/filters/useVideoFilters';
 import { GameHud } from '@/features/call/games/ui/GameHud';
@@ -87,14 +88,18 @@ export default function CallScreen() {
 
   const video = (token?.call.kind ?? kind) === 'video';
   const call = useLiveKitCall({ url: token?.url, token: token?.token, video, hidden });
+  const { games: gamesPaused } = useKidBlocks();
   const [autoPicker, setAutoPicker] = useState((games === '1' || games === 'dibujo') && !listen);
   useEffect(() => {
-    if (autoPicker && call.status === 'connected') {
+    if (gamesPaused) setAutoPicker(false);
+    else if (autoPicker && call.status === 'connected') {
       setAutoPicker(false);
       setPickerOpen(true);
     }
-  }, [autoPicker, call.status]);
-  const game = useCallGame(call.room, hidden);
+  }, [autoPicker, call.status, gamesPaused]);
+  const callGame = useCallGame(call.room, hidden);
+  // games paused by the kid's adults: they stay in the call and just see the faces
+  const game = gamesPaused ? { ...callGame, session: null } : callGame;
   const gameSid = game.session?.sid;
   // every new game opens full screen
   useEffect(() => {
@@ -393,7 +398,7 @@ export default function CallScreen() {
           {!hidden && video && (
             <CallBtn onPress={() => setPanel(panel === 'filters' ? null : 'filters')} label="Filtros" bg={panel === 'filters' ? palette.bubblegum : '#3B3752'} size={btnSize} icon={Sparkles} dark={panel === 'filters'} />
           )}
-          {!hidden && (
+          {!hidden && !gamesPaused && (
             <CallBtn
               onPress={() => (game.session ? toast.show({ title: 'Ya hay un juego en curso 🎲', message: game.isHost ? 'Termínalo para elegir otro.' : 'Espera a que termine o únete.', tone: 'info' }) : void homework.guard(() => setPickerOpen(true), 'un juego en la llamada'))}
               label="Juegos"

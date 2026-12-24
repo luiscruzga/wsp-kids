@@ -7,14 +7,14 @@
  */
 import { router, usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Hourglass, MessageCircle, Phone, Video } from 'lucide-react-native';
+import { Hourglass } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppModal, Avatar, Button, Card, IconButton, Text } from '@/components/ui';
-import { useFamilyChat } from '@/features/family/useFamilyChat';
+import { AppModal, Button, Text } from '@/components/ui';
+import { FamilyCard } from '@/features/family/FamilyCard';
 import { SosButton } from '@/features/SosButton';
 import { useMe, useRooms, useSync } from '@/hooks/queries';
 import { formatCountdown } from '@/lib/format';
@@ -69,38 +69,6 @@ function Pill({ seconds, onPress }: { seconds: number; onPress: () => void }) {
         </Pressable>
       </Animated.View>
     </Animated.View>
-  );
-}
-
-/** With time up, the kid can still write to or call their adults (family chats are always open). */
-function FamilyCard() {
-  const me = useMe();
-  const familyChat = useFamilyChat();
-  const adults = me.data?.parents ?? [];
-  if (!adults.length) return null;
-  return (
-    <Card tint={palette.mint}>
-      <View style={{ gap: 10 }}>
-        <Text variant="h3" color={palette.ink}>
-          Habla con tu familia 🏠
-        </Text>
-        {adults.map((p) => (
-          <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <View style={{ flex: 1, minWidth: 140, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Avatar uri={p.avatarUrl} name={p.displayName} size={40} />
-              <Text variant="bodyBold" color={palette.ink} numberOfLines={1} style={{ flexShrink: 1 }}>
-                {p.displayName}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <IconButton variant="secondary" label={`Chatear con ${p.displayName}`} icon={MessageCircle} onPress={() => familyChat.chat(p.id)} />
-              <IconButton variant="secondary" label={`Llamar a ${p.displayName}`} icon={Phone} onPress={() => familyChat.call(p.id, 'voice')} />
-              <IconButton variant="secondary" label={`Videollamada con ${p.displayName}`} icon={Video} onPress={() => familyChat.call(p.id, 'video')} />
-            </View>
-          </View>
-        ))}
-      </View>
-    </Card>
   );
 }
 

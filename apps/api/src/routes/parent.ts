@@ -35,6 +35,7 @@ import { notifyUsers } from '../services/push.js';
 import { purchaseDtos, formatClp } from '../services/purchases.js';
 import { buildRooms, listMessages } from '../services/rooms.js';
 import { toAlert, toMessage, toSettings, toUser } from '../services/serialize.js';
+import { dropBlockedCalls } from '../services/call-presence.js';
 import { buildSummary } from '../services/summary.js';
 import { playList, playReport } from '../services/play-report.js';
 import { deleteUserAccount } from '../services/account.js';
@@ -284,6 +285,11 @@ parentRoutes.put('/children/:id/settings', async (c) => {
         shareActivity: z.boolean(),
         canBuzz: z.boolean(),
         canLinks: z.boolean(),
+        blockedRoomIds: z.array(zId).max(200),
+        blockedFriendIds: z.array(zId).max(200),
+        chatBlocked: z.boolean(),
+        gamesBlocked: z.boolean(),
+        appBlocked: z.boolean(),
         // read-only, echoed back by clients that send the whole settings object: ignored
         childId: z.string().optional(),
       })
@@ -294,6 +300,7 @@ parentRoutes.put('/children/:id/settings', async (c) => {
   await getSettings(db, child.id);
   const [s] = await db.update(childSettings).set({ ...changes, updatedAt: new Date() }).where(eq(childSettings.childId, child.id)).returning();
   await audit(db, user.id, 'child.settings', { type: 'user', id: child.id }, changes as Record<string, unknown>, c.get('ip'));
+  if (changes.appBlocked || changes.chatBlocked || changes.blockedRoomIds?.length || changes.blockedFriendIds?.length) await dropBlockedCalls(db, child.id);
   return c.json(toSettings(s!));
 });
 

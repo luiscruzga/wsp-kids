@@ -121,6 +121,13 @@ export function useSync(enabled: boolean) {
       if (prev && prev.unreadNotifications !== s.unreadNotifications) qc.invalidateQueries({ queryKey: ['notifications'] });
       if (prev && JSON.stringify([prev.limits?.bonusMinutes, prev.limits?.pendingRequest, prev.limits?.limitMinutes]) !== JSON.stringify([s.limits?.bonusMinutes, s.limits?.pendingRequest, s.limits?.limitMinutes]))
         qc.invalidateQueries({ queryKey: ['screen-time'] });
+      // an adult paused or reactivated something: refresh my settings, and everything that was closed or is open again
+      const mine = s.blocks ? qc.getQueryData<Me>(qk.me)?.settings : undefined;
+      if (s.blocks && mine) {
+        const now = [s.blocks.app, s.blocks.chat, s.blocks.games, s.blocks.roomIds, s.blocks.friendIds];
+        const known = [!!mine.appBlocked, !!mine.chatBlocked, !!mine.gamesBlocked, mine.blockedRoomIds ?? [], mine.blockedFriendIds ?? []];
+        if (JSON.stringify(now) !== JSON.stringify(known)) qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.sync[0] });
+      }
       last.current = s;
       return s;
     },
@@ -394,7 +401,9 @@ export function useUpdateChildSettings(childId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (s: Partial<ChildSettings>) => put<ChildSettings>(`/v1/parent/children/${childId}/settings`, s),
-    onSuccess: () => {
+    onSuccess: (settings) => {
+      // right away: the next change (e.g. blocking another friend) builds on these lists
+      qc.setQueryData<ChildWithSettings[]>(['parent', 'children'], (old) => old?.map((k) => (k.id === childId ? { ...k, settings } : k)));
       qc.invalidateQueries({ queryKey: ['parent', 'children'] });
       qc.invalidateQueries({ queryKey: qk.me });
     },

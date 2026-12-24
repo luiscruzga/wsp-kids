@@ -7,6 +7,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { AreaChart, Donut, Heatmap, RadialGauge, RankBars, StackedBars, StatTile } from '@/components/charts';
 import { Avatar, AvatarStack, Badge, Button, Card, Chip, DateField, EmptyState, MoneyField, NumberField, PandiLoader, Screen, SectionTitle, Segmented, SkeletonCard, Switch, Text, TimeField, useToast } from '@/components/ui';
 import { DeleteChildCard } from '@/features/account/DeleteAccountCard';
+import { BlockButton, BlocksCard, roomTitle, useBlockActions } from '@/features/parent/BlocksCard';
 import { ChildForm } from '@/features/parent/ChildForm';
 import { GuardiansPanel } from '@/features/parent/ShareChild';
 import { useChildRooms, useChildSummary, useChildren, useGames, useUpdateChildSettings } from '@/hooks/queries';
@@ -163,6 +164,7 @@ function SummaryTab({ child }: { child: ChildWithSettings }) {
 
 function RoomsTab({ child }: { child: ChildWithSettings }) {
   const rooms = useChildRooms(child.id);
+  const { busy, toggleIn } = useBlockActions(child);
   if (rooms.isLoading) return <SkeletonCard height={200} />;
   if (!rooms.data?.length) return <EmptyState emoji="💬" title="Aún no está en ninguna sala" />;
   return (
@@ -173,7 +175,9 @@ function RoomsTab({ child }: { child: ChildWithSettings }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <RoomIcon room={r} size={48} />
             <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
-              <Text variant="bodyBold">{r.name}</Text>
+              <Text variant="bodyBold">
+                {roomTitle(r, child.id)} {child.settings.blockedRoomIds?.includes(r.id) && <Badge label="Bloqueado" tone="danger" />}
+              </Text>
               <AvatarStack users={r.members} size={22} max={6} />
               <Text variant="small" muted numberOfLines={1}>
                 {r.lastMessage ? `${formatChatStamp(r.lastMessage.createdAt)} · ${r.lastMessage.body}` : 'Sin mensajes'}
@@ -181,6 +185,14 @@ function RoomsTab({ child }: { child: ChildWithSettings }) {
             </View>
             {r.activeCall && <Button label="Escuchar llamada" icon={Phone} size="sm" variant="mint" onPress={() => router.push({ pathname: '/app/call/[id]', params: { id: r.id, listen: r.activeCall!.id } })} />}
             <Button label="Ver chat" icon={Eye} size="sm" onPress={() => router.push(`/app/parent/watch/${r.id}`)} />
+            {!r.family && (
+              <BlockButton
+                blocked={!!child.settings.blockedRoomIds?.includes(r.id)}
+                name={`el chat ${roomTitle(r, child.id)}`}
+                disabled={busy}
+                onPress={() => toggleIn('blockedRoomIds', r.id, roomTitle(r, child.id))}
+              />
+            )}
           </View>
         </Card>
       ))}
@@ -191,10 +203,11 @@ function RoomsTab({ child }: { child: ChildWithSettings }) {
 function ControlsTab({ child }: { child: ChildWithSettings }) {
   const toast = useToast();
   const update = useUpdateChildSettings(child.id);
-  const [s, setS] = useState<ChildSettings>(child.settings);
+  // only what was touched, so a block applied at once (or a refetch) doesn't throw the rest away
+  const [draft, setDraft] = useState<Partial<ChildSettings>>({});
+  const s: ChildSettings = { ...child.settings, ...draft };
   const games = useGames({ pageSize: 50, sort: 'name', order: 'asc' });
-  useEffect(() => setS(child.settings), [child.settings]);
-  const set = <K extends keyof ChildSettings>(k: K, v: ChildSettings[K]) => setS((p) => ({ ...p, [k]: v }));
+  const set = <K extends keyof ChildSettings>(k: K, v: ChildSettings[K]) => setDraft((p) => ({ ...p, [k]: v }));
   const dirty = JSON.stringify(s) !== JSON.stringify(child.settings);
 
   const save = () => {
@@ -203,13 +216,17 @@ function ControlsTab({ child }: { child: ChildWithSettings }) {
       (Object.keys(s) as (keyof ChildSettings)[]).filter((k) => k !== 'childId' && JSON.stringify(s[k]) !== JSON.stringify(child.settings[k])).map((k) => [k, s[k]]),
     ) as Partial<ChildSettings>;
     return update.mutate(changed, {
-      onSuccess: () => toast.success('Controles guardados'),
+      onSuccess: () => {
+        setDraft({});
+        toast.success('Controles guardados');
+      },
       onError: (e) => toast.error('No se pudo guardar', errorMessage(e)),
     });
   };
 
   return (
     <View style={{ gap: 16 }}>
+      <BlocksCard child={child} />
       <Card>
         <View style={{ gap: 16 }}>
           <SectionTitle title="Qué puede hacer" />

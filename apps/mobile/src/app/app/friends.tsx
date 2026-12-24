@@ -7,6 +7,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Avatar, Button, Card, EmptyState, Screen, SkeletonList, Text, useToast } from '@/components/ui';
 import { post, useFriends, useMe } from '@/hooks/queries';
+import { errorMessage } from '@/lib/api';
 import type { Room, User } from '@/lib/api-types';
 import { activityText, isOnline, presenceLine, statusLine, usePresenceMap } from '@/features/presence/presence';
 import { FriendProfileSheet } from '@/features/profile/FriendProfileSheet';
@@ -15,6 +16,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 import { UserLevelBadge } from '@/features/progress/UserLevelBadge';
 import { FamilyGroupCard } from '@/features/family/FamilyGroupCard';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { useFamilyChat } from '@/features/family/useFamilyChat';
 
 export default function Friends() {
@@ -26,6 +28,7 @@ export default function Friends() {
   const presence = usePresenceMap();
   const [profile, setProfile] = useState<User | null>(null);
   const familyChat = useFamilyChat();
+  const blocks = useKidBlocks();
   const family = friends.data?.filter((f) => f.family) ?? [];
   const pals = friends.data?.filter((f) => !f.family) ?? [];
 
@@ -39,8 +42,12 @@ export default function Friends() {
   };
 
   const chat = async (userId: string) => {
-    const room = await post<Room>('/v1/rooms', { memberIds: [userId] });
-    router.push(`/app/chats/${room.id}`);
+    try {
+      const room = await post<Room>('/v1/rooms', { memberIds: [userId] });
+      router.push(`/app/chats/${room.id}`);
+    } catch (e) {
+      toast.error('No se pudo abrir el chat', errorMessage(e));
+    }
   };
 
   return (
@@ -154,7 +161,7 @@ export default function Friends() {
                       })()}
                     </View>
                   </Pressable>
-                  <Button label="Chatear" icon={MessageCircle} size="sm" onPress={() => chat(f.user.id)} />
+                  <Button label={blocks.friend(f.user.id) ? 'En pausa' : 'Chatear'} icon={MessageCircle} size="sm" disabled={blocks.friend(f.user.id)} onPress={() => chat(f.user.id)} />
                 </View>
               </Card>
             </Animated.View>

@@ -9,7 +9,8 @@ import { badRequest, disabled, forbidden, notFound } from '../lib/errors.js';
 import { body, param } from '../lib/http.js';
 import { newId } from '../lib/ids.js';
 import { rateLimit } from '../lib/rate-limit.js';
-import { getSettings, isMember } from '../services/access.js';
+import { getSettings, requireRoomMember } from '../services/access.js';
+import { assertRoomOpen } from '../services/blocks.js';
 import { avatarMediaUrl, signedMediaUrl } from '../services/serialize.js';
 import type { AppEnv } from '../types.js';
 
@@ -88,7 +89,7 @@ mediaUploadRoutes.post('/media', rateLimit('media', 20, 60_000), async (c) => {
     const s = await getSettings(db, user.id);
     if (!s.canVoice) throw disabled('Tus papás desactivaron los audios');
   }
-  if (input.roomId && !(await isMember(db, input.roomId, user.id))) throw notFound('Sala');
+  if (input.roomId) await assertRoomOpen(db, user, await requireRoomMember(db, input.roomId, user.id));
   if (purpose === 'voice') {
     if (!input.roomId) throw badRequest('Falta la sala del audio');
     if (!input.durationMs) throw badRequest('Falta la duración del audio');

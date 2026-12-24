@@ -104,6 +104,12 @@ export const childSettings = pgTable('child_settings', {
   canBuzz: boolean().notNull().default(true),
   /** Share videos and links (TikTok, Instagram, YouTube…) with preview. Off until an adult turns it on. */
   canLinks: boolean().notNull().default(false),
+  /** Blocks (services/blocks.ts). Family chats and SOS always work. */
+  blockedRoomIds: jsonb().$type<string[]>().notNull().default([]),
+  blockedFriendIds: jsonb().$type<string[]>().notNull().default([]),
+  chatBlocked: boolean().notNull().default(false),
+  gamesBlocked: boolean().notNull().default(false),
+  appBlocked: boolean().notNull().default(false),
   updatedAt: ts().notNull().defaultNow(),
 });
 

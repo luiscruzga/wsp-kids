@@ -13,6 +13,7 @@ import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, PandiLoader, Text, useToast } from '@/components/ui';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { useMe } from '@/hooks/queries';
 import { ApiError, errorMessage, get } from '@/lib/api';
 import type { DutyAnswer, SchoolDuty, SchoolKidStatus } from '@/lib/api-types';
@@ -216,11 +217,17 @@ export function useHomeworkGate() {
   const isKid = me.data?.role === 'child';
   const st = useSchoolStatus(isKid);
   const qc = useQueryClient();
+  const { games: paused } = useKidBlocks();
+  const toast = useToast();
   const [pending, setPending] = useState<{ run: () => void; game?: string } | null>(null);
 
   const guard = useCallback(
     async (run: () => void, game?: string) => {
       if (!isKid) return run();
+      if (paused) {
+        toast.show({ title: 'Los juegos están en pausa ⏸️', message: 'Tus papás los pausaron por ahora.', tone: 'info' });
+        return;
+      }
       let data: SchoolKidStatus | undefined = st.data;
       if (!data) {
         try {
@@ -232,7 +239,7 @@ export function useHomeworkGate() {
       if (!data?.needsCheck) return run();
       setPending({ run, game });
     },
-    [isKid, st.data, qc],
+    [isKid, paused, toast, st.data, qc],
   );
 
   const element = !pending ? null : (

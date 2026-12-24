@@ -56,7 +56,7 @@ export default function QuickShare() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const sorted = [...(rooms.data ?? [])].sort((a, b) => Number(!!b.activeCall) - Number(!!a.activeCall));
+  const sorted = (rooms.data ?? []).filter((r) => !r.blocked).sort((a, b) => Number(!!b.activeCall) - Number(!!a.activeCall));
 
   const send = async () => {
     if (!img || !target) return;

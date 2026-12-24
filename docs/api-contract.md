@@ -9,7 +9,7 @@ Fuente de verdad compartida entre `apps/api` (Hono) y `apps/mobile` (Expo). Si c
 - Auth: `Authorization: Bearer <token>`.
   - `AUTH_MODE=clerk`: token de sesión de Clerk (verificado con `@clerk/backend`).
   - `AUTH_MODE=mock` (por defecto si no hay `CLERK_SECRET_KEY`): JWT HS256 firmado con `MOCK_JWT_SECRET` emitido por `/v1/auth/mock/*`.
-- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack" | "slow_down" | "school_unavailable" | "school_login_failed" | "school_expired" | "locked", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
+- Errores: `{ "error": { "code": "not_found" | "forbidden" | "validation" | "unauthorized" | "rate_limited" | "conflict" | "quiet_hours" | "time_up" | "disabled" | "not_kid_safe" | "inappropriate" | "already_pending" | "upstream" | "ai_unavailable" | "friend_no_pack" | "slow_down" | "school_unavailable" | "school_login_failed" | "school_expired" | "locked" | "blocked", "message": "texto en español", "details"?: any } }` con status HTTP coherente.
 - Listados paginados (tablas): query `page` (1..), `pageSize` (1..100, def 20), `sort` (campo), `order` (`asc|desc`), filtros específicos. Respuesta:
   `{ "items": T[], "page": 1, "pageSize": 20, "total": 123, "totalPages": 7 }`
 - Listados por cursor (mensajes): `{ "items": T[], "nextCursor": string | null }`.
@@ -29,7 +29,8 @@ interface ChildSettings { childId: string; canVideo: boolean; canVoice: boolean;
   shareLocation: boolean; alertSensitivity: 'low' | 'medium' | 'high'; maskBadWords: boolean; monthlyBudgetClp: number;
   blockedGameIds: string[]; canChangeName: boolean /* false ⇒ cambiar el nombre es una solicitud */; shareActivity: boolean /* false ⇒ los amigos no ven su actividad */;
   canBuzz: boolean /* false ⇒ no puede mandar zumbidos */;
-  canLinks: boolean /* true ⇒ puede compartir videos y links con vista previa; false por defecto */; }
+  canLinks: boolean /* true ⇒ puede compartir videos y links con vista previa; false por defecto */;
+  /* bloqueos (ver Pausas y bloqueos): */ blockedRoomIds: string[]; blockedFriendIds: string[]; chatBlocked: boolean; gamesBlocked: boolean; appBlocked: boolean; }
 interface Me extends User { children?: (User & { settings: ChildSettings })[]; settings?: ChildSettings; parents?: User[];
   authMode: 'clerk' | 'mock'; pendingNameChange?: ProfileChange | null /* solo niños */; }
 interface ProfileChange { id: string; childId: string; child?: User; field: 'displayName' | 'status' | 'bio'; oldValue: string | null; newValue: string | null;
@@ -47,7 +48,8 @@ interface Room { id: string; kind: 'direct' | 'group'; family: boolean /* chat f
   familyGroup: boolean /* el grupo de toda la familia (miembros los maneja el servidor) */; name: string; emoji: string; color: string;
   iconUrl: string | null /* imagen/GIF de la sala (allowlist), tiene prioridad sobre emoji */;
   wallpaper: Wallpaper | null /* fondo de la sala para todos */; myWallpaper: Wallpaper | null /* fondo "solo para mí" del que consulta; null en vistas de padres */;
-  createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string; }
+  createdBy: string; members: User[]; lastMessage: Message | null; unreadCount: number; activeCall: Call | null; updatedAt: string;
+  blocked: 'app' | 'chat' | 'room' | 'friend' | null /* cerrada para el niño que consulta: sin lastMessage, no leídos ni llamada; null en vistas de adultos */; }
 type MessageKind = 'text' | 'image' | 'game' | 'sticker' | 'system' | 'parent_notice' | 'call' | 'poll' | 'buzz' | 'challenge_card' | 'arcade' | 'link' | 'voice' | 'gif' | 'announcement';
 interface Message { id: string; roomId: string; sender: User | null; kind: MessageKind; body: string /* ya enmascarado si aplica */;
   meta: { mediaId?: string; mediaUrl?: string /* firmada, expira */; width?: number; height?: number; game?: Game;
@@ -157,7 +159,7 @@ interface Summary { childId: string; from: string; to: string; totals: { message
 - **Llamadas en curso**: `Room.activeCall` y `sync.rooms[].call` muestran la llamada que sigue abierta en la sala (cualquier miembro puede unirse con `POST /v1/calls/:id/join` o `POST /v1/rooms/:id/calls`, que reutiliza la llamada abierta). Antes de mostrarla, la API pregunta a LiveKit quién está conectado de verdad (`services/call-presence.ts`, como mucho cada 15 s por llamada y después de 45 s de gracia): marca como salidos a quienes ya no están y termina la llamada si no queda nadie, aunque nadie haya tocado "Colgar".
 - `GET /v1/notifications?page&pageSize&unread=true` → paginado `Notification`; `POST /v1/notifications/read { ids?: string[], all?: boolean }`
 - **Deep links**: todo push (Expo y Web Push) y todo `Notification` guardado lleva `data.url`, la ruta de la app que se abre al tocarlo (`services/notification-url.ts`): mensajes → `/app/chats/:roomId`, llamadas → `/app/call/:roomId?callId=`, alertas → `/app/parent/watch/:roomId`, y el resto según `type` y el rol de quien lo recibe. Un `data.url` explícito tiene prioridad.
-- `GET /v1/sync` → `{ unreadNotifications, unreadMessages, unreadAlerts /* padres: alertas 'new' */, rooms: { id, updatedAt, unreadCount, call: { id, kind, participantCount } | null /* llamada en curso en esa sala */ }[], incomingCalls: (Call & { roomName })[], announcements: LiveAnnouncement[] /* comunicados de mis salas de los últimos 15 min que no he escuchado (máx. 5, más antiguos primero) */, limits: { minutesToday, limitMinutes, quietNow, quietStart, quietEnd, bonusMinutes, remainingSeconds: number | null, pendingRequest: boolean } | null /* solo niños; cada llamada es un "tick" de uso (ver Tiempo de pantalla) */, serverTime }` (poll ligero cada 4-15 s)
+- `GET /v1/sync` → `{ unreadNotifications, unreadMessages, unreadAlerts /* padres: alertas 'new' */, rooms: { id, updatedAt, unreadCount, call: { id, kind, participantCount } | null /* llamada en curso en esa sala */ }[], incomingCalls: (Call & { roomName })[], announcements: LiveAnnouncement[] /* comunicados de mis salas de los últimos 15 min que no he escuchado (máx. 5, más antiguos primero) */, limits: { minutesToday, limitMinutes, quietNow, quietStart, quietEnd, bonusMinutes, remainingSeconds: number | null, pendingRequest: boolean } | null /* solo niños; cada llamada es un "tick" de uso (ver Tiempo de pantalla) */, blocks: { app, chat, games: boolean, roomIds: string[], friendIds: string[] } | null /* solo niños: lo que sus adultos tienen bloqueado ahora */, serverTime }` (poll ligero cada 4-15 s)
 
 ### Niños: amigos, salas, mensajes
 - `GET /v1/friends` → `{ items: Friend[] }` (amigos aprobados del niño; para parent: `?childId=`). En la vista del niño, sus adultos vinculados aparecen primero con `family: true` (no en la vista de los padres).
@@ -420,6 +422,15 @@ interface ParentPetTrade extends PetTrade { myChildIds: string[]; needsMyApprova
 - Padres: `GET /v1/parent/children/:id/pets?…` → paginado `Pet` + `{ summary: PetSummary }` (hijo ajeno → 404).
 - Notificaciones: `pet_trade`, `pet_trade_request` (padres), `pet_trade_done`, `pet_trade_cancelled`; `data: { tradeId }`.
 
+### Pausas y bloqueos
+Los adultos los cambian con `PUT /v1/parent/children/:id/settings` (listas completas, máx. 200 ids). La API los aplica en `services/blocks.ts` y responde 403 `{ code: 'blocked', details: { scope } }`. **Nunca** se bloquean el SOS ni los chats y llamadas familiares (`Room.family`), aunque su id esté en la lista.
+- `blockedRoomIds` (`scope: 'room'`): el niño no puede leer, escribir ni llamar en esa sala (sí salir de ella). El resto de la sala sigue igual; si es un chat directo, el otro niño tampoco puede escribir ni llamar (`scope: 'friend'`), pero sí leer lo anterior.
+- `blockedFriendIds` (`'friend'`): sin mensajes ni llamadas en ninguna dirección en el chat directo (ni en un grupo donde solo quedan amigos bloqueados), y ninguno de los dos puede crear salas con el otro ni agregarlo. La amistad se mantiene. Los grupos compartidos con más amigos siguen funcionando: para cerrarlos se usa `blockedRoomIds`.
+- `chatBlocked` (`'chat'`): cierra todas las salas no familiares.
+- `gamesBlocked` (`'games'`): rechaza las escrituras de juegos, creaciones, conquista, tiendita, mascotas, clubes, desfile y retos, y los mensajes `game`/`arcade`. La app además esconde y cierra las pantallas de juegos (el Arcade es offline). Aprender sigue abierto.
+- `appBlocked` (`'app'`): solo funcionan `GET /v1/me`, ubicación, dispositivos, avisos, `sync`, presencia, SOS y lo necesario para los chats familiares. No suma tiempo de pantalla.
+- Una sala bloqueada no manda push de mensajes ni llamadas al niño y no aparece en `incomingCalls`. Al bloquear, si el niño está en una llamada de esa sala, sale de ella.
+
 ### Tiempo de pantalla
 - Contabilidad: cada `GET /v1/sync` (la app lo consulta cada pocos segundos en primer plano) o `POST /v1/screen-time/heartbeat` de un niño suma `min(tiempo desde el tick anterior, 75 s)`, y solo si el tick anterior fue hace < 2 min (app cerrada = no suma). Día en `APP_TZ`.
 - `remaining = (dailyLimitMinutes + bonusMinutes)·60 − usado`; bloqueado si hay límite y `remaining ≤ 0` ⇒ mensajes y llamadas (crear/unirse) responden 423 `{ code: 'time_up', message: 'Se acabó tu tiempo de hoy ⏰. Puedes pedir más tiempo a tus papás.' }`. Nunca se bloquean SOS, `/v1/me`, `/v1/sync`, notificaciones, `/v1/media` ni las rutas de tiempo de pantalla.
@@ -583,7 +594,7 @@ interface SchoolKidStatus { linked: boolean; enabled: boolean /* vinculado y con
 - `POST /v1/parent/children { displayName, username, password, birthday?: YYYY-MM-DD | null, avatarUrl?, rut?: string | null }` → hijo creado (Clerk user si aplica). `rut` opcional, con o sin puntos y guion; se valida el dígito verificador (400) y se devuelve como `rut: "12.345.678-5"` en las vistas de sus adultos (`GET /v1/parent/children`, respuestas de crear/editar). `PATCH` acepta `rut` (`null` lo borra).
 - `PATCH /v1/parent/children/:id { displayName?, avatarUrl?, birthday?, password? }`
 - `DELETE /v1/parent/children/:id { confirm: 'ELIMINAR' }` → `{ ok }`. Elimina para siempre la cuenta del hijo (también en Clerk), sus mensajes y archivos. Hijo ajeno → 404.
-- `GET /v1/parent/children/:id/settings` / `PUT ...` `ChildSettings` parcial.
+- `GET /v1/parent/children/:id/settings` / `PUT ...` `ChildSettings` parcial (incluye las pausas y bloqueos).
 - `GET /v1/parent/children/:id/plays/report?days=7|30` → qué juega el peque (Arcade, Aprender, llamada, fiesta) en los últimos 7 o 30 días (zona `APP_TZ`): `{ from, to, days, totals: { plays, minutes, daysActive, xp, stars, wins, accuracy|null }, byKind: [{ kind, plays, minutes }], byDay: [{ day, minutes: Record<PlayKind, number>, plays }], topGames: [{ kind, gameId, plays, minutes, wins, bestScore|null, accuracy|null, lastPlayedAt }] }` (máx. 12 juegos). Solo sus adultos (404 si no).
 - `GET /v1/parent/children/:id/plays?page&pageSize(≤50)&sort=playedAt&order&kind` → `Paginated<PlayRow>` con cada partida (`id, kind, gameId, category, score, won, durationSec, correct, total, stars, playedAt`).
 - Los adultos también pueden abrir el Arcade y Aprender para probar los juegos; sus partidas no se registran (`/v1/progress/*` es solo para peques).

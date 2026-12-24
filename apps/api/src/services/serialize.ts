@@ -51,6 +51,11 @@ export function toSettings(s: ChildSettingsRow) {
     shareActivity: s.shareActivity,
     canBuzz: s.canBuzz,
     canLinks: s.canLinks,
+    blockedRoomIds: s.blockedRoomIds,
+    blockedFriendIds: s.blockedFriendIds,
+    chatBlocked: s.chatBlocked,
+    gamesBlocked: s.gamesBlocked,
+    appBlocked: s.appBlocked,
   };
 }
 

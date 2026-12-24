@@ -4,6 +4,7 @@ import type { DB } from '../db/client.js';
 import { devices, notifications, users } from '../db/schema.js';
 import { env } from '../env.js';
 import { newId } from '../lib/ids.js';
+import { usersBlockedInRoom } from './blocks.js';
 import { notificationUrl } from './notification-url.js';
 
 type Role = 'admin' | 'parent' | 'child';
@@ -53,6 +54,13 @@ export function capturePush(fn: typeof testSink) {
 }
 
 export async function sendPush(db: DB, userIds: string[], payload: PushPayload): Promise<void> {
+  // chats an adult paused for a kid don't ring or notify on their phone
+  const roomId = payload.data?.roomId;
+  if ((payload.data?.type === 'message' || payload.data?.type === 'call') && typeof roomId === 'string') {
+    const closed = await usersBlockedInRoom(db, roomId, userIds).catch(() => new Set<string>());
+    if (closed.size) userIds = userIds.filter((id) => !closed.has(id));
+    if (closed.size && !userIds.length) return;
+  }
   testSink?.(userIds, payload);
   if (!env.pushEnabled || env.isTest || !userIds.length) return;
   try {

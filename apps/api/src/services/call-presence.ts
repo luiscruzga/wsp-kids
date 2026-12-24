@@ -7,8 +7,9 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import type { DB } from '../db/client.js';
-import { callParticipants, calls, type CallRow } from '../db/schema.js';
+import { callParticipants, calls, rooms, type CallRow } from '../db/schema.js';
 import { env, livekitEnabled } from '../env.js';
+import { blockedRooms } from './blocks.js';
 
 /** Re-check each call at most this often (per server instance). */
 const CHECK_EVERY_MS = 15_000;
@@ -19,14 +20,15 @@ const TIMEOUT_MS = 2_500;
 const lastCheck = new Map<string, number>();
 let client: RoomServiceClient | null = null;
 
+const livekit = () => (client ??= new RoomServiceClient(env.livekitUrl.replace(/^ws/, 'http'), env.livekitKey, env.livekitSecret, { requestTimeout: TIMEOUT_MS }));
+
 type Lister = (livekitRoom: string) => Promise<string[] | null>;
 
 /** Identities in the LiveKit room (null = could not ask). Exported for tests. */
 let listIdentities: Lister = async (livekitRoom) => {
   if (!livekitEnabled()) return null;
-  client ??= new RoomServiceClient(env.livekitUrl.replace(/^ws/, 'http'), env.livekitKey, env.livekitSecret, { requestTimeout: TIMEOUT_MS });
   try {
-    const people = await client.listParticipants(livekitRoom);
+    const people = await livekit().listParticipants(livekitRoom);
     return people.map((p) => p.identity);
   } catch (e) {
     // the room does not exist (yet / anymore) = nobody is there
@@ -70,4 +72,21 @@ export async function reconcileCalls(db: DB, active: CallRow[], now = Date.now()
     }),
   );
   return ended;
+}
+
+/** An adult just blocked something: take the kid out of the calls going on in rooms they can't use any more. */
+export async function dropBlockedCalls(db: DB, childId: string) {
+  const active = await db
+    .select({ call: calls, room: rooms })
+    .from(callParticipants)
+    .innerJoin(calls, eq(calls.id, callParticipants.callId))
+    .innerJoin(rooms, eq(rooms.id, calls.roomId))
+    .where(and(eq(callParticipants.userId, childId), isNull(callParticipants.leftAt), isNull(calls.endedAt)));
+  if (!active.length) return;
+  const closed = await blockedRooms(db, childId, active.map((a) => a.room));
+  for (const { call } of active.filter((a) => closed.has(a.room.id))) {
+    await db.update(callParticipants).set({ leftAt: new Date() }).where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, childId)));
+    // best effort: already gone or LiveKit down → the app hangs up by itself on the next sync
+    if (livekitEnabled()) await livekit().removeParticipant(call.livekitRoom, childId).catch((e) => console.warn('[calls] could not remove participant', (e as Error).message));
+  }
 }

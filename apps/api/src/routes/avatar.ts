@@ -15,6 +15,7 @@ import { offsetOf, paged } from '../lib/pagination.js';
 import { rateLimit } from '../lib/rate-limit.js';
 import { analyze } from '../moderation/index.js';
 import { approvedFriendIds, getSettings, isParentOf, requireChildOf, requireRoomMember, roomMemberIds, usersMap } from '../services/access.js';
+import { assertRoomOpen } from '../services/blocks.js';
 import { assertKidCanUse, refreshTerms } from '../services/messages.js';
 import { sendPush } from '../services/push.js';
 import { avatarMediaUrl, toMessage, toUser } from '../services/serialize.js';
@@ -307,6 +308,7 @@ avatarRoutes.post('/skins/:id/send', rateLimit('skin-send', 20, 60_000), async (
   const s = await loadVisibleSkin(db, user, param(c, 'id'));
   const input = await body(c, z.object({ roomId: z.string().uuid(), clientId: z.string().max(64).optional() }).strict());
   const room = await requireRoomMember(db, input.roomId, user.id);
+  await assertRoomOpen(db, user, room);
   await assertKidCanUse(db, user);
   if (s.source === 'image') await assertImagesAllowed(db, user);
   const [msg] = await db

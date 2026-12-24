@@ -10,6 +10,7 @@ import { getSettings, isFamilyRoom, parentIdsOf, roomMemberIds, settingsMap, use
 import { notifyUsers, sendPush } from './push.js';
 import { assertTimeLeft } from './screen-time.js';
 import { assertNotSpamming } from './antispam.js';
+import { assertGamesOpen } from './blocks.js';
 import { applyStickerToMessage } from './stickers.js';
 import { formatClock, previewOf, toMessage } from './serialize.js';
 import { loadReplies } from './chat-extras.js';
@@ -78,6 +79,7 @@ export async function sendMessage(db: DB, user: UserRow, roomId: string, input: 
   if (!memberIds.includes(user.id)) throw notFound('Sala');
   const family = await isFamilyRoom(db, room);
   const settings = await assertKidCanUse(db, user, { family });
+  if (input.kind === 'game' || input.kind === 'arcade') await assertGamesOpen(db, user);
   await assertNotSpamming(db, user, room, input.kind, (input.body ?? '').trim()); // chat extras: antispam (429 slow_down)
 
   const meta: MessageMeta = {};

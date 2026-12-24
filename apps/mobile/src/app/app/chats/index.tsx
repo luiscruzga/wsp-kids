@@ -21,6 +21,7 @@ import { stickerPreview } from '@/features/stickers/catalog';
 import { UserLevelBadge } from '@/features/progress/UserLevelBadge';
 
 function preview(room: Room, meId?: string) {
+  if (room.blocked) return '⏸️ En pausa por ahora';
   const m = room.lastMessage;
   if (!m) return 'Sala nueva · ¡saluda!';
   const who = m.sender?.id === meId ? 'Tú: ' : m.sender ? `${m.sender.displayName.split(' ')[0]}: ` : '';

@@ -18,6 +18,7 @@ export type ErrorCode =
   | 'friend_no_pack'
   | 'slow_down'
   | 'locked'
+  | 'blocked'
   | 'school_unavailable'
   | 'school_login_failed'
   | 'school_expired'

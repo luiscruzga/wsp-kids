@@ -31,6 +31,7 @@ Usa `npx expo install <pkg>` (nunca `npm i` a secas) para dependencias de la app
 | `features/arcade` | Arcade offline (puzzle, cartas, tablero, arcade, fiesta). Lógica pura con RNG con semilla (`turn-based.ts`, `realtime.ts`). `engine/race.ts`: carreras donde todos juegan el mismo puzzle a la vez (solo, contra bots o en llamada) |
 | `features/learn` | Aprender: juegos de repaso, contenido integrado por curso (offline) y packs generados con IA desde material de los padres |
 | `features/screen-time` | Límite diario, avisos y cuenta regresiva, pedir tiempo, misiones |
+| `features/blocks` | Pausas y bloqueos de los padres (app, chat, juegos, un amigo, un chat): `useKidBlocks` y `BlockGuard`; los controles están en `features/parent/BlocksCard`. La API los aplica en `services/blocks.ts` |
 | `features/rooms`, `features/games`, `features/quick-share` | Íconos y fondos de sala, búsqueda de juegos por tienda, botón flotante para compartir |
 | `hooks/queries.ts` | Todas las queries y mutations de TanStack Query |
 | `lib/` | `api.ts` (fetch con token), `auth/` (Clerk o mock con la misma interfaz `AuthApi`), `format.ts`, `push`, `location`, `media`, `env` |

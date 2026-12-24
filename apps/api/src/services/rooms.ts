@@ -4,6 +4,7 @@ import { reconcileCalls } from './call-presence.js';
 import type { DB } from '../db/client.js';
 import { callParticipants, calls, messages, roomMembers, type MessageRow, type RoomRow, type UserRow } from '../db/schema.js';
 import { familyRoomIds, gamesMap, usersMap } from './access.js';
+import { blockedRooms, type BlockScope } from './blocks.js';
 import { loadPolls, loadReplies } from './chat-extras.js';
 import { toCall, toMessage, toUser } from './serialize.js';
 
@@ -51,10 +52,13 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
   const umap = await usersMap(db, [...members.map((m) => m.userId), ...lastRows.map((m) => m.senderId ?? ''), ...active.map((a) => a.startedBy ?? '')]);
   const gmap = await gamesMap(db, lastRows.map((m) => m.meta?.gameId ?? ''));
   const family = await familyRoomIds(db, roomRows);
+  const closed = viewerId ? await blockedRooms(db, viewerId, roomRows) : new Map<string, BlockScope>();
 
   return roomRows.map((r) => {
-    const last = lastRows.find((m) => m.roomId === r.id);
-    const call = active.find((a) => a.roomId === r.id);
+    const block = closed.get(r.id) ?? null;
+    // paused by the kid's adults: the room is listed, but nothing of what happens inside
+    const last = block ? undefined : lastRows.find((m) => m.roomId === r.id);
+    const call = block ? undefined : active.find((a) => a.roomId === r.id);
     return {
       id: r.id,
       kind: r.kind,
@@ -76,7 +80,9 @@ export async function buildRooms(db: DB, roomRows: RoomRow[], viewerId: string |
         .filter((u): u is UserRow => Boolean(u))
         .map((u) => toUser(u)),
       lastMessage: last ? toMessage(last, { origin, users: umap, games: gmap }) : null,
-      unreadCount: unreadMap.get(r.id) ?? 0,
+      unreadCount: block ? 0 : (unreadMap.get(r.id) ?? 0),
+      /** Why the viewer (a kid) can't use it; null = open. */
+      blocked: block,
       /** where the "Mensajes no leídos" divider goes (the viewer's last read, or when they joined) */
       myLastReadAt: (() => {
         const me = viewerId ? members.find((m) => m.roomId === r.id && m.userId === viewerId) : undefined;

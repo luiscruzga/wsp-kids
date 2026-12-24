@@ -2,6 +2,7 @@ import { Redirect, Stack } from 'expo-router';
 
 import { AppShell } from '@/components/layout/AppShell';
 import { PandiLoader } from '@/components/ui';
+import { BlockGuard } from '@/features/blocks/BlockGuard';
 import { GlobalEffects } from '@/features/GlobalEffects';
 import { ProgressHost } from '@/features/progress/ProgressHost';
 import { QuickShareFab } from '@/features/quick-share/QuickShareFab';
@@ -29,6 +30,7 @@ export default function AppLayout() {
       </AppShell>
       <QuickShareFab />
       <ScreenTimeGuard />
+      <BlockGuard />
     </QuickShareProvider>
   );
 }

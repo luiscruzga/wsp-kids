@@ -9,13 +9,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer } from '@/components/chat/Composer';
 import { MessageList, type MessageListHandle } from '@/components/chat/MessageList';
-import { AppModal, Avatar, AvatarStack, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
+import { AppModal, Avatar, AvatarStack, Button, EmptyState, IconButton, PandiLoader, Text, useDialog, useToast } from '@/components/ui';
 import { post, useMe, useMessages, useReactMessage, useRoom, useSendMessage } from '@/hooks/queries';
 import { ReactorsSheet } from '@/features/chat-extras/Reactions';
 import { ChatSearch } from '@/features/chat-extras/ChatSearch';
 import { AnnouncementComposer } from '@/features/announcements/AnnouncementComposer';
 import { uploadRecording } from '@/features/stickers/api';
 import { retryAfterOf, useCreatePoll, useSendBuzz, type PollDraft } from '@/hooks/queries';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { useBuzzShake } from '@/features/chat-extras/buzz';
 import { BuzzOverlay } from '@/features/chat-extras/BuzzOverlay';
 import { BuzzPicker } from '@/features/chat-extras/BuzzPicker';
@@ -24,7 +25,7 @@ import { findSharedUrl } from '@/features/links/platforms';
 import { MessageActions } from '@/features/chat-extras/MessageActions';
 import { PollComposer } from '@/features/chat-extras/PollComposer';
 import { ApiError, errorMessage } from '@/lib/api';
-import type { Call, Game, Message } from '@/lib/api-types';
+import type { Call, Game, Message, Room } from '@/lib/api-types';
 import { formatNumber, formatTime } from '@/lib/format';
 import { pickImage, uploadImage } from '@/lib/media';
 import { RoomIcon } from '@/features/rooms/RoomIcon';
@@ -49,7 +50,31 @@ function inQuietHours(s?: { quietHoursEnabled: boolean; quietStart: string; quie
   return a <= b ? mins >= a && mins < b : mins >= a || mins < b;
 }
 
-export default function ChatRoom() {
+/** Chat paused by the kid's adults: nothing to read or send until they open it again. */
+function PausedChat({ room, meId }: { room: Room; meId?: string }) {
+  const { theme } = useTheme();
+  const friend = room.kind === 'direct' ? room.members.find((m) => m.id !== meId)?.displayName : null;
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', backgroundColor: theme.colors.bg }}>
+      <EmptyState
+        emoji="⏸️"
+        title={room.blocked === 'chat' ? 'El chat está en pausa' : `${friend ?? room.name} está en pausa`}
+        message="Tus papás pausaron este chat por ahora. Si tienes dudas, conversa con ellos 💛"
+        action={<Button label="Volver" icon={ArrowLeft} onPress={() => (router.canGoBack() ? router.back() : router.replace('/app/chats'))} />}
+      />
+    </View>
+  );
+}
+
+export default function ChatScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const me = useMe();
+  const room = useRoom(id);
+  if (room.data?.blocked) return <PausedChat room={room.data} meId={me.data?.id} />;
+  return <ChatRoom />;
+}
+
+function ChatRoom() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useTheme();
   const c = theme.colors;
@@ -61,6 +86,7 @@ export default function ChatRoom() {
   const msgs = useMessages(id);
   const send = useSendMessage(id, me.data);
   const settings = me.data?.settings;
+  const blocks = useKidBlocks();
   const lastCount = useRef(0);
   const [custom, setCustom] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -312,6 +338,7 @@ export default function ChatRoom() {
         <View style={{ width: '100%', maxWidth: 900, alignSelf: 'center', borderRadius: radius.lg }}>
           <Composer
             canImages={settings?.canImages !== false}
+            canGames={!blocks.games}
             disabledReason={quiet ? `🌙 Chat en pausa hasta las ${settings?.quietEnd}. ¡A descansar!` : null}
             onSendText={(body) => {
               // a TikTok/Instagram/YouTube… link becomes a video card (adults, or kids whose adults turned it on)

@@ -8,6 +8,7 @@ import { post, useMe } from '@/hooks/queries';
 import { errorMessage } from '@/lib/api';
 import type { Room, User } from '@/lib/api-types';
 import { activityText, isOnline, presenceLine, statusExpiryText, statusLine, usePresenceMap } from '@/features/presence/presence';
+import { useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { useTheme } from '@/theme/ThemeProvider';
 import { palette, radius } from '@/theme/tokens';
 
@@ -87,10 +88,11 @@ export function FriendProfileSheet({ user, members, visible, onClose, title }: {
   const toast = useToast();
   const me = useMe();
   const presence = usePresenceMap();
+  const blocks = useKidBlocks();
   const [picked, setPicked] = useState<User | null>(null);
   const shown = picked ?? user ?? null;
   const isKid = me.data?.role === 'child';
-  const canChat = isKid && shown && shown.id !== me.data?.id && shown.role === 'child';
+  const canChat = isKid && shown && shown.id !== me.data?.id && shown.role === 'child' && !blocks.friend(shown.id);
 
   const close = () => {
     setPicked(null);

@@ -127,6 +127,13 @@
       "when": 1797961984334,
       "tag": "0017_chat_reactions_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798120107142,
+      "tag": "0018_kid_blocks",
+      "breakpoints": true
     }
   ]
 }

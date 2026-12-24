@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Logo, Wordmark } from '@/components/brand';
 import { AppModal, Avatar, Text, useDialog } from '@/components/ui';
+import { GAME_PATHS, useKidBlocks } from '@/features/blocks/useKidBlocks';
 import { useMe, useSync } from '@/hooks/queries';
 import { useAuthApi } from '@/lib/auth';
 import { prefs } from '@/lib/storage';
@@ -93,7 +94,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const wide = width >= breakpoints.tablet + 132;
-  const items = navFor(me.data?.role);
+  const blocks = useKidBlocks();
+  const items = navFor(me.data?.role).filter((i) => !blocks.games || !GAME_PATHS.test(i.href));
   const fullScreen = FULL_SCREEN.some((r) => r.test(path));
 
   useEffect(() => {

@@ -89,7 +89,7 @@ export default function ShareLink() {
       <TextField label="Mensaje (opcional)" placeholder="¡Mira este video! 😂" value={caption} onChangeText={setCaption} maxLength={200} />
       <Text variant="h3">Enviar a…</Text>
       <View style={{ gap: 8 }}>
-        {(rooms.data ?? []).map((r) => {
+        {(rooms.data ?? []).filter((r) => !r.blocked).map((r) => {
           const sel = target === r.id;
           const others = r.members.filter((m) => m.id !== me.data?.id);
           return (

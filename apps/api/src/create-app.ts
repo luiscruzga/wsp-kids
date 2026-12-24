@@ -34,6 +34,7 @@ import { clubRoutes, parentClubRoutes } from './routes/clubs.js';
 import { parentProgressRoutes, progressRoutes } from './routes/progress.js';
 import { friendPetRoutes, parentPetRoutes, petRoutes } from './routes/pets.js';
 import { webhookRoutes } from './routes/webhooks.js';
+import { enforceBlocks } from './services/blocks.js';
 import type { AppEnv } from './types.js';
 
 const DEV_ORIGINS = ['http://localhost:8081', 'http://localhost:19006', 'http://127.0.0.1:8081', 'http://localhost:3000'];
@@ -95,6 +96,7 @@ export function createApp() {
 
   const authed = new Hono<AppEnv>();
   authed.use('*', requireAuth);
+  authed.use('*', enforceBlocks); // what the kid's adults paused: a chat, a friend, chat, games or the app
   authed.route('/', meRoutes);
   authed.route('/', roomRoutes);
   authed.route('/', chatExtrasRoutes); // edit/delete, polls, buzz
